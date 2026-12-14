@@ -2,6 +2,8 @@
 
 **[dcambur.github.io/yomi-overlay](https://dcambur.github.io/yomi-overlay/)**: try the popup in your browser, then download it for Apple silicon.
 
+<img src="docs/demo.gif" width="702" alt="Shift and point at words in a vertical Japanese page: popups show the Jitendex entries for 暮方, 剥げた (deinflected to 剥げる), 円柱 and 蟋蟀">
+
 Yomitan-style popup dictionary lookups over any macOS window. Kindle, BOOK☆WALKER in a browser, a manga reader, a PDF viewer, a fullscreen game. If it puts Japanese text on your screen, you can point at a word and get a definition.
 
 Kindle doesn't expose its text, so this doesn't ask it to. It captures the target window as pixels, runs Apple's Vision and Live Text OCR over them, and lays an invisible text layer on top of the real glyphs. Hold Shift and point (or click) and you get a popup. Nothing touches the source file and there's no DRM anywhere in the picture; it just reads what's already on screen.
