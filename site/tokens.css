@@ -1,0 +1,36 @@
+:root {
+  color-scheme: dark;
+  --space-3xs: 2px; --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px; --space-lg: 24px; --space-xl: 40px; --space-2xl: 64px; --space-3xl: 96px; --space-4xl: 144px;
+  --text-xs: 0.8125rem; --text-sm: 0.875rem; --text-md: 1rem; --text-lg: 1.25rem; --text-xl: 1.5625rem; --text-2xl: 1.953rem; --text-3xl: 2.441rem;
+  --text-display-s: clamp(2.25rem, 4vw + 0.5rem, 3.75rem); --text-display: clamp(2.75rem, 5vw + 1rem, 5.25rem);
+  --text-section: clamp(2rem, 2.5vw + 1rem, 3.5rem); --text-title: clamp(1.25rem, 0.75vw + 0.875rem, 1.625rem); --text-lead: clamp(1.125rem, 0.35vw + 1rem, 1.375rem);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1); --ease-in: cubic-bezier(0.7, 0, 0.84, 0); --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-micro: 120ms; --dur-short: 220ms; --dur-long: 420ms;
+  --color-error: oklch(52% 0.19 27); --color-success: oklch(50% 0.12 150);
+  --container: 1440px; --gutter: 64px; --gap-columns: 32px; --section-gap-s: 120px; --section-gap: 144px; --section-gap-l: 176px;
+  --z-base: 1; --z-raised: 10; --z-dropdown: 100; --z-sticky: 200; --z-sticky-nav: 300; --z-modal: 400; --z-toast: 500; --z-tooltip: 600;
+  --color-paper: oklch(13.2% 0.022 258); --color-paper-2: oklch(16.4% 0.022 258); --color-paper-3: oklch(19.8% 0.022 258);
+  --color-ink: oklch(93.5% 0.012 85); --color-ink-2: oklch(85% 0.014 85); --color-muted: oklch(72% 0.02 255);
+  --color-rule: oklch(27% 0.022 258); --color-rule-2: oklch(22% 0.022 258);
+  --color-accent: oklch(82% 0.095 68); --color-accent-soft: oklch(32% 0.045 68); --color-accent-ink: oklch(20% 0.03 62); --color-focus: oklch(85% 0.12 68);
+  --color-band: oklch(10.5% 0.02 258); --color-band-ink: oklch(93.5% 0.012 85);
+  --color-slot: oklch(69% 0.07 80);
+  --metal-hi: oklch(44% 0.012 255); --metal-lo: oklch(25% 0.014 255);
+  --edge-light: inset 0 1px 0 oklch(96% 0.01 85 / 0.1);
+  --shadow-part: 0 1px 0 oklch(6% 0.015 258 / 0.6), 0 10px 18px -6px oklch(6% 0.015 258 / 0.7);
+  --shadow-panel: 0 1px 0 oklch(6% 0.015 258 / 0.5), 0 32px 64px -20px oklch(5% 0.015 258 / 0.85);
+  --font-display: "Instrument Sans", ui-sans-serif, system-ui, sans-serif; --font-body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-outlier: ui-monospace, "SF Mono", Menlo, monospace; --font-jp: "Hiragino Mincho ProN", "Noto Serif JP", serif;
+  --radius-card: 20px; --radius-part: 6px; --radius-pill: 999px; --rule-hair: 1px;
+  --shadow-card: none;
+  --tracking-display: -0.035em; --display-weight: 400;
+  /* ribbon: two-in-the-morning, plus the night canvas and the app's own popup */
+  --night-top: oklch(11.5% 0.022 258); --night-horizon: oklch(21% 0.04 250); --night-land: oklch(9% 0.018 258);
+  --night-rain: oklch(88% 0.02 250); --night-box: oklch(86% 0.03 80); --night-lamp: oklch(90% 0.025 90);
+  --page: oklch(89% 0.032 82); --page-ink: oklch(26% 0.03 60); --page-ruby: oklch(46% 0.035 60);
+  --glyph-hl: oklch(89% 0.18 95 / 0.34); --glyph-edge: oklch(80% 0.16 80 / 0.6); --glyph-box: oklch(62% 0.12 65 / 0.55); --glyph-box-faint: oklch(55% 0.06 65 / 0.2);
+  --popup-bg: oklch(17.5% 0.008 300 / 0.97); --popup-head: oklch(20.5% 0.011 295); --popup-ink: oklch(92.5% 0.008 85); --popup-ink-2: oklch(80.5% 0.016 90);
+  --popup-gold: oklch(77.5% 0.085 80); --popup-muted: oklch(62% 0.017 90); --popup-faint: oklch(52% 0.02 90); --popup-bi: oklch(76% 0.06 240);
+  --popup-rule: oklch(96% 0.01 85 / 0.08); --popup-border: oklch(96% 0.01 85 / 0.12); --popup-card: oklch(96% 0.01 85 / 0.05); --popup-card-edge: oklch(96% 0.01 85 / 0.07); --popup-chip: oklch(96% 0.01 85 / 0.06); --popup-term: oklch(95.5% 0.008 85); --popup-head-2: oklch(20.5% 0.011 295 / 0.92); --popup-shadow: 0 10px 34px oklch(5% 0.01 300 / 0.55);
+  --nav-glass: oklch(16.4% 0.022 258 / 0.62);
+}
