@@ -46,7 +46,7 @@ npx --yes @electron/packager "$SHELL_DIR" "$APP_NAME" \
 
 cp "$TOOLS_DIR/icon.icns" "$BUILT/Contents/Resources/electron.icns"
 
-if security find-identity -v -p codesigning 2>/dev/null | grep -qF "$IDENTITY"; then
+if security find-identity -v -p codesigning 2>/dev/null | grep -F "$IDENTITY" >/dev/null; then
   echo "==> Signing with \"$IDENTITY\" (stable identity — permissions survive)"
   codesign --force --deep --sign "$IDENTITY" "$BUILT"
 else

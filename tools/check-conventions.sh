@@ -42,7 +42,7 @@ else ok "nodeIntegration is never enabled"; fi
 
 # The meta tag only — the comment above it says the words on purpose.
 if grep 'http-equiv="Content-Security-Policy"' app/renderer/index.html \
-   | grep -q "unsafe-inline"; then
+   | grep "unsafe-inline" >/dev/null; then
   bad "renderer CSP allows unsafe-inline again"
 else ok "renderer CSP has no unsafe-inline"; fi
 

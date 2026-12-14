@@ -59,7 +59,7 @@ while IFS= read -r s; do
 done <<< "$SUBJECTS"
 
 # A breaking marker anywhere in the range, body included.
-if git log --format='%s%n%b' "$RANGE" | grep -qE '^[a-zA-Z]+(\(.+\))?!:|BREAKING[ -]CHANGE'; then
+if git log --format='%s%n%b' "$RANGE" | grep -E '^[a-zA-Z]+(\(.+\))?!:|BREAKING[ -]CHANGE' >/dev/null; then
   BUMP="minor"
 fi
 

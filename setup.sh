@@ -33,7 +33,7 @@ step() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 
 # --- 1. Stable signing identity ---------------------------------------------
 NEW_IDENTITY=0
-if security find-identity -v -p codesigning 2>/dev/null | grep -qF "$IDENTITY"; then
+if security find-identity -v -p codesigning 2>/dev/null | grep -F "$IDENTITY" >/dev/null; then
   step "Signing identity \"$IDENTITY\" already exists — keeping it"
 else
   NEW_IDENTITY=1

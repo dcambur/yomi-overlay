@@ -128,7 +128,7 @@ stage_ready() {
     cannot "no capture helper at $OCR_BIN — run ocr/build.sh"
   elif ! command -v swiftc > /dev/null; then
     cannot "swiftc not found — install the Xcode command line tools"
-  elif ! "$OCR_BIN" --check-permission | grep -q '"screenRecording":true'; then
+  elif ! "$OCR_BIN" --check-permission | grep '"screenRecording":true' >/dev/null; then
     cannot "this terminal has no Screen Recording grant (System Settings → Privacy
     & Security → Screen Recording), so nothing can be captured"
   elif pgrep -f '/yomi --json --watch' > /dev/null; then
