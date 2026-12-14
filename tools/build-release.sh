@@ -81,7 +81,7 @@ fi
 
 IDENTITY="${SIGN_IDENTITY:-}"
 if [ -n "$IDENTITY" ] && security find-identity -v -p codesigning 2>/dev/null \
-     | grep -qF "$IDENTITY"; then
+     | grep -F "$IDENTITY" >/dev/null; then
   echo "==> Signing with \"$IDENTITY\""
   # The hardened runtime (needed for notarization) refuses V8 its JIT memory
   # unless the signature grants it; without the entitlements the signed app
