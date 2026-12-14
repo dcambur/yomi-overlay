@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Yomi Overlay: a Japanese popup dictionary for Kindle, manga and games on Mac</title>
+  <meta name="description" content="A free macOS app that reads Japanese from any window with on-screen OCR and opens Yomitan-style dictionary popups. Works with Kindle, manga readers, PDFs and games, in vertical text too.">
+  <link rel="canonical" href="https://dcambur.github.io/yomi-overlay/">
+  <meta name="theme-color" content="#0b0f1a">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Yomi Overlay">
+  <meta property="og:title" content="Yomi Overlay: point at Japanese in any Mac window">
+  <meta property="og:description" content="Yomitan-style dictionary popups over Kindle, manga, PDFs and games, read from the screen with Apple's OCR. Free and open source.">
+  <meta property="og:url" content="https://dcambur.github.io/yomi-overlay/">
+  <meta property="og:image" content="https://dcambur.github.io/yomi-overlay/og.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" type="image/png" sizes="64x64" href="icon-64.png">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+JP:wght@400;600&display=swap&text=%E5%90%BE%E8%BC%A9%E3%82%8F%E3%81%8C%E3%81%AF%E3%81%84%E7%8C%AB%E3%81%A7%E3%81%82%E3%82%8B%E3%80%82%E5%90%8D%E5%89%8D%E3%81%BE%E3%81%A0%E7%84%A1%E3%81%A9%E3%81%93%E7%94%9F%E3%82%8C%E3%81%9F%E3%81%8B%E3%81%A8%E3%82%93%E8%A6%8B%E5%BD%93%E3%81%91%E3%81%86%E3%81%A4%E3%81%AC%E4%BD%95%E3%82%82%E8%96%84%E6%9A%97%E3%81%99%E3%81%90%E3%82%89%E3%81%98%E3%82%81%E3%81%97%E6%89%80%E3%83%8B%E3%83%A3%E3%83%BC%E6%B3%A3%E3%81%A6%E4%BA%8B%E8%A8%98%E6%86%B6%E3%81%8D%E3%81%8A%E3%81%8F%E5%A7%8B%E4%BA%BA%E9%96%93%E3%81%AB%E3%81%92%E3%81%AE%E3%82%92%E3%81%AA%E8%AA%AD%E4%B8%89%E7%9C%81%E5%A0%82%E6%98%8E%E9%8F%A1%E3%81%AD%E3%81%88%E3%82%8D%E3%81%BF">
+  <link rel="stylesheet" href="styles.css">
+  <script>document.documentElement.classList.add('js');</script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "Yomi Overlay",
+    "description": "Yomitan-style Japanese popup dictionary over any macOS window, using ScreenCaptureKit and Apple’s Vision and Live Text OCR. Reads horizontal and vertical text, makes Anki cards.",
+    "operatingSystem": "macOS",
+    "applicationCategory": "EducationalApplication",
+    "url": "https://dcambur.github.io/yomi-overlay/",
+    "downloadUrl": "https://github.com/dcambur/yomi-overlay/releases/latest",
+    "codeRepository": "https://github.com/dcambur/yomi-overlay",
+    "license": "https://opensource.org/licenses/MIT",
+    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+  }
+  </script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <div class="sky" aria-hidden="true"><canvas id="night"></canvas><div class="grain"></div></div>
+
+  <nav class="nav" aria-label="Main">
+    <a class="brand" href="#top"><img src="icon-64.png" alt="" width="28" height="28">Yomi Overlay</a>
+    <ul class="nav-links">
+      <li><a href="#how">How it reads</a></li>
+      <li><a href="#anki">Anki</a></li>
+      <li><a href="#dictionaries">Dictionaries</a></li>
+      <li><a href="https://github.com/dcambur/yomi-overlay">Source</a></li>
+    </ul>
+    <a class="btn btn--sm" href="#install">Download</a>
+  </nav>
+
+  <main id="main">
+    <header class="hero" id="top">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <h1>Look up Japanese in any Mac window.</h1>
+          <p class="lead">Yomitan-style popups for Kindle, manga and games. Hold Shift and point.</p>
+          <div class="get">
+            <a class="btn btn--primary btn--lg" data-download href="https://github.com/dcambur/yomi-overlay/releases/latest">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+              Download for Apple silicon
+            </a>
+            <p class="get-meta">Version <span data-version>0.6.3</span>. Free and open source, or <a class="link" href="#build">build it yourself</a>.</p>
+          </div>
+        </div>
+
+        <figure class="hero-fig">
+          <div class="reader reader--hero" data-slot="hero" data-kind="product" data-alt="Yomi Overlay's popup over a vertical Japanese page in Kindle for Mac">
+            <div class="grain" aria-hidden="true"></div>
+            <div class="page" lang="ja">
+<p><span class="w" data-k="wagahai" tabindex="0" role="button" aria-controls="pop"><ruby>吾輩<rt>わがはい</rt></ruby></span>は<span class="w" data-k="neko" tabindex="0" role="button" aria-controls="pop">猫</span>である。<span class="w" data-k="namae" tabindex="0" role="button" aria-controls="pop">名前</span>はまだ<span class="w" data-k="nai" tabindex="0" role="button" aria-controls="pop">無い</span>。</p>
+<p>どこで<span class="w is-on" data-k="umareru" tabindex="0" role="button" aria-controls="pop">生れた</span>かとんと<span class="w" data-k="kentou" tabindex="0" role="button" aria-controls="pop"><ruby>見当<rt>けんとう</rt></ruby></span>がつかぬ。何でも<span class="w" data-k="usugurai" tabindex="0" role="button" aria-controls="pop"><ruby>薄暗<rt>うすぐら</rt></ruby>い</span><span class="w" data-k="jimejime" tabindex="0" role="button" aria-controls="pop">じめじめ</span>した<span class="w" data-k="tokoro" tabindex="0" role="button" aria-controls="pop">所</span>でニャーニャー<span class="w" data-k="naku" tabindex="0" role="button" aria-controls="pop">泣いていた</span>事だけは<span class="w" data-k="kioku" tabindex="0" role="button" aria-controls="pop"><ruby>記憶<rt>きおく</rt></ruby></span>している。</p>
+<p><span class="w" data-k="wagahai" tabindex="0" role="button" aria-controls="pop">吾輩</span>はここで<span class="w" data-k="hajimete" tabindex="0" role="button" aria-controls="pop">始めて</span><span class="w" data-k="ningen" tabindex="0" role="button" aria-controls="pop"><ruby>人間<rt>にんげん</rt></ruby></span>というものを<span class="w" data-k="miru" tabindex="0" role="button" aria-controls="pop">見た</span>。</p>
+            </div>
+            <div class="pop" id="pop" role="region" aria-live="polite" aria-label="Dictionary popup">
+<div class="word"><div class="hd"><span class="term" lang="ja">生れる</span><span class="pitch" lang="ja">うまれる</span></div><div class="route"><span class="ja" lang="ja">生れた</span><span class="arr" aria-hidden="true">→</span><span class="ja" lang="ja">生れる</span><span class="steps">‹Plain Past›</span></div>
+<div class="ent bi"><div class="ent-hd"><span class="src bi">Jitendex</span></div><ul class="gl"><li>to be born</li></ul></div></div>
+            </div>
+          </div>
+          <figcaption>Try it: point at a word. The entries are shortened samples. The text is from Natsume Sōseki’s <i>I Am a Cat</i> (1905).</figcaption>
+        </figure>
+      </div>
+    </header>
+
+    <div class="sheet">
+      <section class="how" id="how" aria-labelledby="how-h">
+        <div class="container">
+          <div>
+            <div class="head">
+              <h2 id="how-h">It reads the screen, so locked books work too.</h2>
+            </div>
+            <ol class="stages">
+              <li class="stage" data-step="1">
+                <h3>Pick a window</h3>
+                <p>Choose it in Settings, which opens from 読 in the menu bar. The app captures what’s on screen and never opens the book file.</p>
+              </li>
+              <li class="stage" data-step="2">
+                <h3>Find the text</h3>
+                <p>Apple’s Vision and Live Text read the capture, across or down the page. Furigana is removed first, so it doesn’t get mixed into the line.</p>
+              </li>
+              <li class="stage" data-step="3">
+                <h3>Point at a word</h3>
+                <p>An invisible copy of the text sits on top of the real one. Hold Shift, point at a word, and its entry pops up.</p>
+              </li>
+            </ol>
+          </div>
+        </div>
+      </section>
+
+      <section class="where" id="where" aria-labelledby="where-h">
+        <div class="container split">
+          <div class="head">
+            <h2 id="where-h">If it’s on screen, you can look it up.</h2>
+          </div>
+          <ul class="rows">
+            <li><h3>Kindle for Mac</h3><p>Kindle doesn’t let other apps read its text, so Yomi Overlay reads the screen.</p></li>
+            <li><h3>BOOK☆WALKER in a browser</h3><p>The browser window is captured like any other.</p></li>
+            <li><h3>A manga reader</h3><p>Vertical and horizontal text, even on the same page. Vertical text is newer and less tested.</p></li>
+            <li><h3>A PDF viewer</h3><p>It reads what the viewer shows. The file itself is never opened.</p></li>
+            <li><h3>A fullscreen game</h3><p>Games run through CrossOver work too. They show up under their Game.exe name.</p></li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="anki" id="anki" aria-labelledby="anki-h">
+        <div class="container split">
+          <div class="head">
+            <h2 id="anki-h">Turn any word into an Anki card.</h2>
+            <p class="lead">Install AnkiConnect and the Lapis note type, pick a deck in Settings, and one click adds the word, its sentence and a picture of the page.</p>
+          </div>
+          <div class="panel">
+            <div class="tabs" role="tablist" aria-label="Where the card shows">
+              <span class="thumb" aria-hidden="true"></span>
+              <button class="tab" type="button" role="tab" id="tab-pop" aria-selected="true" aria-controls="panel-pop">In the popup</button>
+              <button class="tab" type="button" role="tab" id="tab-note" aria-selected="false" aria-controls="panel-note" tabindex="-1">In Anki</button>
+            </div>
+            <div class="tabpanels">
+              <div class="tabpanel" role="tabpanel" id="panel-pop" aria-labelledby="tab-pop" tabindex="0">
+                <div class="stage-pop">
+                  <div class="pop pop--card">
+<div class="word"><div class="hd"><span class="term" lang="ja">見当</span><span class="pitch" lang="ja">けんとう</span><span class="chips"><span class="anki" data-state="present"><span class="anki-box"></span><span class="anki-label">in Anki</span></span></span></div>
+<div class="ent bi"><div class="ent-hd"><span class="src bi">Jitendex</span></div><ul class="gl"><li>guess; estimate; idea</li><li>direction; aim</li></ul></div></div>
+                  </div>
+                </div>
+                <p class="panel-note">The card icon fills in once the word is in your deck.</p>
+              </div>
+              <div class="tabpanel" role="tabpanel" id="panel-note" aria-labelledby="tab-note" tabindex="0">
+                <dl class="note">
+                  <dt>Expression</dt><dd class="ja" lang="ja">見当</dd>
+                  <dt>ExpressionFurigana</dt><dd class="ja" lang="ja">見当[けんとう]</dd>
+                  <dt>ExpressionReading</dt><dd class="ja" lang="ja">けんとう</dd>
+                  <dt>Sentence</dt><dd class="ja" lang="ja">どこで生れたかとんと<b>見当</b>がつかぬ。</dd>
+                  <dt>Glossary</dt><dd>guess; estimate; idea</dd>
+                  <dt>Picture</dt><dd><div class="crop" lang="ja" aria-label="A crop of the page around the word">とんと<span class="w-lit">見当</span>がつかぬ。何でも</div></dd>
+                </dl>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="dicts" id="dictionaries" aria-labelledby="dicts-h">
+        <div class="container split">
+          <div class="head">
+            <h2 id="dicts-h">The free dictionaries are a click away.</h2>
+            <p class="lead">Each one downloads from Settings. You can also import dictionaries you own.</p>
+          </div>
+          <table>
+            <thead><tr><th scope="col">Dictionary</th><th scope="col">What it adds</th></tr></thead>
+            <tbody>
+              <tr><td class="name">Jitendex</td><td>Japanese to English definitions</td></tr>
+              <tr><td class="name">JMnedict</td><td>Names of people, places and organisations</td></tr>
+              <tr><td class="name">KANJIDIC</td><td>Readings and meanings for single kanji</td></tr>
+              <tr><td class="name">JPDB, BCCWJ</td><td>How common a word is</td></tr>
+              <tr><td class="name">Your own</td><td>Any Yomitan zip, such as <span lang="ja">三省堂</span> or <span lang="ja">明鏡</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <section class="install" id="install" aria-labelledby="install-h">
+      <div class="container split">
+        <div>
+          <h2 id="install-h">Install it</h2>
+          <ol class="steps-list">
+            <li>Unzip it and move it to Applications. macOS blocks it the first time you open it, so click Open Anyway in System Settings under Privacy &amp; Security.</li>
+            <li>Turn on Screen Recording for it. Turn on Accessibility too, or Shift only works while the mouse is moving.</li>
+            <li>Click 読 in the menu bar, open Settings, pick the window you read in and add a dictionary.</li>
+          </ol>
+          <div class="get">
+            <a class="btn btn--primary btn--lg" data-download href="https://github.com/dcambur/yomi-overlay/releases/latest">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+              Download for Apple silicon
+            </a>
+            <p class="get-meta">The app isn’t signed, so after each update macOS asks for both permissions again.</p>
+          </div>
+          <div class="build" id="build">
+            <h3>Build it yourself</h3>
+            <p class="get-meta">You’ll need the Xcode command line tools, Node and Python 3.</p>
+            <div class="code">
+              <pre><code id="src-cmd">git clone https://github.com/dcambur/yomi-overlay.git
+cd yomi-overlay &amp;&amp; ./setup.sh</code></pre>
+              <button class="btn btn--sm" type="button" data-copy="src-cmd">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+                <span>Copy</span>
+              </button>
+            </div>
+          </div>
+        </div>
+        <figure class="menu-fig">
+          <div class="menu-zoom">
+          <div class="menubar" aria-hidden="true"><span class="status is-open"><img src="tray-icon.png" alt="" width="16" height="16"></span></div>
+          <ul class="menu" aria-label="The app’s menu">
+            <li class="dim">Reading Kindle</li>
+            <li class="sep" aria-hidden="true"></li>
+            <li class="dim">Target: Kindle</li>
+            <li class="dim">Dictionaries: 5 enabled</li>
+            <li class="sep" aria-hidden="true"></li>
+            <li class="on">Settings…<kbd>⌥⌘S</kbd></li>
+            <li>Restart capture</li>
+            <li class="sep" aria-hidden="true"></li>
+            <li>Quit Yomi Overlay</li>
+          </ul>
+          </div>
+          <figcaption>No Dock icon. It lives in the menu bar.</figcaption>
+        </figure>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <div class="container">
+      <p class="foot-line">Found a bug or a page it can’t read? Open an issue.</p>
+      <ul class="foot-links">
+        <li><a class="link" href="https://github.com/dcambur/yomi-overlay">Source on GitHub</a></li>
+        <li><a class="link" href="https://github.com/dcambur/yomi-overlay/releases">All releases</a></li>
+        <li><a class="link" href="https://github.com/dcambur/yomi-overlay#readme">Documentation</a></li>
+        <li><a class="link" href="https://github.com/dcambur/yomi-overlay/issues">Report a problem</a></li>
+      </ul>
+      <p class="fine">MIT licensed. Not affiliated with Amazon, BOOK☆WALKER or Yomitan. Sample text: <span lang="ja">吾輩は猫である</span>, Natsume Sōseki (1905), public domain.</p>
+    </div>
+  </footer>
+
+  <script type="application/json" id="dict">{"wagahai":{"hw":"吾輩","rd":"わがはい","gl":["I; me (archaic, self-important)"]},"neko":{"hw":"猫","rd":"ねこ","gl":["cat"]},"namae":{"hw":"名前","rd":"なまえ","gl":["name; full name","given name; first name"]},"nai":{"hw":"無い","rd":"ない","gl":["nonexistent; not being there","lacking; without"]},"umareru":{"hw":"生れる","rd":"うまれる","from":"生れた","steps":"Plain Past","gl":["to be born"]},"kentou":{"hw":"見当","rd":"けんとう","gl":["guess; estimate; idea","direction; aim"]},"usugurai":{"hw":"薄暗い","rd":"うすぐらい","gl":["dim; gloomy; dusky"]},"jimejime":{"hw":"じめじめ","rd":"","gl":["damp; humid; soggy","gloomy (of a mood)"]},"tokoro":{"hw":"所","rd":"ところ","gl":["place; spot","point; aspect"]},"naku":{"hw":"泣く","rd":"なく","from":"泣いていた","steps":"て・で·ている・でいる·Plain Past","gl":["to cry; to weep; to sob"]},"kioku":{"hw":"記憶","rd":"きおく","gl":["memory; recollection; remembrance"]},"hajimete":{"hw":"始めて","rd":"はじめて","gl":["for the first time"]},"ningen":{"hw":"人間","rd":"にんげん","gl":["human being; person"]},"miru":{"hw":"見る","rd":"みる","from":"見た","steps":"Plain Past","gl":["to see; to look; to watch"]}}</script>
+  <script src="site.js" defer></script>
+</body>
+</html>
