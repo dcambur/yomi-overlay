@@ -9,9 +9,13 @@ const { dialog, shell, systemPreferences } = require('electron');
 const { execFile } = require('child_process');
 const { OCR_BIN: YOMI_BIN } = require('../paths.js');
 
+// How soon the menu follows a switch flipped in System Settings.
+const CHECK_MS = 3000;
+
 let hasScreenRecording = true;
 let hasAccessibility = true;
 let binaryMissingReported = false;
+let asked = false;
 let onChange = () => {};
 
 // yomi is found beside the project directory paths.js resolves, so an
@@ -39,26 +43,25 @@ function reportSpawnFailure(what, err) {
 
 // Screen Recording is required for every capture. Without it nothing works and
 // the failure is invisible: SCShareableContent stalls, then errors to a log the
-// user never sees. Check once at startup and say so plainly — asynchronously:
-// nothing at startup waits for the answer, and the synchronous check held the
-// main thread, before the overlay or the capture child existed, for 80-340 ms
-// (measured).
-function checkPermission() {
-  execFile(YOMI_BIN, ['--check-permission'], { timeout: 5000 }, (e, out) => {
-    // A missing binary is a different problem with a different fix; blaming
-    // Screen Recording for it sends the user to the wrong settings pane.
-    if (e && e.code === 'ENOENT') { reportSpawnFailure('permission check', e); return; }
-    try {
-      hasScreenRecording = !e && JSON.parse(String(out)).screenRecording === true;
-    } catch {
-      hasScreenRecording = false;
-    }
-    if (!hasScreenRecording) askForScreenRecording();
+// user never sees. Asked at launch, when a capture fails, and for as long as it
+// is missing, because the grant can come or go while the app runs.
+// Asynchronously: nothing waits for the answer, and the synchronous check held
+// the main thread for 80-340 ms (measured).
+function checkScreenRecording() {
+  execFile(YOMI_BIN, ['--check-permission'], { timeout: 5000 }, (_e, out) => {
+    let granted;
+    // No answer is not a refusal: whatever stopped the check stops capture
+    // too, and the capture child reports it.
+    try { granted = JSON.parse(String(out)).screenRecording === true; } catch { return; }
+    if (granted === hasScreenRecording) return;
+    hasScreenRecording = granted;
+    onChange();
+    if (!granted && !asked) askForScreenRecording();
   });
 }
 
 function askForScreenRecording() {
-  onChange();
+  asked = true;
   dialog.showMessageBox({
     type: 'warning',
     title: 'Screen Recording permission needed',
@@ -83,30 +86,41 @@ function askForScreenRecording() {
 // only way to look a word up is Shift *plus mouse movement*. That degradation
 // is invisible: the process is running, the log is clean, and Shift simply does
 // nothing when held still. Report it the way Screen Recording is reported.
-function checkAccessibility() {
+function checkAccessibility(onGranted) {
+  let trusted;
   try {
     // false: report only. Passing true pops the system prompt, which for an
     // LSUIElement app appears with no visible owner and reads as a scam.
-    hasAccessibility = systemPreferences.isTrustedAccessibilityClient(false);
+    trusted = systemPreferences.isTrustedAccessibilityClient(false);
   } catch {
-    hasAccessibility = true;      // unknown — don't cry wolf
+    trusted = true;               // unknown — don't cry wolf
   }
-  if (hasAccessibility) return;
-  console.error('[events] Accessibility not granted — the global Shift/click ' +
-                'trigger cannot fire. Falling back to Shift + mouse movement.');
+  if (trusted === hasAccessibility) return;
+  hasAccessibility = trusted;
+  console.error(trusted
+    ? '[events] Accessibility granted'
+    : '[events] Accessibility not granted — the global Shift/click ' +
+      'trigger cannot fire. Falling back to Shift + mouse movement.');
   onChange();
+  if (trusted) onGranted();
 }
 
-/** Check both, reporting through the dialogs above. */
-function checkAll(notify) {
-  onChange = notify || (() => {});
-  checkPermission();
-  checkAccessibility();
+// Calls `notify` when either answer changes; neither has an event to wait for.
+// `onAccessibility` runs on that grant: a monitor installed without it stays deaf.
+function watch(notify, onAccessibility) {
+  onChange = notify;
+  checkScreenRecording();
+  checkAccessibility(onAccessibility);
+  setInterval(() => {
+    if (!hasScreenRecording) checkScreenRecording();
+    checkAccessibility(onAccessibility);
+  }, CHECK_MS).unref();
 }
 
 module.exports = {
   reportSpawnFailure,
-  checkAll,
+  watch,
+  checkScreenRecording,
   get screenRecording() { return hasScreenRecording; },
   get accessibility() { return hasAccessibility; },
 };

@@ -104,6 +104,21 @@ runLane(async (D) => {
       check(p.text.includes('ねこ'), `popup: ${p.text.slice(0, 80)}`);
     });
 
+    await test('Restart capture replaces a wedged Shift listener too', async () => {
+      const pid = watchPid(app, '--events');
+      check(pid, 'no Shift listener');
+      process.kill(pid, 'SIGSTOP');
+      try {
+        await app.eval("menuClick('Restart capture');");
+        const next = await waitFor('a new Shift listener', () => {
+          const p = watchPid(app, '--events');
+          return p && p !== pid && p;
+        }, 5000);
+        note(`Shift listener ${pid} → ${next}`);
+      } finally { if (alive(pid)) process.kill(pid, 'SIGKILL'); }
+      await waitFor('the layer after Restart capture', () => glyphCount(cdp), 10000);
+    });
+
     await test('a page given up after two crashes is back on Restart capture', async () => {
       const menu = () => app.eval('return rec.menu.map((i) => i.label);');
       const reconnect = () => waitFor('the reloaded page', async () => {
@@ -159,7 +174,7 @@ runLane(async (D) => {
 
     await test('waking from a night asleep leaves a healthy capture child be', async () => {
       const pid = watchPid(app);
-      // Asleep, the wall clock ran and the timers stood still; awake, the
+      // Asleep, the clocks ran and the timers stood still; awake, the
       // watchdog's next check comes before or after the child's next word.
       // This is before.
       await app.eval('clock.jump(8 * 3600e3); clock.advance(30000);');
@@ -173,6 +188,24 @@ runLane(async (D) => {
     await app.quit();
     fs.rmSync(app.dir, { recursive: true, force: true });
   }
+
+  // The first read of a horizontal page is Live Text's, the re-reads that vote
+  // on it Vision's: the same pixels, so nothing on the page may change.
+  await test('reading a still page again does not change its text', async () => {
+    const w = watch(['--window', String(A.id)], 0.3);
+    const text = (m) => m.lines.filter((l) => !l.ruby).map((l) => l.text);
+    try {
+      const first = await w.next('a first payload', (m) => m.frame && m.lines, 0, 20000);
+      await w.next('a heartbeat', (m) => m.unchanged);
+      await sleep(6000);                       // both voting passes, and to spare
+      const before = text(first.m).join('\n');
+      const now = await w.next('another text', (m) => m.lines && text(m).join('\n') !== before,
+                               0, 0).catch(() => null);
+      const odd = now ? text(now.m).filter((l) => !text(first.m).includes(l)) : [];
+      note(`${text(first.m).length} lines, ${w.count((m) => m.unchanged)} heartbeats`);
+      check(!now, `${odd.length} lines changed, e.g. ${odd.slice(0, 3).join(' / ')}`);
+    } finally { w.stop(); }
+  });
 
   // Once the app has quit: two capture sessions at once stall (CONVENTIONS,
   // gotchas). A static page read for hours is, every pass, a capture, a hash

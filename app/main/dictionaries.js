@@ -261,7 +261,13 @@ function importFile(src) {
   if (!info.kind) throw new Error('not a Yomitan dictionary archive');
   fs.mkdirSync(DICTS_DIR, { recursive: true });
   const file = path.basename(src);
-  fs.copyFileSync(src, path.join(DICTS_DIR, file));
+  // Renamed into place: a copy that fails part-way (disk full) deletes its
+  // destination, which can be the dictionary already installed.
+  const part = path.join(DICTS_DIR, file + '.part');
+  try {
+    fs.copyFileSync(src, part);
+    fs.renameSync(part, path.join(DICTS_DIR, file));
+  } finally { fs.rmSync(part, { force: true }); }
   const replaced = dropDuplicates(info.title, file);
   return { file, kind: info.kind, title: info.title, replaced };
 }

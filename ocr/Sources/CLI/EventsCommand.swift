@@ -6,7 +6,7 @@ import AppKit
 import CoreGraphics
 import Foundation
 
-/// Streams global Shift presses and clicks as NDJSON.
+/// Streams global Shift presses, their release, and clicks as NDJSON.
 ///
 /// The overlay cannot see these itself: it is focusable:false (so the target keeps
 /// keyboard focus) and click-through (so page turns still work), which means
@@ -37,8 +37,9 @@ func streamEvents(modifier: String) {
 
     NSEvent.addGlobalMonitorForEvents(matching: [.flagsChanged]) { ev in
         let down = ev.modifierFlags.contains(flag)
-        // Fire on the press edge only, not on release or repeats.
-        if down && !wasDown { emit("modifier") }
+        // Both edges, not repeats: a press made while the overlay is hidden
+        // waits for it, and only for as long as the key is held.
+        if down != wasDown { emit(down ? "modifier" : "release") }
         wasDown = down
     }
 

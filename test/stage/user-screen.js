@@ -29,9 +29,11 @@ const run = (bin, args) => new Promise((resolve) =>
 function guardUserScreen(stage) {
   // Theirs: every display but the stage. A window is on one if it covers more
   // than a sliver of it — the app's panel reports 1439,900 1442x900 over a
-  // stage at 1440,900, a point's contact with the user's display.
-  const theirDisplays = () => screen.getAllDisplays().filter((d) => d.id !== stage.id)
-    .map((d) => d.bounds);
+  // stage at 1440,900, a point's contact with the user's display. One that
+  // turns up later is a test's own.
+  const known = new Set(screen.getAllDisplays().map((d) => d.id));
+  const theirDisplays = () => screen.getAllDisplays()
+    .filter((d) => d.id !== stage.id && known.has(d.id)).map((d) => d.bounds);
   const span = (a, al, b, bl) => Math.max(0, Math.min(a + al, b + bl) - Math.max(a, b));
   const overlap = (w, b) =>
     span(w.x, w.width, b.x, b.width) * span(w.y, w.height, b.y, b.height);

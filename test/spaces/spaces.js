@@ -29,6 +29,10 @@ const { takingFocus } = require(path.join(STAGE, 'user-screen.js'));
 // next pass puts the panel back.
 const CEILING_MS = 4000;
 
+// In the app's main process.
+const OVERLAY = "require(process.env.YOMI_TEST_APP + '/main/overlay-window.js')";
+const VISIBLE = `return ${OVERLAY}.isVisible();`;
+
 runLane(async (D) => {
   const A = await stageWindow(path.join(STAGE, 'horizontal.html'),
                               { x: 120, y: 90, width: 1000, height: 700 });
@@ -109,6 +113,32 @@ runLane(async (D) => {
       await onTheText('after slow switches');
     });
 
+    await test('Shift held before the overlay is back is answered when it is', async () => {
+      // What the Shift listener would print, put into its pipe; the cursor is
+      // the user's and stays where it is.
+      const say = (type) => app.eval(`
+        const c = process._getActiveHandles().find((h) =>
+          h.spawnargs && h.spawnargs.includes('--events'));
+        c.stdout.emit('data', Buffer.from('{"type":"${type}","x":1,"y":1}\\n'));`);
+      await lookUp(cdp, '猫');               // the layer is where it will stay
+      const word = (await cdp.eval(LAYER)).flatMap((l) => l.chars).find((c) => c.c === '猫');
+      await app.eval(`require('electron').screen.getCursorScreenPoint = () =>
+        (${JSON.stringify({ x: word.x + word.w / 2, y: word.y + word.h / 2 })});`);
+      const away = async () => { A.win.hide(); await leaves('away'); await sleep(500); };
+      const cases = [['held', 0, true], ['let go of', 0, false],
+                     ['pressed long ago', 2500, false]];
+      for (const [how, age, want] of cases) {
+        await away();
+        await say('modifier');
+        if (how === 'let go of') await say('release');
+        await sleep(age);
+        A.win.showInactive();
+        await returns('back');
+        const open = await waitFor('the popup', popupOpen, 1500).then(() => true, () => false);
+        check(open === want, `Shift ${how}: ${open ? 'a' : 'no'} popup`);
+      }
+    });
+
     await test('fast switches: away and back every 300 ms, ten times', async () => {
       const before = logged(/\[win\] (shown|hidden)/);
       for (let i = 0; i < 10; i++) {
@@ -136,6 +166,32 @@ runLane(async (D) => {
       const lines = logged(/\[win\] (shown|hidden)/) - before;
       note(`${lines} show/hide lines in the log for 60 flips`);
       check(watchPid(app) === pid, 'the capture child was restarted');
+    });
+
+    await test('a popup left behind by a busy page does not keep the clicks', async () => {
+      await app.eval(`const w = ${OVERLAY}.window;
+        const set = w.setIgnoreMouseEvents.bind(w);
+        w.setIgnoreMouseEvents = (ignore, o) => {
+          globalThis.takes = !ignore;
+          set(ignore, o);
+        };`);
+      const takes = () => app.eval('return globalThis.takes;');
+      await lookUp(cdp, '猫');
+      const at = await cdp.eval(`(() => {
+        const r = document.getElementById('popup').getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      })()`);
+      await cdp.mouse('mouseMoved', at.x, at.y);
+      await waitFor('the popup to take the mouse', takes);
+      // Too busy to hear anything for longer than the switch there and back.
+      const busy = cdp.eval('for (const t = Date.now(); Date.now() - t < 4000;);');
+      A.win.hide();
+      await waitFor('the panel to leave', async () => !(await app.eval(VISIBLE)), CEILING_MS);
+      A.win.showInactive();
+      await waitFor('the panel back', () => app.eval(VISIBLE), CEILING_MS);
+      const stuck = await takes();
+      await busy;
+      check(!stuck, 'the panel is over the target with no popup, taking every click');
     });
 
     await test('parked off the desktop, as another Space\'s window is, and back', async () => {

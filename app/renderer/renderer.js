@@ -247,6 +247,7 @@
   }
 
   async function doLookup(px, py) {
+    placement.apply();
     // Another window is drawn over this part of the target: the spans are still
     // there (the capture never saw the covering window), but the text is not on
     // screen and the pixels under the cursor belong to somebody else.

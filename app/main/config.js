@@ -113,7 +113,16 @@ function load() {
     cached = { ...DEFAULTS, ...raw, dictionaries: merged,
                trigger: { ...DEFAULT_TRIGGER, ...(raw.trigger || {}) },
                anki: { ...DEFAULT_ANKI, ...(raw.anki || {}) } };
-  } catch {
+  } catch (e) {
+    // No file is a first run. One that does not parse still holds the user's
+    // choices, and the next save writes over it.
+    if (e.code !== 'ENOENT') {
+      console.error(`[config] ${CONFIG_PATH} cannot be read (${e.message}); using defaults`);
+      try {
+        fs.copyFileSync(CONFIG_PATH, CONFIG_PATH + '.bad');
+        console.error(`[config] the old file is kept as ${CONFIG_PATH}.bad`);
+      } catch { /* unreadable altogether: nothing to keep */ }
+    }
     chosen = {};
     cached = { ...JSON.parse(JSON.stringify(DEFAULTS)), dictionaries: known || [] };
   }
@@ -211,13 +220,12 @@ function enabledDictionaries() {
   return load().dictionaries.filter(d => d.enabled).map(d => d.name);
 }
 
-/** Arguments selecting the capture target for yomi. */
+// Arguments selecting the capture target for yomi. A pinned window goes with
+// its app: the id dies with the window, so alone it never matches a reopened one.
 function targetArgs() {
   const t = load().target || {};
-  if (t.windowId) return ['--window', String(t.windowId)];
-  if (t.bundle) return ['--bundle', t.bundle];
-  if (t.app) return ['--app', t.app];
-  return [];
+  const app = t.bundle ? ['--bundle', t.bundle] : t.app ? ['--app', t.app] : [];
+  return t.windowId ? ['--window', String(t.windowId), ...app] : app;
 }
 
 /** Trigger settings, always fully populated. */

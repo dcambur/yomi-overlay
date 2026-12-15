@@ -89,3 +89,37 @@ test('every archive on disk is one the index knows about', () => {
   assert.deepStrictEqual(onDisk, labelsIn(dictionaries.INDEX_PATH),
                          'no archive is present but unindexed');
 });
+
+test('a newer build that does not fit leaves the installed dictionary', () => {
+  const real = fs.copyFileSync;
+  fs.copyFileSync = (_src, dest) => {
+    fs.rmSync(dest, { force: true });         // what libuv does when a copy fails
+    throw new Error('ENOSPC: no space left on device');
+  };
+  let r;
+  try { r = dictionaries.importFiles([path.join(SRC, 'one.zip')]); }
+  finally { fs.copyFileSync = real; }
+  assert.match(r.failed[0].error, /ENOSPC/);
+  assert.ok(dictionaries.installed().some((d) => d.file === 'one.zip'),
+            'importing over it deleted the dictionary that was there');
+});
+
+test('a build that fails leaves nothing of itself on the disk', async () => {
+  const before = labelsIn(dictionaries.INDEX_PATH);
+  // The app builds in a forked worker, so the failure is put there.
+  const hook = path.join(SRC, 'disk-full.js');
+  fs.writeFileSync(hook, `require('fs').renameSync = () => {
+    throw new Error('ENOSPC: no space left on device'); };`);
+  const opts = process.env.NODE_OPTIONS;
+  process.env.NODE_OPTIONS = `--require ${hook}`;
+  try {
+    await assert.rejects(dictionaries.rebuildAsync(() => {}), /ENOSPC/);
+  } finally {
+    if (opts === undefined) delete process.env.NODE_OPTIONS;
+    else process.env.NODE_OPTIONS = opts;
+  }
+  const left = fs.readdirSync(process.env.YOMI_USER_DIR).filter((f) => /building/.test(f));
+  assert.deepStrictEqual(left, []);
+  assert.deepStrictEqual(labelsIn(dictionaries.INDEX_PATH), before,
+                         'the old index still answers');
+});

@@ -35,7 +35,7 @@ const STAGE = path.join(ROOT, 'test', 'stage');
 const { sleep, check, note, test, waitFor, track, killTree, lines } =
   require(path.join(STAGE, 'harness.js'));
 const { capture, watch, listAll } = require(path.join(STAGE, 'yomi.js'));
-const { stageWindow, raise, contentOrigin, serverRect, near } =
+const { openSecond, stageWindow, raise, contentOrigin, serverRect, near } =
   require(path.join(STAGE, 'display.js'));
 const { EXTRACT, EXTRACT_CHARS, alignment, assertAligned } =
   require(path.join(STAGE, 'truth.js'));
@@ -70,6 +70,55 @@ async function captureScenarios(A, B) {
     }
   });
 
+  await test('a floating window is followed only if it hides the page', async () => {
+    // Picture in picture, as a browser shows it: small, and above every
+    // ordinary window for as long as it is open.
+    const F = await stageWindow('data:text/html,<body style="background:%23345">',
+                                { x: 980, y: 620, width: 420, height: 240 },
+                                { alwaysOnTop: true });
+    try {
+      await raise(A);
+      const small = await capture(['--bundle', ELECTRON_BUNDLE]);
+      check(small.payload && near(small.payload.window, aRect()),
+            `followed ${JSON.stringify(small.payload && small.payload.window)}, not the page`);
+      // The whole display: a game over its launcher.
+      F.win.setBounds({ x: D.x, y: D.y, width: D.width, height: D.height });
+      await waitFor('it to fill the display', () => serverRect(F).width === D.width);
+      const full = await capture(['--bundle', ELECTRON_BUNDLE]);
+      check(full.payload && near(full.payload.window, serverRect(F)),
+            `followed ${JSON.stringify(full.payload && full.payload.window)}, behind it`);
+    } finally { F.win.destroy(); }
+  });
+
+  await test('a strip of the page seen first does not set its direction for good', async () => {
+    // What a window sliding in can show first. The start of every line, one above
+    // the other, reads as a column: re-flowed, so it is Vision's read.
+    const web = A.win.webContents;
+    const size = (m) => (m.lines || []).length;
+    const column = (m) => size(m) > 0 && m.vertical && m.engine === 'vision';
+    let cover = null;
+    const show = async (px) => {
+      if (cover) await web.removeInsertedCSS(cover);
+      cover = px && await web.insertCSS('html::after { content: ""; position: fixed;'
+        + ` inset: 0 0 0 ${px}px; background: #fff; z-index: 9999; }`);
+      return Date.now();
+    };
+    await raise(A);
+    const w = watch(['--window', String(A.id)]);
+    try {
+      let [px, strip] = [0, null];
+      for (px of [42, 46, 50, 38, 54, 58, 62]) {
+        const t = await show(px);
+        strip = await w.next('a column', column, t, 2500).catch(() => null);
+        if (strip) break;
+      }
+      check(strip, 'no strip was read as a column, so this proves nothing');
+      const t = await show(0);
+      const page = await w.next('the whole page', (m) => size(m) > 15 && !m.vertical, t, 8000);
+      note(`a ${px}px strip read as a column, then ${size(page.m)} lines in ${page.at - t}ms`);
+    } finally { w.stop(); await show(0); }
+  }, 70000);
+
   await test('a window parked off every display is never the target', async () => {
     // Where the window server parks another Space's windows. Parked beside
     // the invisible display, so the sliver it keeps on screen is on that one.
@@ -79,6 +128,23 @@ async function captureScenarios(A, B) {
     check(payload && near(payload.window, aRect()),
           `captured ${JSON.stringify(payload && payload.window)}, want window ${A.id}`
           + (payload ? '' : `; the helper said: ${err.trim().slice(-200)}`));
+  });
+
+  await test('a window filling the display and reaching far past it is followed', async () => {
+    const home = aRect();
+    const big = { x: D.x, y: D.y, width: 2400, height: 1400 };
+    const W = await stageWindow('data:text/html,<body style="background:%23fff">', big,
+                                { enableLargerThanScreen: true });
+    try {
+      W.win.setBounds(big);
+      const r = await waitFor('the window at its size', () => {
+        const s = serverRect(W);
+        return s && s.width === big.width && s;
+      });
+      note(`${r.width}x${r.height} on a ${D.width}x${D.height} display`);
+      const { payload, err } = await capture(['--window', String(W.id)]);
+      check(payload, `nothing captured; the helper said: ${err.trim().slice(-200)}`);
+    } finally { W.win.destroy(); A.win.setBounds(home); }
   });
 
   await test('a window over half the target is reported as a cover', async () => {
@@ -93,6 +159,32 @@ async function captureScenarios(A, B) {
     check(Math.abs(c[0].x - a.width / 2) <= a.width / 20 &&
           Math.abs(c[0].w - a.width / 2) <= a.width / 20,
           'the cover is not the right half');
+  });
+
+  // What an overlay of another app is in the window server's list: an ordinary
+  // window at full alpha, over everything, with nothing on it.
+  await test('an invisible window over the whole display hides nothing', async () => {
+    const V = await stageWindow('data:text/html,<body style="background:transparent">',
+                                { x: 0, y: 0, width: D.width, height: D.height },
+                                { transparent: true, backgroundColor: '#00000000' });
+    try {
+      V.win.setIgnoreMouseEvents(true);
+      B.win.setBounds({ x: D.x + D.width + 400, y: D.y + 122, width: 1000, height: 700 });
+      await raise(V);
+      const { payload, err } = await capture(['--window', String(A.id)]);
+      check(payload, `nothing captured; the helper said: ${err.trim().slice(-200)}`);
+      const { covers } = payload;
+      check(covers.length === 0, `reported as a cover: ${JSON.stringify(covers)}`);
+      // And one of the target app's own is not taken for its page.
+      const own = await capture(['--bundle', ELECTRON_BUNDLE]);
+      check(own.payload && near(own.payload.window, aRect()),
+            `followed ${JSON.stringify(own.payload && own.payload.window)}, not the page`);
+      V.win.setIgnoreMouseEvents(false);
+      V.win.setOpacity(0);
+      const faded = await capture(['--bundle', ELECTRON_BUNDLE]);
+      check(faded.payload && near(faded.payload.window, aRect()),
+            `at opacity 0, followed ${JSON.stringify(faded.payload && faded.payload.window)}`);
+    } finally { V.win.destroy(); }
   });
 
   await test('a buried target goes idle at once, and comes back', async () => {
@@ -113,6 +205,25 @@ async function captureScenarios(A, B) {
     } finally { w.stop(); }
   });
 
+  await test('a window is captured at its own size after a change of resolution', async () => {
+    const want = aRect().width;
+    await raise(A);
+    const w = watch(['--window', String(A.id)]);
+    const wrong = (m) => m.frame && Math.abs(m.frame.width - want) > 10;
+    try {
+      await w.next('a first read', (m) => m.lines);
+      for (const width of [1280, D.width, 1280, D.width]) {
+        await D.resize(width);
+        await sleep(2500);                      // 1 s at most, and the pass after it
+        const [t, before] = [Date.now(), w.count(wrong)];
+        const { m } = await w.next('a frame', (x) => x.frame, t);
+        await sleep(1500);
+        note(`${width} wide: the window read as ${m.frame.width}x${m.frame.height}`);
+        check(!wrong(m) && w.count(wrong) === before, `still not its ${want} wide 2.5 s later`);
+      }
+    } finally { w.stop(); await D.resize(D.width); }
+  }, 40000);
+
   await test('glyph boxes land on the real text', async () => {
     await raise(A);
     const { payload } = await capture(['--window', String(A.id)]);
@@ -130,6 +241,21 @@ async function captureScenarios(A, B) {
     assertAligned(alignment(payload.lines, payload.frame, probes, await contentOrigin(A)),
                   'scrolled 420px');
     await A.win.webContents.executeJavaScript('window.scrollTo(0, 0)');
+  });
+
+  await test('and with the window partly off the left of the display', async () => {
+    const home = aRect();
+    A.win.setBounds({ ...home, x: D.x - 300 });
+    await raise(A);
+    try {
+      const { payload } = await capture(['--window', String(A.id)]);
+      check(payload, 'nothing captured');
+      // Only text that is on the display can be read: the rest is not a probe.
+      const org = await contentOrigin(A);
+      const probes = (await A.win.webContents.executeJavaScript(EXTRACT))
+        .filter((p) => org.sx + p.x >= D.x);
+      assertAligned(alignment(payload.lines, payload.frame, probes, org), '300 points off');
+    } finally { A.win.setBounds(home); }
   });
 
   // macOS makes the app whose window goes fullscreen the active one: this takes
@@ -217,6 +343,44 @@ async function pickerScenario() {
   });
 }
 
+// A pinned window is saved as a window id, good only while it is open. The rig
+// plays the app: started again, its window has a new id.
+async function pinnedScenario(A) {
+  const openRig = async () => {
+    const rig = track(spawn(path.join(HELPERS, RIG_NAME),
+                            [String(D.x + 300), String(D.y + 150)]));
+    const w = await waitFor('the rig window', () =>
+      listAll().find((x) => x.app === RIG_NAME && x.onScreen));
+    return { rig, id: w.id };
+  };
+
+  await test('a pinned window closed and opened again is followed again', async () => {
+    let { rig, id } = await openRig();
+    const pinned = id;
+    // What the app passes for a pinned window: the id, and the app it is of.
+    const w = watch(['--window', String(pinned), '--app', RIG_NAME]);
+    try {
+      await w.next('the pinned window to be read', (m) => m.frame, 0, 15000);
+      rig.kill();
+      await w.next('it to be gone', (m) => m.idle, Date.now());
+      ({ rig, id } = await openRig());
+      check(id !== pinned, 'the new window has the old id: nothing is tested');
+      const opened = Date.now();
+      const back = await w.next('the window opened again to be read', (m) => m.frame, opened,
+                                HIDE_CEILING_MS);
+      note(`window ${pinned}, then ${id}: read ${back.at - opened}ms after`);
+    } finally { w.stop(); rig.kill(); }
+  }, 40000);
+
+  await test('a pinned id that is another app\'s window now is not read', async () => {
+    const w = watch(['--window', String(A.id), '--app', RIG_NAME]);
+    try {
+      const first = await w.next('a first answer', (m) => m.idle || m.frame);
+      check(first.m.idle, `read ${JSON.stringify(first.m.window)}, a window of another app`);
+    } finally { w.stop(); }
+  });
+}
+
 // --- the app, end to end ---------------------------------------------------------
 
 // On the stage page, and in the dictionary the app is given.
@@ -258,6 +422,9 @@ async function appScenario(A, B) {
       await waitFor('glyph spans', () => cdp.eval("document.querySelectorAll('.g').length"),
                     20000);
       note(`first layer ${Date.now() - launched}ms after launch`);
+      // Where a lookup made right now finds it: the panel has only just moved
+      // to this display. Shift over nothing is a lookup with no popup.
+      await cdp.mouse('mouseMoved', 1, 1, { modifiers: 8 });
       const layer = await cdp.eval(LAYER);
       const probes = await A.win.webContents.executeJavaScript(EXTRACT);
       assertAligned(alignment(layer, { x: 0, y: 0 }, probes, await contentOrigin(A)),
@@ -397,6 +564,22 @@ async function appScenario(A, B) {
   }
 }
 
+// No real display: macOS moves the app's panel onto the user's screen for a
+// moment when one arrives (2 of 10).
+async function displayAddedScenario(A) {
+  await test('a display that arrives has the window read by a new helper', async () => {
+    const app = await appOnStage(A, { shim: true, stage: D });
+    const count = (what) => app.log().split(what).length - 1;
+    try {
+      await waitFor('the first read', () => count('[ocr] emitted'), 15000);
+      const [starts, reads] = [count('[ocr] target:'), count('[ocr] emitted')];
+      await app.eval("require('electron').screen.emit('display-added', {}, {});");
+      await waitFor('a new helper', () => count('[ocr] target:') > starts, HIDE_CEILING_MS);
+      await waitFor('its first read', () => count('[ocr] emitted') > reads, 10000);
+    } finally { killTree(app.child); }
+  }, 40000);
+}
+
 /**
  * A crash or a force quit runs none of the app's shutdown, so each capture
  * child has to notice on its own that the app is gone. The event monitor did
@@ -437,6 +620,25 @@ async function killedAppScenario(A) {
   }, 30000);
 }
 
+/** Last in the lane: the second display stays until the lane ends. */
+async function twoDisplaysScenario() {
+  const second = await openSecond();
+  const P = await stageWindow(path.join(STAGE, 'horizontal.html'),
+                              { x: 120, y: 90, width: 1000, height: 700 });
+  await test('a window reaching a little onto another display is still read', async () => {
+    // Both ways round: which display macOS lists first is not ours to choose.
+    for (const x of [second.x - 990, second.x - 10]) {
+      P.win.setBounds({ x, y: D.y + 90, width: 1000, height: 700 });
+      await raise(P);
+      const { payload, err } = await capture(['--window', String(P.id)]);
+      const on = `mostly on the ${x < second.x - 500 ? 'first' : 'second'} display`;
+      check(payload, `${on}, nothing was captured: ${err.trim().slice(-120)}`);
+      note(`${on}: ${payload.lines.length} lines read`);
+      check(payload.lines.length > 5, 'next to nothing was read');
+    }
+  }, 40000);
+}
+
 // --- run -----------------------------------------------------------------------
 
 /**
@@ -462,8 +664,11 @@ runLane(async (_D, A) => {
   await captureScenarios(A, B);
   await verticalScenario();
   await pickerScenario();
+  await pinnedScenario(A);
   await appScenario(A, B);
+  await displayAddedScenario(A);
   await killedAppScenario(A);
+  await twoDisplaysScenario();
 }, {
   async prelude(display) {
     D = display;

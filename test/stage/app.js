@@ -180,10 +180,11 @@ function appOnStage(target, o = {}) {
   return launchApp({ ...o, dir, config });
 }
 
-/** The pid of the app's capture child, the watch loop; null if there is none. */
-function watchPid(app) {
+/** The pid of the app's helper running `mode`: the watch loop, or the Shift
+ *  listener ('--events'). Null if there is none. */
+function watchPid(app, mode = '--json --watch') {
   try {
-    const args = ['-P', String(app.child.pid), '-f', 'yomi --json --watch'];
+    const args = ['-P', String(app.child.pid), '-f', `yomi ${mode}`];
     const out = execFileSync('pgrep', args, { encoding: 'utf8' });
     return Number(out.split('\n')[0]) || null;
   } catch { return null; }

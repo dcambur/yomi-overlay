@@ -1,6 +1,7 @@
 // Which window the user is actually looking at, and how much of it they
 // can see. ARCHITECTURE section 2 and 3 live here.
 
+import AppKit
 import CoreGraphics
 import Foundation
 import ScreenCaptureKit
@@ -14,13 +15,24 @@ let defaultBundleIDs: Set<String> = ["com.amazon.Lassen", "com.amazon.Kindle"]
 /// currently shows. An app with no bundle id — a bare executable, which is
 /// what every CrossOver .exe is — is followed by the name LaunchServices gives
 /// it instead, the one on its Dock tile (see --list-all).
+///
+/// An ID dies with its window and can later be another app's. So a pinned ID
+/// must belong to the app given with it, which is followed once the ID is gone.
 struct Target {
     var bundleIDs: Set<String> = defaultBundleIDs
     var appNames: Set<String> = []
     var windowID: CGWindowID? = nil
 
-    func matches(_ w: SCWindow) -> Bool {
-        if let wid = windowID { return w.windowID == wid }
+    /// The windows this target means, out of every window there is.
+    func windows(in all: [SCWindow]) -> [SCWindow] {
+        guard let wid = windowID else { return all.filter(owns) }
+        // `--window` on its own names no app: that window or nothing.
+        let namesApp = bundleIDs != defaultBundleIDs || !appNames.isEmpty
+        let pinned = all.filter { $0.windowID == wid && (!namesApp || owns($0)) }
+        return pinned.isEmpty && namesApp ? all.filter(owns) : pinned
+    }
+
+    private func owns(_ w: SCWindow) -> Bool {
         guard let app = w.owningApplication else { return false }
         return bundleIDs.contains(app.bundleIdentifier)
             || appNames.contains(app.applicationName)
@@ -62,8 +74,8 @@ func shareableContent(timeout: Double = sckDeadline) async throws -> SCShareable
 /// window that appeared between two timed refreshes would be missing from the
 /// exclusion list and would be composited straight into the capture, breaking
 /// the scoping guarantee at the top of Capture.swift. The age limit below is a
-/// second belt for what the on-screen list cannot express (a display arriving,
-/// a window changing identity in place).
+/// second belt for what the on-screen list cannot express (a window changing
+/// identity in place).
 private var cachedContent: SCShareableContent? = nil
 private var cachedContentSig: UInt64 = 0
 private var cachedContentAt = Date.distantPast
@@ -87,11 +99,22 @@ func onScreenSignature(_ infos: [[String: Any]]) -> UInt64 {
 /// unchanged, a fresh enumeration otherwise.
 func sharedContent(matching sig: UInt64) async throws -> SCShareableContent {
     if let c = cachedContent, sig == cachedContentSig,
-        Date().timeIntervalSince(cachedContentAt) < contentMaxAge
+        Date().timeIntervalSince(cachedContentAt) < (isCurrent(c) ? contentMaxAge : 1)
     {
         return c
     }
     return try await refreshedContent(sig: sig)
+}
+
+/// Does the enumeration, 0.2-0.3 s late (measured), know every window and display?
+/// The wallpaper's counts: one it does not know ends up in every capture.
+func isCurrent(_ content: SCShareableContent) -> Bool {
+    let known = Set(content.windows.map { Int($0.windowID) })
+    let shown =
+        CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID)
+        as? [[String: Any]] ?? []
+    return displayFrames().allSatisfy { now in content.displays.contains { $0.frame == now } }
+        && shown.allSatisfy { known.contains($0[kCGWindowNumber as String] as? Int ?? 0) }
 }
 
 /// Force a fresh enumeration and adopt it as the cache. Used when a capture
@@ -129,10 +152,9 @@ struct TargetWindow {
 }
 
 func targetWindows(in content: SCShareableContent) -> [SCWindow] {
-    content.windows.filter { w in
-        guard target.matches(w) else { return false }
-        // Skip tiny helper/utility windows; the reader window is the big one.
-        return w.frame.width > 200 && w.frame.height > 200
+    // Skip tiny helper/utility windows; the reader window is the big one.
+    target.windows(in: content.windows).filter {
+        $0.frame.width > 200 && $0.frame.height > 200
     }
     .sorted { a, b in
         // Visible windows first, then largest — capture of a window on an
@@ -182,14 +204,16 @@ func chooseWindow() async throws -> TargetWindow? {
     // SCWindow is cached across passes now, so its frames lag a move or a
     // resize by up to one cache lifetime. These are this instant's.
     var frames: [CGWindowID: CGRect] = [:]
+    var floating: Set<CGWindowID> = []
     for (i, info) in infos.enumerated() {
         guard let id = info[kCGWindowNumber as String] as? Int else { continue }
         rank[CGWindowID(id)] = i
-        if let r = windowRect(info) { frames[CGWindowID(id)] = r }
+        if (info[kCGWindowLayer as String] as? Int) != 0 { floating.insert(CGWindowID(id)) }
+        if !isTransparent(info), let r = windowRect(info) { frames[CGWindowID(id)] = r }
     }
 
     let content = try await sharedContent(matching: onScreenSignature(infos))
-    let windows = content.windows.filter(target.matches)
+    let windows = target.windows(in: content.windows)
     guard !windows.isEmpty else { return nil }
 
     // Second guard, for the parked-window case: the window server moves a
@@ -214,7 +238,25 @@ func chooseWindow() async throws -> TargetWindow? {
         else { return nil }
         return TargetWindow(window: w, frame: f, content: content)
     }
-    guard var chosen = live.min(by: { rank[$0.windowID] ?? .max < rank[$1.windowID] ?? .max })
+    // An invisible window of the app's own in front of its page has nothing to
+    // read. Followed only when the app shows no other.
+    let solid = live.filter {
+        !pointerPasses(through: $0.windowID, over: $0.frame, in: infos, rank: rank)
+    }
+    let candidates = solid.isEmpty ? live : solid
+    // A floating window of the app's own (picture in picture, a palette) is what
+    // the user is reading only if it hides the page, as a game over its launcher.
+    let beside = { (w: TargetWindow) in
+        floating.contains(w.windowID)
+            && candidates.contains { page in
+                let hidden = w.frame.intersection(page.frame)
+                return !floating.contains(page.windowID)
+                    && hidden.width * hidden.height < page.frame.width * page.frame.height / 2
+            }
+    }
+    guard
+        var chosen = candidates.filter({ !beside($0) })
+            .min(by: { rank[$0.windowID] ?? .max < rank[$1.windowID] ?? .max })
     else { return nil }
     // Partial cover is the common case — a chat window over half the reader.
     // The consumer needs the regions themselves, not just the verdict, so it
@@ -226,7 +268,8 @@ func chooseWindow() async throws -> TargetWindow? {
 }
 
 /// How much of a window the user can actually see: inside a display, and not
-/// painted over by a window in front of it.
+/// painted over by a window in front of it. Out of the window, or of the display
+/// if that is smaller: 2400x1400 on 1440x900 was never followed (measured).
 ///
 /// Sampled on a grid rather than by rect subtraction — overlapping occluders
 /// double-count in an area sum, and 400 point tests are exact enough for a
@@ -249,7 +292,9 @@ func visibleFraction(
             shown += 1
         }
     }
-    return CGFloat(shown) / CGFloat(steps * steps)
+    let area = f.width * f.height
+    let screen = displays.filter { $0.intersects(f) }.map { $0.width * $0.height }.max()
+    return CGFloat(shown) / CGFloat(steps * steps) * area / min(area, screen ?? area)
 }
 
 /// The active displays, in the same top-left-origin space as window frames.
@@ -272,7 +317,8 @@ func displayFrames() -> [CGRect] {
 /// Only layer 0 counts. The menu bar, the Dock, notification banners and the
 /// overlay's own panel (screen-saver level) all sit above every ordinary
 /// window, so counting them would report every target as fully buried. A fully
-/// transparent window hides nothing either.
+/// transparent window hides nothing either, and neither does one the pointer
+/// goes through.
 ///
 /// Deliberately app-agnostic, like the selection above it: whatever the window
 /// server composites in front of the reader is what the user is looking at.
@@ -284,14 +330,45 @@ func occluders(
     var out: [CGRect] = []
     // The list is front to back, so everything ahead of the target is on top.
     for info in infos.prefix(mine) {
-        guard (info[kCGWindowLayer as String] as? Int) == 0,
-            ((info[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1) > 0.05,
-            let r = windowRect(info)
+        guard (info[kCGWindowLayer as String] as? Int) == 0, !isTransparent(info),
+            let n = info[kCGWindowNumber as String] as? Int, let r = windowRect(info)
         else { continue }
         let hit = r.intersection(frame)
-        if !hit.isNull, hit.width > 1, hit.height > 1 { out.append(hit) }
+        if !hit.isNull, hit.width > 1, hit.height > 1,
+            !pointerPasses(through: CGWindowID(n), over: hit, in: infos, rank: rank)
+        {
+            out.append(hit)
+        }
     }
     return out
+}
+
+func isTransparent(_ info: [String: Any]) -> Bool {
+    ((info[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1) <= 0.05
+}
+
+/// Does a click over most of `r` go through the window `id` to what is behind? The
+/// list gives a clear window full alpha, but clicks pass it. 18-32us a point.
+func pointerPasses(
+    through id: CGWindowID, over r: CGRect,
+    in infos: [[String: Any]], rank: [CGWindowID: Int]
+) -> Bool {
+    guard let i = rank[id] else { return false }
+    let above = i > 0 ? infos[i - 1][kCGWindowNumber as String] as? Int ?? 0 : 0
+    // AppKit's question, so AppKit's thread and its bottom-left origin.
+    let ask = {
+        MainActor.assumeIsolated {
+            let top = NSScreen.screens.first?.frame.height ?? 0
+            let thirds: [CGFloat] = [1 / 6, 1 / 2, 5 / 6]
+            let hits = thirds.flatMap { x in thirds.map { y in (x, y) } }.filter { x, y in
+                NSWindow.windowNumber(
+                    at: NSPoint(x: r.minX + x * r.width, y: top - (r.minY + y * r.height)),
+                    belowWindowWithWindowNumber: above) == Int(id)
+            }
+            return hits.count < 5
+        }
+    }
+    return Thread.isMainThread ? ask() : DispatchQueue.main.sync(execute: ask)
 }
 
 /// Is the window the last pass captured still the one the user is looking at?

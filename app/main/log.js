@@ -12,10 +12,27 @@ const { LOG_FILE: LOG } = require('../paths.js');
 // user's log.
 const MIRROR = !!process.versions.electron;
 
+// The app runs for weeks. Past this the log becomes <log>.1, replacing the one
+// before, so the pair never holds more than twice this.
+const MAX_BYTES = 10 * 1024 * 1024;
+let size = null;
+
 /** Append, or carry on without a log — never take the app down over one. */
 function write(line) {
   if (!MIRROR) return;
-  try { fs.appendFileSync(LOG, line); } catch { /* /tmp full, or read-only */ }
+  try {
+    if (size === null) size = fs.statSync(LOG, { throwIfNoEntry: false })?.size || 0;
+    if (size > MAX_BYTES) {
+      // Counted again from the file: another process may have moved it on.
+      size = fs.statSync(LOG, { throwIfNoEntry: false })?.size || 0;
+      if (size > MAX_BYTES) {
+        size = 0;                        // first: a rename that fails is not retried per line
+        fs.renameSync(LOG, LOG + '.1');
+      }
+    }
+    fs.appendFileSync(LOG, line);
+    size += Buffer.byteLength(line);
+  } catch { /* /tmp full, or read-only */ }
 }
 
 // Printed through the console as it was before the hook below: logf writes

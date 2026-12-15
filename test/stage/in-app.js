@@ -17,8 +17,8 @@
 //
 // With YOMI_TEST_CLOCK=1 the main process's timers and Date run on a clock a
 // lane can move: advance(ms) is time passing — every timer due by then fires
-// — and jump(ms) moves only the wall clock, as a machine waking from sleep
-// does while its timers had stood still.
+// — and jump(ms) moves every clock the app can read but no timer, as a machine
+// waking from sleep does: macOS's monotonic clock counts the time asleep too.
 
 const Module = require('module');
 const net = require('net');
@@ -36,7 +36,7 @@ const rec = { dialogs: [], opened: [], focus: 0, dock: [], shortcuts: [], menu: 
 
 const real = { setTimeout, clearTimeout, setInterval, clearInterval, now: Date.now };
 let skew = 0;         // what advance() added: timers and the wall clock
-let wall = 0;         // what jump() added: the wall clock only
+let slept = 0;        // what jump() added: the clocks, not the timers
 const vnow = () => real.now() + skew;
 const timers = new Set();
 
@@ -78,8 +78,8 @@ const clock = {
     skew += ms;
     for (const t of [...timers].sort((a, b) => a.due - b.due)) arm(t);
   },
-  /** The machine slept: the wall clock moved, the timers did not. */
-  jump(ms) { wall += ms; },
+  /** The machine slept: the clocks moved, the timers did not. */
+  jump(ms) { slept += ms; },
   pending: () => timers.size,
 };
 
@@ -88,10 +88,9 @@ if (process.env.YOMI_TEST_CLOCK === '1') {
   global.setInterval = (fn, ms, ...args) => schedule(fn, ms, args, Math.max(1, ms || 0));
   global.clearTimeout = cancel;
   global.clearInterval = cancel;
-  Date.now = () => vnow() + wall;
-  // Monotonic time moves with the timers, and not with the wall clock.
+  Date.now = () => vnow() + slept;
   const perf = performance.now.bind(performance);
-  performance.now = () => perf() + skew;
+  performance.now = () => perf() + skew + slept;
 }
 
 // --- what the user would see -------------------------------------------------------
@@ -183,8 +182,8 @@ const overrides = {
   }),
   systemPreferences: new Proxy(electron.systemPreferences, {
     get(t, k) {
-      if (k === 'isTrustedAccessibilityClient' && process.env.YOMI_TEST_AX === '0') {
-        return () => false;
+      if (k === 'isTrustedAccessibilityClient' && process.env.YOMI_TEST_AX) {
+        return () => process.env.YOMI_TEST_AX === '1';
       }
       return t[k];
     },
