@@ -55,6 +55,9 @@ const ALL_SPACES = { visibleOnFullScreen: true, skipTransformProcessType: true }
 function hideOverlay(why) {
   if (!win || win.isDestroyed() || !win.isVisible()) return;
   win.hide();
+  // Not left to the page: one too busy to hear 'dismiss' came back with no
+  // popup and still took every click on the display.
+  setInteractive(false);
   // Hiding the panel takes the popup off screen but not out of the renderer's
   // state: it stays pinned, and the next time the target reappears it is back
   // — anchored to a word that may since have scrolled away.

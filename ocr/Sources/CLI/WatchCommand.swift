@@ -258,7 +258,7 @@ func runWatchLoop(_ opts: Options) async throws {
 
             // Fresh page: this read is vote 1 and the base layout the
             // renderer will build spans from.
-            voteBuf = [lines]
+            voteBuf = session.probeReadKept ? [] : [lines]
             lastVertical = isVertical
             stablePasses = 0
 

@@ -7,9 +7,10 @@
 // Only what this file itself uses. It once imported the whole surface of the
 // app — windows, tray, dialogs, paths — and kept the imports after the pieces
 // moved into main/, which is how a 40-line entry point reads like a god object.
-const { app, globalShortcut, protocol } = require('electron');
+const { app, globalShortcut, protocol, screen } = require('electron');
 const { open: openDict } = require('./main/lookup.js');
 const { SupervisedChild } = require('./main/supervised-child.js');
+const { createHeldPress } = require('./main/held-press.js');
 const { logf } = require('./main/log.js');
 const { openSettings } = require('./main/settings-window.js');
 const { createCropChannel } = require('./main/crop.js');
@@ -89,8 +90,13 @@ function onOcrLine(payload) {
   // A heartbeat means the page is unchanged: keep the panel alive, tracking
   // and aligned, but don't hand the renderer an empty line set — that would
   // wipe the glyph layer it is still using.
-  if (payload.unchanged) return;
-  overlayWindow.sendCapture(payload);
+  if (!payload.unchanged) overlayWindow.sendCapture(payload);
+
+  // Shift went down before the overlay was back over the target, and is still
+  // down: answer it now, where the cursor has got to.
+  if (overlayWindow.isVisible() && heldPress.take()) {
+    onTriggerEvent({ type: 'modifier', ...screen.getCursorScreenPoint() });
+  }
 }
 
 /** A child's stderr chunk into the log, a line per line. */
@@ -122,7 +128,12 @@ const ocrChild = new SupervisedChild({
   // helper already throttles its own failures (the 1st, then every 10th); a
   // second filter here, per chunk, dropped all but the first for good. A
   // target on another Space is an idle marker now, not a failure.
-  onStderr: (text) => logLines('[ocr]', text),
+  onStderr: (text) => {
+    logLines('[ocr]', text);
+    // The watch loop retries a refused capture rather than exiting, so this
+    // line is the first sign of a permission taken away.
+    if (text.includes('capture failed')) permissions.checkScreenRecording();
+  },
   onStart: () => tray.setCapture('starting'),
   onExit: () => tray.setCapture('exited'),
   onSpawnError: (err) => {
@@ -133,9 +144,17 @@ const ocrChild = new SupervisedChild({
   logError: (m) => console.error(m),
 });
 
-/** A global modifier press or click, already in screen coordinates. */
+// A press made before the overlay is back used to be dropped until Shift was
+// let go and pressed again.
+const heldPress = createHeldPress();
+
+/** A global modifier press, its release, or a click, in screen coordinates. */
 function onTriggerEvent(ev) {
-  if (!overlayWindow.isVisible()) return;
+  if (ev.type === 'release') { heldPress.release(); return; }
+  if (!overlayWindow.isVisible()) {
+    if (ev.type === 'modifier') heldPress.press();
+    return;
+  }
   const b = overlayWindow.bounds();
   // Screen coords -> window-local, which is what the glyph layer uses.
   const x = ev.x - b.x, y = ev.y - b.y;
@@ -198,15 +217,21 @@ app.whenReady().then(() => {
     onRestartCapture: () => {
       overlayWindow.revive();
       ocrChild.restart();
+      // The Shift/click listener too: it is silent while it works, so no
+      // watchdog can tell that it has stopped.
+      eventsChild.restart();
     },
   });
-  permissions.checkAll(() => tray.refresh());
+  permissions.watch(() => tray.refresh(), () => eventsChild.restart());
   overlayWindow.create({
     onGiveUp: () => tray.setCapture('stopped'),
     onRevive: () => tray.setCapture('revived'),
   });
   ocrChild.start();
   eventsChild.start();
+  // A running helper takes a Retina display that arrives for a plain one, and
+  // misplaces every glyph on it until it starts again (measured 2026-12-15).
+  screen.on('display-added', () => ocrChild.restart());
 
 
   // The app is LSUIElement (no Dock icon, no menu bar), so a global shortcut is

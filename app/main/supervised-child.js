@@ -9,14 +9,7 @@
 // test/logic/child.test.js encodes the behaviour.
 
 const { spawn } = require('child_process');
-const { performance } = require('perf_hooks');
 const { lineSplitter } = require('./ndjson.js');
-
-// Silence is measured on the monotonic clock. On the wall clock a night
-// asleep counted as a night of silence, and the watchdog's first check after
-// waking restarted a healthy child — whenever that check came before the
-// child's first word (test/idle: an 8 h jump, then the check).
-const now = () => performance.now();
 
 // A child that has not exited this long after SIGTERM is wedged, not busy.
 const KILL_GRACE_MS = 1500;
@@ -68,7 +61,7 @@ class SupervisedChild {
     this.stopping = null;
     this.restartTimer = null;
     this.backoff = this.backoffCfg.initial;
-    this.lastOutput = 0;
+    this.silentChecks = 0;
     this.watchdogFired = false;
     this.watchdogTimer = null;
   }
@@ -79,7 +72,7 @@ class SupervisedChild {
     const args = this.buildArgs();
     const proc = spawn(this.bin, args);
     this.proc = proc;
-    this.lastOutput = now();
+    this.silentChecks = 0;
     this.watchdogFired = false;
 
     // A ChildProcess with no 'error' listener rethrows, which would take the
@@ -97,7 +90,7 @@ class SupervisedChild {
       if (proc.deliberate) return;
       // Any stdout at all is proof of life, whatever it says — that is what
       // the watchdog is asking about.
-      this.lastOutput = now();
+      this.silentChecks = 0;
       this.watchdogFired = false;
       split(chunk);
     });
@@ -194,13 +187,16 @@ class SupervisedChild {
   // every pass, so prolonged TOTAL silence means it wedged rather than that
   // the target is off screen. Measured: 40 minutes of nothing from a live
   // process, ended only by a manual restart.
+  //
+  // Silence is counted in checks: every clock Node has on macOS runs on during
+  // sleep (hrtime too, measured), so a night asleep read as a night of silence.
 
   _armWatchdog() {
     if (!this.watchdogCfg || this.watchdogTimer) return;
     const { silenceMs, checkMs } = this.watchdogCfg;
     this.watchdogTimer = setInterval(() => {
       if (!this.proc || this.restartTimer) return;
-      if (now() - this.lastOutput < silenceMs) return;
+      if (++this.silentChecks * checkMs <= silenceMs) return;
       // Fires once per silence streak; any stdout resets the flag.
       if (!this.watchdogFired) {
         this.logError(`[${this.name}] no output for ${silenceMs}ms — restarting`);

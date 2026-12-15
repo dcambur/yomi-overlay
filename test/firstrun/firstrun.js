@@ -64,7 +64,7 @@ async function firstLaunch(D, target, mode, extra = {}) {
       return fs.readFileSync(calls, 'utf8').split('\n').filter((l) => l.includes('--watch'));
     } catch { return []; }
   };
-  return { ...app, root, watches };
+  return { ...app, root, calls, watches };
 }
 
 const menu = (app) => app.eval('return rec.menu.map((i) => i.label);');
@@ -134,6 +134,39 @@ async function appCases(D, A) {
       await app.eval("menuClick('Open Accessibility settings…');");
       const opened = await app.eval('return rec.opened;');
       check(opened.some((u) => u.includes('Privacy_Accessibility')), `opened ${opened}`);
+    } finally { await app.quit(); }
+  });
+
+  await test('Accessibility granted while running: no warning, a new listener', async () => {
+    const app = await firstLaunch(D, A, 'wrap', { env: { YOMI_TEST_AX: '0' } });
+    const listeners = () => fs.readFileSync(app.calls, 'utf8').split('\n')
+      .filter((l) => l.includes('--events')).length;
+    const warned = async () => (await menu(app)).some((l) => /Accessibility not/.test(l));
+    try {
+      await waitFor('the Accessibility warning', warned);
+      await waitFor('the Shift listener', async () => fs.existsSync(app.calls) && listeners());
+      const before = listeners();
+      await app.eval("process.env.YOMI_TEST_AX = '1';");
+      await waitFor('the warning to go', async () => !(await warned()), 6000);
+      // A monitor installed without the grant stays deaf.
+      await waitFor('a new Shift listener', async () => listeners() > before, 4000);
+    } finally { await app.quit(); }
+  });
+
+  await test('Screen Recording taken away and given back: the menu follows', async () => {
+    const target = { bundle: null, app: null, windowId: A.id, label: 'stage' };
+    const app = await firstLaunch(D, A, 'switch', { config: { target, interval: 0.3 } });
+    const warned = async () => (await menu(app)).some((l) => /Screen Recording not/.test(l));
+    try {
+      await waitFor('the menu to say it is reading', async () =>
+        (await menu(app)).some((l) => /^Reading stage/.test(l)), 15000);
+      check(!(await warned()), 'it warns while the permission is there');
+      fs.writeFileSync(`${app.calls}.denied`, '');
+      await waitFor('the menu to name the permission', warned, 5000);
+      fs.rmSync(`${app.calls}.denied`);
+      await waitFor('the warning to go', async () => !(await warned()), 5000);
+      const d = await dialogs(app);
+      check(d.length === 1, `${d.length} dialogs for one refusal`);
     } finally { await app.quit(); }
   });
 

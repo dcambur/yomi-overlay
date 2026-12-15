@@ -143,6 +143,7 @@ func recognizeAuto(
     }
     func weight(_ ls: [Line]) -> Int { ls.reduce(0) { $0 + $1.text.count } }
 
+    session.probeReadKept = false
     if forced {
         session.orientation = .vertical
         return (try await run(true), true)
@@ -181,11 +182,9 @@ func recognizeAuto(
         let h = try await run(false)
         if session.flatReadNativeVertical && weight(h) >= 5 { return (h, true) }
         session.orientation = .unknown
-    case .vertical:
-        let v = try await run(true)
-        if weight(v) >= 5 { return (v, true) }
-        session.orientation = .unknown
-    case .unknown:
+    case .vertical, .unknown:
+        // Vertical is probed again each time: a horizontal page gives text that way
+        // too, one line of 232 characters for its 290 (measured), and never left it.
         break
     }
 
@@ -208,10 +207,13 @@ func recognizeAuto(
     // treating that as a vertical page would scramble reading order.
     let vertical = weight(v) > hw * 2 && weight(v) >= 5
     if hw >= 5 || weight(v) >= 5 {
-        session.orientation = vertical ? .vertical : .horizontal
-        let mode = vertical ? "vertical (tategaki)" : "horizontal"
-        let note = "orientation: \(mode) (h=\(hw) v=\(weight(v)) chars)\n"
-        FileHandle.standardError.write(note.data(using: .utf8)!)
+        let found: Orientation = vertical ? .vertical : .horizontal
+        if found != session.orientation {
+            let mode = vertical ? "vertical (tategaki)" : "horizontal"
+            let note = "orientation: \(mode) (h=\(hw) v=\(weight(v)) chars)\n"
+            FileHandle.standardError.write(note.data(using: .utf8)!)
+        }
+        session.orientation = found
     }
     // The probe ran with the furigana strip OFF (it must — stripping a
     // vertical page's h-probe mutilates columns). Now that the page is
@@ -220,5 +222,6 @@ func recognizeAuto(
     if !vertical, session.orientation == .horizontal, !detectRubyBands(image).isEmpty {
         return (try await run(false), false)
     }
+    session.probeReadKept = !vertical
     return (vertical ? v : h, vertical)
 }

@@ -13,8 +13,8 @@ const HELPERS = path.join(BIN_DIR, 'test');
 
 let D = null;
 
-async function openDisplay() {
-  const child = track(spawn(path.join(HELPERS, 'virtual-display'), [],
+async function openDisplay(...at) {
+  const child = track(spawn(path.join(HELPERS, 'virtual-display'), at.map(String),
                             { stdio: ['pipe', 'pipe', 'inherit'] }));
   const line = await new Promise((resolve, reject) => {
     lines(child.stdout, resolve);
@@ -24,7 +24,13 @@ async function openDisplay() {
   // Electron hears about a new display from its own notification, a beat later.
   await waitFor('Electron to see the display',
                 () => screen.getAllDisplays().some((s) => s.id === d.id));
-  D = { ...d, close: () => child.stdin.end() };
+  /** A new resolution, 1440 or 1280 wide. */
+  const resize = async (width) => {
+    child.stdin.write(`${width}\n`);
+    await waitFor(`the display to be ${width} wide`, () => screen.getAllDisplays()
+      .some((s) => s.id === d.id && s.bounds.width === width));
+  };
+  D = { ...d, resize, close: () => child.stdin.end() };
   return D;
 }
 
@@ -53,6 +59,15 @@ async function raise(w) {
   await sleep(300);
 }
 
+// A second invisible display, touching the right edge of the first. It stays
+// until the lane ends: when it goes, macOS moves the first one too.
+async function openSecond() {
+  const first = D;
+  const second = await openDisplay(first.x + first.width, first.y);
+  D = first;
+  return second;
+}
+
 const contentOrigin = (w) =>
   w.win.webContents.executeJavaScript('({ sx: screenX, sy: screenY })');
 
@@ -61,4 +76,5 @@ const serverRect = (w) => listAll().find((x) => x.id === w.id);
 
 const near = (a, b, tol = 2) =>
   Math.abs(a.x - b.x) <= tol && Math.abs(a.y - b.y) <= tol;
-module.exports = { openDisplay, stageWindow, raise, contentOrigin, serverRect, near };
+module.exports = { openDisplay, openSecond, stageWindow, raise, contentOrigin, serverRect,
+                   near };

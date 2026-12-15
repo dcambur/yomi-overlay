@@ -322,10 +322,20 @@ function readFreq(z, onBank) {
  * would be wrong every time after the first.
  */
 function build(dictsDir, outPath, onProgress = () => {}) {
-  const sources = discover(dictsDir);
   const tmp = outPath + '.building';
   fs.rmSync(tmp, { force: true });
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  try {
+    return buildInto(tmp, dictsDir, outPath, onProgress);
+  } finally {
+    // Nothing is left here by a build that worked. A half-built index answers
+    // nothing, and when the disk filled up it is what is filling it.
+    for (const left of [tmp, tmp + '-journal']) fs.rmSync(left, { force: true });
+  }
+}
+
+function buildInto(tmp, dictsDir, outPath, onProgress) {
+  const sources = discover(dictsDir);
 
   const db = new DatabaseSync(tmp);
   db.exec(SCHEMA);

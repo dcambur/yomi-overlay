@@ -60,13 +60,19 @@ descriptor.sizeInMillimeters = CGSize(
     height: Double(pointsHigh) * millimetresPerPoint)
 descriptor.productID = 0x7E57
 descriptor.vendorID = 0x7E57
-descriptor.serialNum = 1
+// `virtual-display X Y` is a second one, with its top left there.
+let place = CommandLine.arguments.dropFirst().compactMap { Int($0) }
+descriptor.serialNum = place.isEmpty ? 1 : 2
 
 guard let display = CGVirtualDisplay(descriptor: descriptor) else {
     fail("could not create a display")
 }
 let settings = CGVirtualDisplaySettings()
-settings.modes = [CGVirtualDisplayMode(width: pointsWide, height: pointsHigh, refreshRate: 60)]
+// The second is there to be switched to: a changed resolution is a test.
+settings.modes = [
+    CGVirtualDisplayMode(width: pointsWide, height: pointsHigh, refreshRate: 60),
+    CGVirtualDisplayMode(width: 1280, height: 800, refreshRate: 60),
+]
 guard display.apply(settings) else { fail("the display refused its mode") }
 let id = display.displayID
 waitUntil("the display to come up") { isActive(id) }
@@ -75,7 +81,8 @@ waitUntil("the display to come up") { isActive(id) }
 // the main one, and a cursor pushed past that edge vanishes onto a screen
 // nobody can see. App-only: the arrangement reverts when this process ends.
 let main = CGDisplayBounds(CGMainDisplayID())
-let corner = CGPoint(x: main.maxX, y: main.maxY)
+let corner =
+    place.isEmpty ? CGPoint(x: main.maxX, y: main.maxY) : CGPoint(x: place[0], y: place[1])
 var config: CGDisplayConfigRef?
 CGBeginDisplayConfiguration(&config)
 CGConfigureDisplayOrigin(config, id, Int32(corner.x), Int32(corner.y))
@@ -91,10 +98,28 @@ let line =
 print(line)
 fflush(stdout)
 
+/// Switch to another of the display's modes, as System Settings does.
+func resize(width: Int) {
+    let modes = CGDisplayCopyAllDisplayModes(id, nil) as? [CGDisplayMode] ?? []
+    guard let mode = modes.first(where: { $0.width == width }) else {
+        fail("no mode \(width) wide")
+    }
+    var config: CGDisplayConfigRef?
+    CGBeginDisplayConfiguration(&config)
+    CGConfigureDisplayWithDisplayMode(config, id, mode, nil)
+    CGConfigureDisplayOrigin(config, id, Int32(corner.x), Int32(corner.y))
+    if CGCompleteDisplayConfiguration(config, .forAppOnly) != .success {
+        fail("could not change the resolution")
+    }
+}
+
 // Held until the parent is done with it. EOF arrives when the parent closes
-// the pipe or dies, so no signal handling is needed for either.
+// the pipe or dies, so no signal handling is needed for either. Until then,
+// each line is a new width.
 DispatchQueue.global().async {
-    _ = FileHandle.standardInput.readDataToEndOfFile()
+    while let line = readLine() {
+        DispatchQueue.main.async { resize(width: Int(line) ?? 0) }
+    }
     exit(0)
 }
 dispatchMain()

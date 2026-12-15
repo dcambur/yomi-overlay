@@ -68,7 +68,9 @@ So:
 
 - Capture is **display-scoped with all other windows excluded**. Still only the
   target's pixels (guarantee preserved by the filter), but not routed through
-  the window's own rect.
+  the window's own rect. The display is the one most of the window is on: with a
+  Space per display, macOS draws a window that straddles two on that one only,
+  and the other refuses the capture (-3811).
 - Such a capture composites the window **1:1**, at the image origin as a rule
   (verified by dumping a capture of a window at (300,200): its top-left glyph
   landed at 0,0) — but not always. Measured 2026-09-24 on a second display: the
@@ -82,6 +84,8 @@ So:
   extent through the **alpha channel** — with every other window excluded, only
   the target is opaque, so the extent is the window's true size. Covers a
   display ⟹ it is that display's fullscreen occupant ⟹ origin is the display's.
+  What hangs off the display's left or top edge is not captured, so there the
+  origin is that edge.
 
 A window-scoped filter instead scales content into the stale rect, skewing every
 glyph by the full offset at the top of the window and zero at the bottom —
@@ -104,6 +108,9 @@ other-Space windows off-desktop, clamped to leave a sliver that still
 "intersects"), and picks the frontmost. If nothing qualifies it reports
 **nothing** rather than adopting a window the user cannot see.
 
+The app's own floating windows — picture in picture, an open menu — are always
+in front of its page, so one is picked only if it hides at least half of it.
+
 "Visible" includes **not buried**. Capture excludes every other window (§1), so
 a target with another app parked on top of it still yields pristine pixels: on
 screen, on the active Space, fully hidden from the user. The overlay kept
@@ -113,13 +120,16 @@ same 50% test also subtracts the ordinary windows the server is compositing in
 occluders double-count in an area sum. Measured against a rig (window A
 800×600, window B raised over it): fully covered ⟹ no window reported;
 B over A's right half ⟹ A still tracked, `covers` `[{400,0,400×600}]`; B in a
-corner ⟹ `[{580,180,220×300}]`; B moved away ⟹ `[]`.
+corner ⟹ `[{580,180,220×300}]`; B moved away ⟹ `[]`. A window larger than its
+display is measured against the display: all the user can see of it counts.
 
 Only **layer 0** counts as an occluder. The menu bar, the Dock, notification
 banners and the overlay's own panel (screen-saver level) sit above every
 ordinary window and would report every target as buried. Transparent windows
 hide nothing, so alpha ≤ 0.05 is skipped too (measured: a 1440×32 alpha-0
-strip above a Claude window).
+strip above a Claude window). So is a window the pointer goes through: an
+overlay another app keeps over the whole screen is listed at full alpha however
+little it draws, and left the watcher idle for as long as it was open.
 
 Partial cover is not a reason to hide — half a page is still readable — so the
 regions ride along in every payload and heartbeat as `covers`, frame-local, and
@@ -318,7 +328,9 @@ recognises nothing either way. Instead the pipeline segments columns and
 character cells from an ink mask, composes the upright cells into a horizontal
 strip, recognises that, and maps each character back to its source cell by its
 position in the strip. Orientation is auto-detected (try horizontal; probe
-vertical when it yields nothing) and sticky across watch passes.
+vertical when it yields nothing) and sticky across watch passes, except this
+re-flow: a horizontal page gives text that way too, so it is probed again
+whenever the page changes.
 
 Two traps encoded in the implementation, both paid for:
 - Cells come from ink runs, not fixed pitch — line spacing is a reader setting,
@@ -338,7 +350,10 @@ The result is now cached and invalidated by the **set of windows the server is
 compositing**, which CGWindowList reports in 0.5ms. Not by a timer alone: a
 window that appeared between two timed refreshes would be missing from the
 exclusion list and composited straight into the capture, breaking §1's scoping
-guarantee. (A 10s age limit rides along for what that list cannot express.)
+guarantee. (A 10s age limit rides along for what that list cannot express.) The
+enumeration hears of a change 0.2-0.3s late, and the list leaves out the
+desktop's own windows, which a new resolution replaces; so an enumeration that
+does not know every window and display there is now is kept for 1s only.
 
 Caching the enumeration makes `SCWindow.frame` stale, so **geometry now comes
 from CGWindowList every pass** — the same list `stillVisible` already reads.

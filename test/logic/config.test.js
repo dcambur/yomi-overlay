@@ -88,6 +88,20 @@ test('anki settings are normalised and merged over what was there', () => {
   assert.strictEqual(sanitize({ anki: { deck: '' } }, cur).anki.deck, null);
 });
 
+test('a pinned window is passed along with the app it belongs to', (t) => {
+  // The id alone dies with the window; the app is what finds it again.
+  const conf = load();
+  const was = conf.target;
+  t.after(() => { conf.target = was; });
+  const args = (target) => { conf.target = target; return cfg.targetArgs(); };
+  assert.deepStrictEqual(args({ bundle: 'com.apple.Safari', app: null, windowId: 42 }),
+                         ['--window', '42', '--bundle', 'com.apple.Safari']);
+  assert.deepStrictEqual(args({ bundle: null, app: 'Game.exe', windowId: 42 }),
+                         ['--window', '42', '--app', 'Game.exe']);
+  assert.deepStrictEqual(args({ bundle: 'com.apple.Safari', app: null, windowId: null }),
+                         ['--bundle', 'com.apple.Safari']);
+});
+
 test('unknown keys pass through, so settings can grow', () => {
   assert.strictEqual(sanitize({ somethingNew: 7 }, cur).somethingNew, 7);
 });
@@ -107,4 +121,15 @@ test('saving anything but the target keeps the first-run prompt', () => {
   assert.strictEqual(cfg.targetChosen(), true);
   const onDisk = JSON.parse(fs.readFileSync(cfg.CONFIG_PATH, 'utf8'));
   assert.deepStrictEqual(Object.keys(onDisk).sort(), ['anki', 'target']);
+});
+
+test('a config that does not parse is kept when the next save replaces it', () => {
+  const edited = '{ "target": { "bundle": "com.apple.Safari" }, "engine": "vision", }';
+  fs.writeFileSync(cfg.CONFIG_PATH, edited);
+  cfg.refreshDictionaries();              // what makes the app read it again
+  cfg.save({ images: false });
+  const holding = fs.readdirSync(process.env.YOMI_USER_DIR)
+    .filter((f) => fs.statSync(path.join(process.env.YOMI_USER_DIR, f)).isFile())
+    .filter((f) => fs.readFileSync(path.join(process.env.YOMI_USER_DIR, f), 'utf8') === edited);
+  assert.deepStrictEqual(holding, ['config.json.bad'], 'the settings in it are gone');
 });

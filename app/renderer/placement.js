@@ -44,7 +44,8 @@
   // its content stays unchanged.
   window.overlay.onOffset(o => { targetOrigin = o; applyPlacement(); });
   // Self-heal: if macOS moves the panel under us between payloads, screenX/Y
-  // changes with no event we receive — recheck on a slow tick.
+  // changes with no event we receive — recheck on a slow tick. A lookup does
+  // not wait for it: after a change of display the layer is a display away.
   setInterval(applyPlacement, 1000);
 
   // --- what is on top of the target -------------------------------------------
@@ -71,6 +72,7 @@
   window.placement = {
     toFrame,
     isCovered,
+    apply: applyPlacement,
     setOrigin(o) { targetOrigin = o; applyPlacement(); },
     setCovers(list) { covers = Array.isArray(list) ? list : []; },
     get covers() { return covers; },

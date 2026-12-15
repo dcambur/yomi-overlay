@@ -30,6 +30,10 @@ final class RecognitionSession {
     /// payload flag.
     var flatReadNativeVertical = false
 
+    /// A horizontal page answered by the probe's Live Text read. Vision's later
+    /// reads do not line up with it, so none may vote: 8 of 12 pages got worse.
+    var probeReadKept = false
+
     /// The last text written under each diagnostic key, so a per-pass note
     /// only appears when it actually says something new — every
     /// committed-horizontal pass on a manga page would otherwise repeat the

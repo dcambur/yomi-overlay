@@ -108,7 +108,8 @@ func parseArgs() -> Options {
                   --check-permission  report Screen Recording status as JSON
                   --bundle ID     target an app by bundle id (repeatable)
                   --app NAME      target an app that has no bundle id, by name (repeatable)
-                  --window ID     target one specific window id
+                  --window ID     target one specific window id; with --bundle or
+                                  --app, any window of that app once it is closed
                   --vertical, -v  vertical (tategaki) reading order
                   --watch, -w     re-capture continuously
                   --interval N    seconds between captures in watch mode (default 1.5)

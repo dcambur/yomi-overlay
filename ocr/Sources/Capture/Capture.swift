@@ -193,12 +193,16 @@ private func shoot(_ filter: SCContentFilter) async throws -> CGImage {
 /// fullscreen one — macOS keeps reporting the pre-fullscreen rect. When the
 /// measured content covers a whole display, the window is that display's
 /// fullscreen occupant and its origin is the display's.
+///
+/// Off the display's left or top edge, only the part on the display is captured:
+/// 400 of 1000 points off the left came back 600 wide (measured 2026-12-15).
 func trueOrigin(frame: CGRect, measured: CGSize?, display: SCDisplay) -> CGPoint {
     guard let m = measured else { return frame.origin }
     if abs(m.width - display.frame.width) <= 4, abs(m.height - display.frame.height) <= 4 {
         return display.frame.origin
     }
-    return frame.origin
+    return CGPoint(
+        x: max(frame.minX, display.frame.minX), y: max(frame.minY, display.frame.minY))
 }
 
 func captureOnce(target: TargetWindow) async throws -> Capture {
@@ -226,10 +230,7 @@ func captureOnce(target: TargetWindow) async throws -> Capture {
     // learn the same thing twice.
     let content = target.content
     let frame = target.frame
-    guard
-        let display = content.displays.first(where: { $0.frame.intersects(frame) })
-            ?? content.displays.first
-    else {
+    guard let display = displayShowing(frame, in: content) else {
         throw CaptureError.noDisplay
     }
 
@@ -260,14 +261,22 @@ func captureOnce(target: TargetWindow) async throws -> Capture {
         // into a frame the window no longer has).
         let fresh = try await refreshedContent()
         let w = fresh.windows.first { $0.windowID == window.windowID } ?? window
-        let d =
-            fresh.displays.first(where: { $0.frame.intersects(frame) })
-            ?? fresh.displays.first ?? display
+        let d = displayShowing(frame, in: fresh) ?? display
         let filter = SCContentFilter(display: d, including: [w])
         return finish(
             try await shoot(filter), scale: CGFloat(filter.pointPixelScale),
             display: d)
     }
+}
+
+/// The display most of the window is on. With a Space per display, macOS draws
+/// it on that one only, and capturing it from another it touches always fails.
+func displayShowing(_ frame: CGRect, in content: SCShareableContent) -> SCDisplay? {
+    func area(_ d: SCDisplay) -> CGFloat {
+        let r = d.frame.intersection(frame)
+        return r.width * r.height
+    }
+    return content.displays.max { area($0) < area($1) }
 }
 
 /// Hash of every pixel of a captured frame.

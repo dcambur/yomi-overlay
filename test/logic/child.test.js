@@ -60,8 +60,9 @@ function stub(mode, o = {}) {
   return { child, lines, errors };
 }
 
-/** Wait until `fn()` is true, or fail with a useful message. */
-async function until(fn, why, ms = 2000) {
+// Wait until `fn()` is true, or fail with a useful message. Long: starting a
+// child takes 0.05 s alone, and over 2 s while every other suite starts.
+async function until(fn, why, ms = 10000) {
   const t0 = Date.now();
   while (Date.now() - t0 < ms) {
     if (fn()) return;
@@ -209,7 +210,7 @@ test('a child that ignores SIGTERM is escalated to SIGKILL', async () => {
                      'SIGTERM was never even sent');
   // The escalation timer is KILL_GRACE_MS in production; just prove it fires.
   await until(() => p.exitCode !== null || p.signalCode !== null,
-              'the stubborn child to actually die', 4000);
+              'the stubborn child to actually die');
 });
 
 test('two restarts inside the kill window leave exactly one live child', async () => {
@@ -222,7 +223,7 @@ test('two restarts inside the kill window leave exactly one live child', async (
   await until(() => lines.length === 1, 'the stub to start');
   child.restart();
   child.restart();
-  await until(() => lines.length === 2, 'the replacement to start', 4000);
+  await until(() => lines.length === 2, 'the replacement to start');
   await wait(300);   // long enough for a third start to have shown up
   const pids = lines.map((l) => l.pid);
   assert.strictEqual(pids.length, 2, `spawned ${pids.length} children, expected 2`);
@@ -231,7 +232,7 @@ test('two restarts inside the kill window leave exactly one live child', async (
   assert.strictEqual(alive(pids[0]), false, 'the first child is dead');
   assert.strictEqual(alive(pids[1]), true, 'the replacement is alive and supervised');
   child.stop();
-  await until(() => !alive(pids[1]), 'the replacement to die on stop', 4000);
+  await until(() => !alive(pids[1]), 'the replacement to die on stop');
 });
 
 // ---- watchdog --------------------------------------------------------------
@@ -245,7 +246,7 @@ test('silence while still running trips the watchdog', async () => {
   child.start();
   const first = child.proc;
   await until(() => child.proc && child.proc !== first,
-              'the watchdog to restart a silent child', 3000);
+              'the watchdog to restart a silent child');
   child.stop();
   assert.ok(notes.some(m => /no output/.test(m)),
     `watchdog restarted without saying why: ${JSON.stringify(notes)}`);
@@ -257,6 +258,27 @@ test('a talking child is never restarted by the watchdog', async () => {
   const first = child.proc;
   await wait(150);
   assert.strictEqual(child.proc, first, 'watchdog killed a healthy child');
+  child.stop();
+});
+
+// Asleep, the clocks run and neither process does. Awake, the first check can
+// come before the child's first word.
+test('a night asleep is not a night of silence', async () => {
+  const { performance } = require('perf_hooks');
+  const notes = [];
+  const { child } = stub('silent', {
+    watchdog: { silenceMs: 5000, checkMs: 20 },
+    overrides: { logError: (m) => notes.push(m) },
+  });
+  const real = { now: performance.now, date: Date.now };
+  child.start();
+  const first = child.proc;
+  try {
+    performance.now = () => real.now.call(performance) + 8 * 3600e3;
+    Date.now = () => real.date() + 8 * 3600e3;
+    await wait(200);
+  } finally { performance.now = real.now; Date.now = real.date; }
+  assert.strictEqual(child.proc, first, notes.join(' / '));
   child.stop();
 });
 
