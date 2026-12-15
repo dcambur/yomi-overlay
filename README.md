@@ -26,7 +26,7 @@ yomi (Swift CLI)                Yomi Overlay (Electron)
 
 - macOS 13 or later in principle, since it needs ScreenCaptureKit and Live Text. In practice it's only been tested on macOS 26.5 on Apple Silicon.
 - Xcode command line tools, for swiftc: `xcode-select --install`
-- Node.js, but only for `npm install`. The app itself runs on Electron 43's bundled Node (24.18, which has node:sqlite).
+- Node.js, but only for `npm install`. The app itself runs on Electron 45's bundled Node (24.23, which has node:sqlite).
 - Python 3.8+, stdlib only. Used to fetch dictionaries; the index is built by the app's own builder.
 - Disk space: the index is about 370 MB and the dictionary zips another 260 MB.
 - Two macOS permissions: Screen Recording (required) and Accessibility (for the trigger).
