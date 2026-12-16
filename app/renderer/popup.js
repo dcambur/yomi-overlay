@@ -222,10 +222,11 @@
    * learner is actually trying to work out when a form is unfamiliar.
    */
   function routeHtml(g) {
-    if (!g.base || g.base === g.surface) return '';
+    const lemma = g.lemma || g.base;
+    if (!lemma || lemma === g.surface) return '';
     const steps = (g.route || []).map((s) => esc(s)).join('\u00b7');
     return `<div class="route">${esc(g.surface)}<span class="arr">\u2192</span>`
-      + `<span class="ja">${esc(g.base)}</span>`
+      + `<span class="ja">${esc(lemma)}</span>`
       + (steps ? `<span class="steps">\u2039${steps}\u203a</span>` : '')
       + '</div>';
   }

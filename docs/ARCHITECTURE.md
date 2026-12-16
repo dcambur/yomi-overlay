@@ -319,8 +319,9 @@ glossaries keep that formatting; structured ones are built as DOM inside it.
    and hit-tests `elementFromPoint` on Shift-hover — refusing points inside a
    cover region, and dropping a popup whose word has just been buried.
 5. `lookup.js` deinflects and looks up EVERY prefix (12→1 glyphs) against
-   `index.db`, Yomitan-style: each hit becomes a headword group, ordered by
-   source length desc → fewest deinflection steps → frequency → term score
+   `index.db`, Yomitan-style: each hit becomes a headword group — a reading
+   becomes one per spelling, so たか gives 鷹, 高, 多寡 — ordered by source length
+   desc → fewest deinflection steps → dictionary order → term score
    (reimplementing Yomitan's `_sortTermDictionaryEntries` chain, not porting
    it). The longest match drives the highlight; `popup.js` renders all
    groups, scrolling instead of truncating.

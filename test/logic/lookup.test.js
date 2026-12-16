@@ -45,6 +45,7 @@ const COMMON_SCORE = 200;
 // 信じられている, which is the case a single-step rule table cannot answer.
 const WORDS = [['見つける', 'みつける'], ['言葉', 'ことば'],
                ['人', 'ひと'], ['日本', 'にほん'], ['日本語', 'にほんご'],
+               ['行く', 'いく'], ['行う', 'おこなう'], ['連れて行く', 'つれていく'],
                ['高い', 'たかい'], ['信じる', 'しんじる'],
                ['神', 'しん', 0], ['神', 'かみ', COMMON_SCORE]];
 const KANJI = ['憑', '人'];
@@ -185,6 +186,15 @@ test('a word already in its dictionary form has no route', () => {
   const r = lookup(glyphs('言葉'));
   assert.deepStrictEqual(r.groups[0].route, [], 'nothing to explain');
   assert.strictEqual(r.groups[0].base, null);
+});
+
+test('行く, whose past and te-form no other verb shares, is found from them', () => {
+  for (const form of ['行った', '行って', '行っていた', 'いった']) {
+    assert.ok(lookup(glyphs(form)).groups.some((g) => g.base === '行く'), form);
+  }
+  assert.strictEqual(lookup(glyphs('連れて行った')).base, '連れて行く');
+  assert.ok(!lookup(glyphs('行わない')).groups.some((g) => g.base === '行く'),
+            '行わない is only ever 行う');
 });
 
 test('deinflects an i-adjective, not just a verb', () => {

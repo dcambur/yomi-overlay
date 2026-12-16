@@ -506,6 +506,26 @@ async function run() {
     assert.deepStrictEqual(await head('鷹', 'たか'), { text: '鷹 たか', high: 0 });
   });
 
+  await test('a kana look-up draws a card per word, each with its own Anki word', async () => {
+    send('view-config', { images: true, anki: { enabled: true, deck: 'Mining' } });
+    await settle();
+    const card = (base, gloss) => {
+      const entries = [{ reading: 'たか', dict: 'Jitendex', glosses: [gloss] }];
+      return { ...WAGAHAI, surface: 'たか', lemma: 'たか', base, pitch: [], freq: [], entries };
+    };
+    const groups = [card('鷹', 'hawk'), card('多寡', 'quantity')];
+    await openOn({ ...groups[0], groups });
+    const heads = await js(`[...document.querySelectorAll('#popup .hd')].map((h) =>
+      h.querySelector('.term').textContent + ' ' + h.querySelector('.pitch').textContent)`);
+    const routes = await js("document.querySelectorAll('#popup .route').length");
+    const words = await js('[0, 1].map((i) => window.popupView.noteFor(i).expression)');
+    send('dismiss'); await settle();
+    assert.deepStrictEqual(heads, ['鷹 たか', '多寡 たか']);
+    assert.strictEqual(routes, 0, 'nothing was conjugated');
+    assert.deepStrictEqual(words, ['鷹', '多寡']);
+    assert.deepStrictEqual(ipcSeen.ankiFind.at(-1), ['鷹', '多寡']);
+  });
+
   await test('the popup draws dictionaries in the order settings put them', async () => {
     const one = { ...WAGAHAI, entries: [
       { reading: 'わがはい', dict: '明鏡国語辞典', glosses: ['わが-はい【吾輩】自分をさす語。'] },

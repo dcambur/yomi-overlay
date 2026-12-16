@@ -16,7 +16,7 @@
 const { ipcMain } = require('electron');
 const { logf } = require('./log.js');
 const cfg = require('./config.js');
-const { lookup } = require('./lookup.js');
+const { lookup, MAX_CARDS } = require('./lookup.js');
 const { listWindows } = require('./window-list.js');
 const dictionaries = require('./dictionaries.js');
 const { createQueue } = require('./job-queue.js');
@@ -174,7 +174,7 @@ function register({ overlayWindow, ocrChild, eventsChild, tray, anki }) {
   ipcMain.handle('anki:status', () => anki.status());
 
   ipcMain.handle('anki:find', (_e, words) => {
-    if (!Array.isArray(words) || !words.length || words.length > 16
+    if (!Array.isArray(words) || !words.length || words.length > MAX_CARDS
         || !words.every((w) => isStr(w, 64) && w)) {
       return reject('anki:find', 'not a list of words');
     }
