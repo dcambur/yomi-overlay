@@ -386,7 +386,7 @@
       if (!rel) return;
       const zip = (rel.assets || []).find((a) => /arm64\.zip$/.test(a.name));
       if (zip) document.querySelectorAll('[data-download]').forEach((a) => { a.href = zip.browser_download_url; });
-      document.querySelectorAll('[data-version]').forEach((n) => { n.textContent = rel.tag_name.replace(/^v/, ''); });
+      document.querySelectorAll('[data-version]').forEach((n) => { n.textContent = `Version ${rel.tag_name.replace(/^v/, '')}. `; });
     })
     .catch(() => {});
 })();
