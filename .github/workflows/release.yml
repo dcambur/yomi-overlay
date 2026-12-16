@@ -8,10 +8,9 @@ name: Release
 # release entirely — there is nothing in the bundle to get wrong — and takes
 # the download from ~465 MB to ~275 MB.
 #
-# Signing: uses a Developer ID when the secrets exist, ad-hoc when they do not.
-# Ad-hoc means macOS quarantines the download and the TCC identity changes with
-# every build, so Screen Recording has to be granted again after each update.
-# Adding the secrets later needs no change here.
+# Signing: with the five secrets from tools/signing-setup.sh, every release is
+# signed and notarized, or not published at all. Without them it is ad-hoc:
+# macOS blocks the first launch and forgets both permissions on every update.
 
 # Tagging happens HERE rather than by hand, and in the same run that publishes.
 # A tag pushed with GITHUB_TOKEN does not trigger another workflow — that is a
@@ -62,51 +61,66 @@ jobs:
     needs: [version, ci]
     if: needs.version.outputs.release == 'true'
     runs-on: macos-latest
-    # Job level, not step level: a step's own `env:` is not in scope for that
-    # step's `if:`, so `env.CERT_P12 != ''` there is always false and signing
-    # would be skipped even with the secrets set.
     env:
-      CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
-      CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
-      NOTARY_KEY: ${{ secrets.APPLE_NOTARY_KEY }}
-      NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
-      NOTARY_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER }}
+      # Job level, or a step's `if:` cannot see it. Only a yes or no: the secrets
+      # go to the steps that use them, after the code fetched from npm has run.
+      SIGNED: ${{ secrets.MACOS_CERT_P12 != '' }}
       VERSION: ${{ needs.version.outputs.version }}
+      APP: /tmp/release/Yomi Overlay-darwin-arm64/Yomi Overlay.app
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with: { node-version: '22' }
 
-      - name: Import the signing certificate
-        if: env.CERT_P12 != ''
-        run: |
-          set -e
-          echo "$CERT_P12" | base64 --decode > /tmp/cert.p12
-          security create-keychain -p ci build.keychain
-          security default-keychain -s build.keychain
-          security unlock-keychain -p ci build.keychain
-          security import /tmp/cert.p12 -k build.keychain -P "$CERT_PASSWORD" \
-            -T /usr/bin/codesign
-          security set-key-partition-list -S apple-tool:,apple: -s -k ci build.keychain
-          rm /tmp/cert.p12
-
       - name: Build the app
-        env:
-          SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
         run: APP_VERSION="${VERSION#v}" tools/build-release.sh
 
-      - name: Notarize
-        # Only possible with an Apple Developer account. Without it the app
-        # still runs; the user clears quarantine once.
-        if: env.NOTARY_KEY != ''
+      - name: Sign
+        if: env.SIGNED == 'true'
+        env:
+          CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
         run: |
-          set -e
-          echo "$NOTARY_KEY" | base64 --decode > /tmp/key.p8
-          ditto -c -k --keepParent "/tmp/release/Yomi Overlay-darwin-arm64/Yomi Overlay.app" /tmp/notarize.zip
-          xcrun notarytool submit /tmp/notarize.zip --wait \
-            --key /tmp/key.p8 --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER"
-          xcrun stapler staple "/tmp/release/Yomi Overlay-darwin-arm64/Yomi Overlay.app"
-          rm /tmp/key.p8
+          set -euo pipefail
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"; PW="$(uuidgen)"
+          security create-keychain -p "$PW" "$KEYCHAIN"
+          security set-keychain-settings -lut 3600 "$KEYCHAIN"
+          security unlock-keychain -p "$PW" "$KEYCHAIN"
+          printf '%s' "$CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KEYCHAIN" -f pkcs12 \
+            -P "$CERT_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s \
+            -k "$PW" "$KEYCHAIN" > /dev/null
+          security list-keychains -d user -s "$KEYCHAIN"
+          ID="$(security find-identity -v -p codesigning "$KEYCHAIN" \
+            | awk '/Developer ID Application/ && !id { id = $2 } END { print id }')"
+          [ -n "$ID" ] || { echo "::error::MACOS_CERT_P12 holds no valid Developer ID"; exit 1; }
+          tools/sign-release.sh "$APP" "$ID"
+
+      - name: Notarize
+        if: env.SIGNED == 'true'
+        env:
+          NOTARY_KEY: ${{ secrets.APPLE_NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER }}
+        run: |
+          set -euo pipefail
+          KEY="$RUNNER_TEMP/notary.p8"
+          printf '%s' "$NOTARY_KEY" | base64 --decode > "$KEY"
+          AUTH=(--key "$KEY" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER")
+          ditto -c -k --keepParent "$APP" "$RUNNER_TEMP/notarize.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" --wait --timeout 30m \
+            "${AUTH[@]}" --output-format json > "$RUNNER_TEMP/notary.json" || true
+          cat "$RUNNER_TEMP/notary.json"
+          # A rejection names each file only in its log, so print that and stop.
+          if [ "$(jq -r .status "$RUNNER_TEMP/notary.json")" != "Accepted" ]; then
+            xcrun notarytool log "$(jq -r .id "$RUNNER_TEMP/notary.json")" "${AUTH[@]}" || true
+            echo "::error::Apple did not notarize this build"; exit 1
+          fi
+          rm "$KEY"
+          xcrun stapler staple "$APP"
+          xcrun stapler validate "$APP"
 
       - name: Package
         run: |
@@ -114,9 +128,7 @@ jobs:
           mkdir -p dist
           # ditto, not zip: it preserves the symlinks and extended attributes
           # inside a .app, and a zip(1) round-trip breaks the code signature.
-          ditto -c -k --keepParent \
-            "/tmp/release/Yomi Overlay-darwin-arm64/Yomi Overlay.app" \
-            "dist/Yomi-Overlay-${VERSION}-arm64.zip"
+          ditto -c -k --keepParent "$APP" "dist/Yomi-Overlay-${VERSION}-arm64.zip"
           cd dist && shasum -a 256 -- * > SHA256SUMS && cat SHA256SUMS
 
       - uses: actions/upload-artifact@v7
@@ -129,11 +141,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
-          cat > notes.md <<'EOF'
-          Apple silicon only. Unzip into `/Applications` and launch it.
-
-          ## First run
-
+          touch open.md update.md
+          if [ "$SIGNED" != true ]; then
+            cat > open.md <<'EOF'
           macOS will refuse to open it the first time, because the build is not
           notarized: **System Settings → Privacy & Security → Open Anyway**, or
 
@@ -141,14 +151,27 @@ jobs:
           xattr -dr com.apple.quarantine "/Applications/Yomi Overlay.app"
           ```
 
-          Then grant **Screen Recording** (required — nothing works without it)
+          EOF
+            cat > update.md <<'EOF'
+          Because the build is unsigned, macOS sees each release as a new app,
+          so both permissions have to be granted again after an update.
+
+          EOF
+          fi
+          { cat <<'EOF'
+          Apple silicon only. Unzip into `/Applications` and launch it.
+
+          ## First run
+
+          EOF
+          cat open.md; cat <<'EOF'
+          Grant **Screen Recording** (required — nothing works without it)
           and **Accessibility** (optional; without it the trigger key needs a
           mouse movement to fire). The app lives in the menu bar as 読, with no
           Dock icon. Pick a target window from its Settings.
 
-          Because the build is unsigned, macOS sees each release as a new app,
-          so both permissions have to be granted again after an update.
-
+          EOF
+          cat update.md; cat <<'EOF'
           ## Dictionaries
 
           None are included — the app asks for one on first run, and the
@@ -162,6 +185,7 @@ jobs:
           Everything except lookups works before you add one: capture, OCR and
           the glyph layer do not depend on a dictionary.
           EOF
+          } > notes.md
           # --target creates the tag as part of the release, so there is no
           # second push to race with, and no tag left behind if the build fails.
           gh release create "$VERSION" dist/* \
