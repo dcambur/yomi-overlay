@@ -72,7 +72,7 @@ fi
 # Two manifests, on purpose: app/ is Electron, which the app needs to run, and
 # the root one is dev tooling (eslint), which only the checks need. Neither is
 # a RUNTIME dependency — the app ships none.
-if [ -d "$APP_DIR/node_modules/electron" ]; then
+if [ -x "$APP_DIR/node_modules/.bin/electron-packager" ]; then
   step "npm dependencies present — skipping"
 else
   step "Installing npm dependencies"
