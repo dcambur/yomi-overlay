@@ -62,6 +62,13 @@ const send = (ch, ...a) => win.webContents.send(ch, ...a);
 /** Let the renderer's own async work settle before asserting. */
 const settle = (ms = 60) => new Promise(r => setTimeout(r, ms));
 
+/** Wait until it holds, up to a limit a slow machine does not reach. */
+async function until(cond, limit = 5000) {
+  for (const end = Date.now() + limit; Date.now() < end; await settle(20)) {
+    if (await cond()) return;
+  }
+}
+
 const glyphCount = () => js('document.querySelectorAll(\'.g\').length');
 const hitCount = () => js('document.querySelectorAll(\'.g.hit\').length');
 const popupShown = () =>
@@ -131,7 +138,8 @@ async function run() {
 
   await test('first payload builds the glyph layer', async () => {
     send('capture', A);
-    await settle();
+    // The first message to the page can land after a fixed wait on a busy machine.
+    await until(glyphCount);
     const n = await glyphCount();
     assert.strictEqual(n, A.lines.reduce((s, l) => s + l.chars.length, 0),
       `expected one span per glyph, got ${n}`);

@@ -21,8 +21,8 @@ process.env.YOMI_USER_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'yomi-pages-')
 app.setActivationPolicy('accessory');
 app.on('window-all-closed', () => {});
 
-// Both suites take under 10 s; one that hangs fails the lane here, loudly.
-const LIMIT_MS = 60000;
+// About 35 s here and 50 s on GitHub's Macs; one that hangs fails here, loudly.
+const LIMIT_MS = 180000;
 
 app.whenReady().then(async () => {
   setTimeout(() => {
