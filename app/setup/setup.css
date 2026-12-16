@@ -41,7 +41,7 @@ button, select, input { font: inherit; color: inherit; }
 .strip { height: 28px; -webkit-app-region: drag; }
 /* The row is held to the window: a long list scrolls in .body, the buttons stay. */
 .win {
-  display: grid; grid-template: minmax(0, 1fr) / 380px minmax(0, 1fr);
+  display: grid; grid-template: minmax(0, 1fr) / 440px minmax(0, 1fr);
   height: calc(100vh - 28px);
 }
 
@@ -87,8 +87,8 @@ button, select, input { font: inherit; color: inherit; }
   transform: translateY(2px); box-shadow: 0 1px 0 var(--key-edge); background: var(--amber);
 }
 
-/* The overlay's popup, sized to fit beside a word of this page. */
-#popup { width: 238px; height: 176px; }
+/* The overlay's popup, as tall as the page has room for over the drawn key. */
+#popup { width: 290px; height: 400px; }
 #popup .anki { pointer-events: none; }
 .blank { display: block; height: 9px; margin: 12px 12px 0; border-radius: 3px; background: var(--pop-bar); }
 .blank:nth-child(1) { width: 46%; height: 16px; }

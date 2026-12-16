@@ -13,7 +13,7 @@ const win = appWindow({
   file: path.join(SETUP_DIR, 'setup.html'),
   options: {
     // The window buttons sit on a strip of the page's own colour.
-    width: 880, height: 588, useContentSize: true, title: 'Yomi Overlay Setup',
+    width: 940, height: 600, useContentSize: true, title: 'Yomi Overlay Setup',
     titleBarStyle: 'hidden', backgroundColor: '#1b1a1f',
     resizable: false, fullscreenable: false, maximizable: false,
   },

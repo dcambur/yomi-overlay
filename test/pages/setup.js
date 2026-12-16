@@ -80,7 +80,7 @@ async function open(over, size = {}) {
   fresh(over);
   for (const w of wins.splice(0)) w.destroy();
   const win = new BrowserWindow({
-    show: false, width: 880, height: 588, useContentSize: true, ...size,
+    show: false, width: 940, height: 600, useContentSize: true, ...size,
     webPreferences: { preload: path.join(ROOT, 'app', 'preload', 'setup.js'),
                       contextIsolation: true, nodeIntegration: false },
   });
@@ -487,21 +487,26 @@ async function run() {
     assert.strictEqual(asked.close, 1);
   });
 
-  await test('every glyph has its popup inside the page, and not over it', async () => {
+  await test('a popup is inside the page with room to read, and covers no text', async () => {
     const p = await toAnki({ installed: false });
     await p.click('Skip');
-    world.answer = (text) => ({ ...ENTRY, matchLength: Math.min(4, text.length) });
     const bad = await p.js(`(async () => { const out = [];
       const s = document.getElementById('stage').getBoundingClientRect();
+      const all = [...document.querySelectorAll('.g, .page rt')];
+      const key = document.getElementById('key');
       for (const g of document.querySelectorAll('.g')) {
         const a = g.getBoundingClientRect();
-        await window.page.lookAt(a.left + a.width / 2, a.top + a.height / 2);
+        if (!await window.page.lookAt(a.left + a.width / 2, a.top + a.height / 2)) continue;
         const b = window.popupView.bounds();
         if (b.left < s.left || b.right > s.right || b.top < s.top || b.bottom > s.bottom) {
           out.push(g.textContent + ' outside');
         }
-        if (a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) {
-          out.push(g.textContent + ' covered');
+        if (b.height < 380) out.push(g.textContent + ' too short');
+        for (const o of [...all, key]) {
+          const r = o.getBoundingClientRect();
+          if (r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top) {
+            out.push(g.textContent + ' covers ' + o.textContent);
+          }
         }
         window.page.hide();
       } return out; })()`);
@@ -521,7 +526,7 @@ async function run() {
     const r = await p.js('(({ left, top }) => ({ left, top }))(window.popupView.bounds())');
     await to(Math.round(r.left) + 40, Math.round(r.top) + 60);
     assert.match(await p.pop(), /うまれる/, 'it closed under the mouse');
-    await to(860, 570);
+    await to(900, 580);
     assert.strictEqual(await p.pop(), '', 'it is still open');
     assert.strictEqual(await p.hit(), '');
     await p.pointAt('。');

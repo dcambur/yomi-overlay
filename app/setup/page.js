@@ -42,23 +42,14 @@
     popupView.hide();
   }
 
-  // Beside the glyphs it answers for, left first as popup.js has it, but inside the
-  // page: under or over them where neither side has the room.
-  function place(hit) {
-    const a = stage.getBoundingClientRect(), r = hit[0].getBoundingClientRect();
-    // Only as far down as this column: a match can run on into the next.
-    const bottom = Math.max(...hit.map((g) => g.getBoundingClientRect())
-      .filter((b) => Math.abs(b.left - r.left) < r.width / 2).map((b) => b.bottom));
-    const w = popup.offsetWidth, h = popup.offsetHeight;
-    const left = r.left - a.left - w - 10, right = r.right - a.left + 10;
-    const low = a.height - h - KEY_ROOM;
-    let x = left, y = r.top - a.top;
-    if (left < 8 && right + w <= a.width - 8) x = right;
-    else if (left < 8) {
-      x = Math.min(Math.max(8, r.left - a.left - w / 2), a.width - w - 8);
-      y = bottom - a.top + 8 <= low ? bottom - a.top + 8 : y - h - 8;
-    }
-    popup.style.left = `${Math.round(x)}px`;
+  // Level with its word, but clear of every column, so it never covers the text.
+  function place(word) {
+    const a = stage.getBoundingClientRect();
+    const text = Math.min(...[...stage.querySelectorAll('.g')]
+      .map((g) => g.getBoundingClientRect().left));
+    const y = word.getBoundingClientRect().top - a.top;
+    const low = a.height - popup.offsetHeight - KEY_ROOM;
+    popup.style.left = `${Math.round(text - a.left - popup.offsetWidth - 10)}px`;
     popup.style.top = `${Math.round(Math.max(12, Math.min(y, low)))}px`;
   }
 
@@ -79,7 +70,7 @@
     for (const t of hit) t.classList.add('hit');
     popupView.render(result, g.getBoundingClientRect(), true);
     if (anki) popupView.setAnkiState(0, 'present', '');
-    place(hit);
+    place(g);
     return true;
   }
 
@@ -109,7 +100,7 @@
       for (const g of word) g.classList.add('hit');
       popup.innerHTML = '<span class="blank"></span>'.repeat(3);
       popup.style.display = 'block';
-      place(word);
+      place(mark);
     },
     /** The word a step shows by itself; `deck` draws it as a card already in Anki. */
     sample(deck) {
@@ -127,10 +118,11 @@
     /** The mouse is here, with no key held: a popup left well behind closes. */
     leave(x, y) {
       if (!own || !popupView.visible()) return;
-      const r = popupView.bounds();
-      const dx = Math.max(r.left - x, 0, x - r.right);
-      const dy = Math.max(r.top - y, 0, y - r.bottom);
-      if (Math.hypot(dx, dy) > DISMISS_PX) hide();
+      const from = (r) => Math.hypot(
+        Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom));
+      // Its word counts too: the popup can stand a column away from it.
+      const near = Math.min(from(popupView.bounds()), from(shown.getBoundingClientRect()));
+      if (near > DISMISS_PX) hide();
     },
     hide,
   };
