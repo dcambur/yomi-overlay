@@ -95,8 +95,8 @@ function refreshTrayMenu() {
     ...items,
     // Until a window is chosen, capture follows the default (Kindle), and the
     // menu must not claim the user picked it.
-    { label: cfg.targetChosen() ? `Target: ${label}`
-      : 'No window chosen — pick one in Settings', enabled: false },
+    cfg.targetChosen() ? { label: `Target: ${label}`, enabled: false }
+      : { label: 'No window chosen — choose one…', click: () => actions.onSetup() },
     { label: dicts.length ? `Dictionaries: ${dicts.length} enabled`
       : 'No dictionary — add one in Settings', enabled: false },
     { type: 'separator' },

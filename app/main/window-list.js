@@ -49,8 +49,11 @@ async function iconOf(path) {
 async function listApps() {
   const byApp = new Map();
   for (const w of await listWindows()) {
-    const key = w.bundle || w.app;
-    if (!byApp.has(key)) byApp.set(key, w);
+    // Only apps with a Dock tile: loginwindow and menu-bar tools have windows too.
+    if (w.regular === false) continue;
+    const key = w.bundle || w.app, had = byApp.get(key);
+    const named = had && !had.title && w.title && w.onScreen === had.onScreen;
+    if (!had || named) byApp.set(key, w);
   }
   return Promise.all([...byApp.values()].map(async (w) => ({
     bundle: w.bundle || null, app: w.app, title: w.title, icon: await iconOf(w.path),

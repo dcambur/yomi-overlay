@@ -60,7 +60,8 @@ if (!app.requestSingleInstanceLock()) {
 }
 // A second launch, or a Dock click, is a request to configure: finish setting
 // up if that is not done, Settings otherwise.
-const openMain = () => (setupOpen() || setupNeeded() ? openSetup() : openSettings());
+const openMain = () => (setupOpen() || setupNeeded() || !cfg.targetChosen()
+  ? openSetup() : openSettings());
 app.on('second-instance', openMain);
 // The watch process emits a payload, heartbeat, or idle marker every pass, so
 // prolonged TOTAL silence means it wedged — not that the target is off screen.
@@ -251,8 +252,7 @@ app.whenReady().then(() => {
     console.error('[shortcut] ⌘⌥S is taken by another app — use the 読 menu-bar item');
   }
 
-  // First run, or one that stopped half-way: no dictionary, or no window
-  // chosen — the app cannot do anything until it has both.
+  // First run, or one that stopped half-way.
   if (setupNeeded()) openSetup();
 });
 

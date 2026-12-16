@@ -35,6 +35,7 @@ function registerSetup({ anki, jobs, fetchDictionaries, ankiApp }) {
   ipcMain.on('setup:allow', () => permissions.requestScreenRecording());
   ipcMain.on('setup:reopen', () => { app.relaunch(); app.quit(); });
   ipcMain.handle('setup:apps', () => listApps());
+  ipcMain.handle('setup:window-later', () => { cfg.save({ windowLater: true }); });
   ipcMain.on('setup:close', () => closeSetup());
 
   ipcMain.handle('setup:dictionaries', (_e, wanted) => {

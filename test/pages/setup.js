@@ -53,7 +53,7 @@ function fresh(over = {}) {
     imported: over.imported || { ok: true, added: [{}] },
   };
   asked = { allow: 0, reopen: 0, close: 0, download: [], target: null, anki: null, get: 0,
-            prepare: 0, restart: 0, lapis: 0 };
+            prepare: 0, restart: 0, lapis: 0, later: 0 };
 }
 
 function channels() {
@@ -62,6 +62,7 @@ function channels() {
   for (const [ch, key] of Object.entries(on)) ipcMain.on(ch, () => { asked[key]++; });
   ipcMain.handle('setup:state', () => world.state);
   ipcMain.handle('setup:apps', () => world.apps);
+  ipcMain.handle('setup:window-later', () => { asked.later++; });
   ipcMain.handle('setup:dictionaries', (_e, ids) => { asked.download.push(ids); });
   ipcMain.handle('setup:anki', () => world.anki);
   ipcMain.handle('setup:anki-prepare', () => { asked.prepare++; return world.prepare; });
@@ -225,6 +226,45 @@ async function run() {
     const game = { bundle: null, app: 'Game.exe', windowId: null, label: 'Game.exe' };
     assert.deepStrictEqual(asked.target, game);
     await p.at('Save words to Anki');
+  });
+
+  await test('many apps open: the list scrolls, the window and its buttons stay', async () => {
+    const apps = Array.from({ length: 20 }, (_, i) => (
+      { bundle: `com.example.${i}`, app: `App ${i}`, title: `App ${i}`, icon: '' }));
+    const p = await open({ state: READY, apps });
+    await waitFor('the apps', async () => /App 19/.test(await p.text()));
+    const at = await p.js(`(() => {
+      const box = (q) => document.querySelector(q).getBoundingClientRect().bottom;
+      const body = document.querySelector('.body');
+      return { foot: box('.foot'), stage: box('.stage'), high: innerHeight,
+               scrolls: body.scrollHeight > body.clientHeight + 200,
+               subs: document.querySelectorAll('.pick small').length }; })()`);
+    assert.ok(at.foot <= at.high && at.stage <= at.high, JSON.stringify(at));
+    assert.ok(at.scrolls, 'the list does not scroll');
+    assert.strictEqual(at.subs, 0, "an app's name is said twice");
+  });
+
+  await test('the window can wait: Skip, and the end says where to choose it', async () => {
+    const p = await open({ state: READY });
+    await waitFor('the apps', async () => /Reader/.test(await p.text()));
+    await p.click('Skip');
+    await p.at('Save words to Anki');
+    assert.strictEqual(asked.later, 1);
+    assert.strictEqual(asked.target, null, 'a window was saved');
+    await waitFor('what Anki has', async () => /AnkiConnect/.test(await p.text()));
+    await p.click('Skip');
+    await p.at('Hold Shift and point at a word');
+    const [x, y] = await p.js(`(() => {
+      const r = document.querySelector('.w .g').getBoundingClientRect();
+      return [r.left + r.width / 2, r.top + r.height / 2].map(Math.round); })()`);
+    p.win.webContents.sendInputEvent({ type: 'mouseMove', x, y });
+    p.win.webContents.sendInputEvent(
+      { type: 'keyDown', keyCode: 'Shift', modifiers: ['shift'] });
+    await p.at('One thing left');
+    assert.match(await p.text(), /Choose a window under 読/);
+    assert.ok(!await p.enabled('Start reading'));
+    await p.click('Done');
+    assert.strictEqual(asked.close, 1);
   });
 
   await test('nothing open: it says what to do, and sees the app arrive', async () => {

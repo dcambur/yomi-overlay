@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld('setup', {
 
   apps: () => ipcRenderer.invoke('setup:apps'),
   saveTarget: (target) => ipcRenderer.invoke('cfg:save', { target }),
+  windowLater: () => ipcRenderer.invoke('setup:window-later'),
 
   anki: () => ipcRenderer.invoke('setup:anki'),
   ankiGet: () => ipcRenderer.send('setup:anki-get'),

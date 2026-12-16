@@ -75,6 +75,7 @@ func runListAllCommand() -> Never {
             "x":\(Int(ox)),"y":\(Int(oy)),\
             "width":\(Int(width)),"height":\(Int(height)),\
             "path":"\(jsonEscape(app.bundleURL?.path ?? ""))",\
+            "regular":\(app.activationPolicy == .regular),\
             "onScreen":\(onScreen[wid] != nil)}
             """)
     }

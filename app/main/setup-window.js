@@ -19,8 +19,9 @@ const win = appWindow({
   },
 });
 
-/** Whether lookups cannot work yet: nothing to answer with, or nothing to read. */
-const setupNeeded = () => !openDict() || !cfg.targetChosen();
+/** Whether setup opens by itself: no dictionary, or no window and none put off. */
+const setupNeeded = () =>
+  !openDict() || (!cfg.targetChosen() && !cfg.load().windowLater);
 
 module.exports = {
   setupNeeded,

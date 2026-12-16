@@ -144,12 +144,14 @@
         + ` aria-pressed="${sameApp(a, ui.target)}">`
         + (a.icon ? `<img src="${esc(a.icon)}" alt="">` : '')
         + `<span class="txt"><b>${esc(a.app)}</b>`
-        + `${a.title ? `<small>${esc(a.title)}</small>` : ''}</span></button></li>`;
+        + `${a.title && a.title !== a.app ? `<small>${esc(a.title)}</small>` : ''}`
+        + '</span></button></li>';
       const list = !apps ? '' : apps.length
         ? `<ul class="rows picks">${apps.map(item).join('')}</ul>`
         : '<div class="empty">Open the app you read in</div>';
       return { h: 'Choose a window', body: list,
-               foot: BACK + GAP + btn('next', 'Continue', { primary: true, off: !ui.target }) };
+               foot: BACK + GAP + (ui.target ? btn('next', 'Continue', { primary: true })
+                 : btn('later', 'Skip')) };
     },
 
     anki() {
@@ -216,8 +218,11 @@
         };
       }
       if (ui.tried) {
-        return { h: 'You’re ready', sub: 'Settings are under 読 in the menu bar.', body: '',
-                 foot: GAP + btn('done', 'Start reading', { primary: true }) };
+        return main.target
+          ? { h: 'You’re ready', sub: 'Settings are under 読 in the menu bar.', body: '',
+              foot: GAP + btn('done', 'Start reading', { primary: true }) }
+          : { h: 'One thing left', sub: 'Choose a window under 読 in the menu bar.', body: '',
+              foot: BACK + GAP + btn('done', 'Done', { primary: true }) };
       }
       return { h: main.trigger.mode === 'hover' ? 'Point at a word'
         : `Hold ${KEYS[main.trigger.modifier][1]} and point at a word`,
@@ -386,6 +391,11 @@
       }
       if (at === 'anki' && ankiReady()) api.saveAnki({ enabled: true, deck: ui.deck });
       go(ORDER[ORDER.indexOf(at) + 1]);
+    },
+    // No window yet: setup stops opening by itself for it, and the menu offers it.
+    later() {
+      api.windowLater().catch(() => {});
+      go('anki');
     },
     done() { api.close(); },
     base() { fetchOne('base'); },

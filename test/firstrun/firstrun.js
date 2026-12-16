@@ -109,9 +109,11 @@ async function appCases(D, A) {
                      x: 0, y: 0, width: 900, height: 700, onScreen: true };
     const other = { ...reader, id: A.id + 100000, bundle: 'com.example.other', app: 'Other',
                     path: '/System/Applications/Preview.app' };
+    const agent = { ...reader, id: A.id + 100001, bundle: 'com.example.agent', app: 'Agent',
+                    regular: false };
     const app = await firstLaunch(D, A, 'switch', { denied: true, env: {
       YOMI_TEST_PICK: JSON.stringify([zip]),
-      YOMI_FAKE_APPS: JSON.stringify([reader, other]) } });
+      YOMI_FAKE_APPS: JSON.stringify([reader, other, agent]) } });
     try {
       const page = await app.page('/setup/setup.html');
       const step = (title) => waitFor(`"${title}"`, () =>
@@ -173,6 +175,22 @@ async function appCases(D, A) {
             'the menu names a target the user never chose');
       check(items.some((l) => /no dictionary/i.test(l)),
             'the menu does not say lookups have nothing to answer with');
+    } finally { await app.quit(); }
+  });
+
+  await test('a window put off: Setup stays shut, and the menu offers it', async () => {
+    const app = await firstLaunch(D, A, 'wrap',
+                                  { config: { windowLater: true }, dir: withDictionary() });
+    try {
+      await waitFor('the menu-bar item', async () => (await menu(app)).length);
+      await sleep(1500);
+      check(!(await windows(app)).length, `windows: ${await windows(app)}`);
+      check(!app.watches().length, 'capture started before a window was chosen');
+      await app.eval("menuClick('No window chosen — choose one…');");
+      const page = await app.page('/setup/setup.html');
+      await waitFor('the window step', () =>
+        page.eval("document.querySelector('h1')?.textContent === 'Choose a window'"));
+      page.close();
     } finally { await app.quit(); }
   });
 

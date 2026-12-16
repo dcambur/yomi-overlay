@@ -41,7 +41,11 @@ button, select, input { font: inherit; color: inherit; }
 
 /* The strip the window buttons sit on, and the window is dragged by. */
 .strip { height: 28px; -webkit-app-region: drag; }
-.win { display: grid; grid-template-columns: 380px minmax(0, 1fr); height: calc(100vh - 28px); }
+/* The row is held to the window: a long list scrolls in .body, the buttons stay. */
+.win {
+  display: grid; grid-template: minmax(0, 1fr) / 380px minmax(0, 1fr);
+  height: calc(100vh - 28px);
+}
 
 /* Left: the page that comes alive */
 .stage {
@@ -125,7 +129,7 @@ button, select, input { font: inherit; color: inherit; }
 }
 
 /* Right: one thing to do */
-.step { display: flex; flex-direction: column; min-width: 0; padding: 28px 40px 28px; }
+.step { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 28px 40px 28px; }
 .dots { display: flex; gap: 6px; margin: 0 0 40px; padding: 0; list-style: none; }
 .dots li {
   width: 28px; height: 3px; border-radius: 2px; background: var(--frost-hi);
@@ -143,7 +147,7 @@ h1 {
 }
 .body::-webkit-scrollbar { width: 5px; }
 .body::-webkit-scrollbar-thumb { border-radius: 3px; background: var(--frost-hi); }
-.foot { display: flex; align-items: center; gap: 10px; min-height: 40px; }
+.foot { display: flex; flex: 0 0 auto; align-items: center; gap: 10px; min-height: 40px; }
 .foot .gap { flex: 1 1 auto; }
 
 .rows { margin: 0; padding: 0; list-style: none; }
