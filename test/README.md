@@ -107,7 +107,7 @@ with it, for good; every stub is now stopped after each test, and
 
 ## `pages` — `pages/pages.js`
 
-`renderer.js` and `settings.js`, side by side in **one** Electron process that
+`renderer.js`, `settings.js` and `setup.js`, side by side in **one** Electron process that
 is an accessory app: no Dock tile, no menu bar, never frontmost, and hidden
 windows. They drive each page as a black box through the real preload and the
 real IPC channel names, with payloads captured from the ground-truth corpus.
@@ -170,17 +170,19 @@ a first run captures its default target, which is your Kindle if it is open.
 Permissions are yours and are never taken away; what the app does without one
 is what it does when the helper says so, and that is what the fake says:
 
-- a fresh install opens Settings and nothing else, and the menu says no
+- a fresh install opens Setup and nothing else, and the menu says no
   window is chosen and there is no dictionary
-- without Screen Recording: one dialog, a menu item that opens the pane, and
+- Setup from nothing — the permission, a dictionary, a window, the first word —
+  and capture starts on what was chosen
+- without Screen Recording: Setup once, a menu item that opens the pane, and
   capture retried with backoff (3 starts in ~5 s)
-- without Accessibility: the menu says Shift needs the mouse to move
+- a press of the lookup key alone opens the popup, with the mouse still
 - no helper built: one dialog naming the path and `ocr/build.sh`, and the
   menu says capture could not start (not that it is slow)
 - capture that keeps stopping keeps saying so between its restarts
 - a first capture refused, as a rebuilt helper's is: recovers in ~3 s
 - a slow first read: after 10 s the menu says the first read after an update
-  takes a minute, then what it reads
+  can take a minute, then what it reads
 - `setup.sh` in a sandbox, with `security`, `tccutil`, `open`, `codesign`
   and `build-app.sh` recording instead of acting: a second run keeps the
   grants the first had you give, and a first run that fails still has its

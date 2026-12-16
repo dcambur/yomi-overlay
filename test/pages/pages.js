@@ -32,7 +32,8 @@ app.whenReady().then(async () => {
   // Side by side, in a window each: their IPC channels do not overlap, and
   // each asserts only on what reached its own handlers. Most of either suite
   // is fixed settle time, so together they take as long as the slower one.
-  const failed = await Promise.all(['renderer', 'settings'].map((s) => require(`./${s}.js`)()));
+  const suites = ['renderer', 'settings', 'setup'].map((s) => require(`./${s}.js`)());
+  const failed = await Promise.all(suites);
   fs.rmSync(process.env.YOMI_USER_DIR, { recursive: true, force: true });
   app.exit(failed.some(Boolean) ? 1 : 0);
 });

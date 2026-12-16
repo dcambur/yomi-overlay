@@ -11,9 +11,8 @@
 #      index all load from this directory, so editing them never touches the
 #      bundle at all. Ordinary changes need an app restart, nothing more.
 #
-# TCC attributes both Screen Recording and Accessibility to the *responsible
-# app* (Yomi Overlay), not to the yomi child it spawns — so a rebuilt yomi
-# keeps both grants. It is not free, though: its first capture is refused
+# TCC attributes Screen Recording to the *responsible app* (Yomi Overlay),
+# not to the yomi child it spawns — so a rebuilt yomi keeps the grant. It is not free, though: its first capture is refused
 # once, and its first read takes up to a minute while Vision compiles its
 # model (docs/FOUND-BUGS.md 2). The app's restart and its menu cover both.
 #
@@ -128,41 +127,24 @@ esac
 
 # --- 6. Clear stale permission grants ----------------------------------------
 # If a previous ad-hoc build was ever granted anything, the grant is keyed to
-# the dead identity and shows as a lying checkbox. Clear both so the lists
-# start honest — but only when this run made the identity, or replaced an
+# the dead identity and shows as a lying checkbox. Clear it so the list
+# starts honest — but only when this run made the identity, or replaced an
 # ad-hoc build (a first run that failed after making the identity leaves one
 # behind, and the re-run that replaces it made nothing). A grant given since
 # belongs to the identity that is still here, and every re-run used to clear
-# it (test/firstrun: the second run reset both), which is exactly the
+# it (test/firstrun: the second run reset it), which is exactly the
 # re-grant this script exists to spare.
 case "$BEFORE" in *cdhash*) REPLACED_ADHOC=1 ;; *) REPLACED_ADHOC=0 ;; esac
 if [ "$NEW_IDENTITY" = 1 ] || [ "$REPLACED_ADHOC" = 1 ]; then
   step "Resetting stale permission entries for $BUNDLE_ID"
   tccutil reset ScreenCapture  "$BUNDLE_ID" 2>/dev/null || true
-  tccutil reset Accessibility  "$BUNDLE_ID" 2>/dev/null || true
 else
   step "Keeping the permission grants: the signing identity has not changed"
 fi
 
-# --- 7. Permissions -----------------------------------------------------------
-step "Grant the two permissions (the only manual step, and the last time)"
-cat <<'EOF'
-    System Settings → Privacy & Security →
-      • Screen Recording  → +  → /Applications/Yomi Overlay.app
-          (required for every capture — nothing works without it)
-      • Accessibility     → +  → /Applications/Yomi Overlay.app
-          (powers the Shift-press/click trigger; without it Shift only
-           works while the mouse is moving)
-
-    Both panes are being opened for you now.
-EOF
-open "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
-sleep 1
-open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
-
 step "Done"
 echo "    Launch:   open -a 'Yomi Overlay'   (or Spotlight; look for the 読 menu-bar item)"
-echo "    Settings: ⌘⌥S — pick the target window (shift-click pins one window)"
+echo "    Its setup asks for Screen Recording and the window you read in."
 echo
 echo "    From now on:"
 echo "      edit app JS / rebuild yomi  → just restart the app"

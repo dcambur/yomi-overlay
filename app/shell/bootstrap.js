@@ -6,7 +6,7 @@
 //
 //     designated => cdhash H"749fab8e41c3c56c6de224e4e721d52b1f12146a"
 //
-// TCC keys Screen Recording and Accessibility on that requirement, so every
+// TCC keys Screen Recording on that requirement, so every
 // repackage produces a different identity and macOS correctly treats it as a
 // brand-new app that has never been granted anything. Signing with a stable
 // certificate fixes the identity; keeping the bundle byte-identical across code

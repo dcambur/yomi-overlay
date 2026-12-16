@@ -208,7 +208,7 @@ test('an archive the index does not know says so', () => {
   api.render(CATALOGUE, INSTALLED);
   const row = rowFor(host, '明鏡');
   assert.ok(row.className.includes('orphan'), 'the row is marked');
-  assert.match(row.text, /not in the index/, 'and says what is wrong');
+  assert.match(row.text, /not loaded/, 'and says what is wrong');
   assert.ok(row.buttons().some((b) => b.textContent === 'Remove'),
             'and can still be acted on');
   // The one that IS in the index is untouched.

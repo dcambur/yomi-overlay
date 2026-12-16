@@ -154,7 +154,7 @@ jobs:
           EOF
             cat > update.md <<'EOF'
           Because the build is unsigned, macOS sees each release as a new app,
-          so both permissions have to be granted again after an update.
+          so Screen Recording has to be granted again after an update.
 
           EOF
           fi
@@ -166,16 +166,15 @@ jobs:
 
           EOF
           cat open.md; cat <<'EOF'
-          Grant **Screen Recording** (required — nothing works without it)
-          and **Accessibility** (optional; without it the trigger key needs a
-          mouse movement to fire). The app lives in the menu bar as 読, with no
-          Dock icon. Pick a target window from its Settings.
+          A short setup opens: allow Screen Recording, add a dictionary and
+          choose the window you read in. The app lives in the menu bar as 読,
+          with no Dock icon.
 
           EOF
           cat update.md; cat <<'EOF'
           ## Dictionaries
 
-          None are included — the app asks for one on first run, and the
+          None are included — setup downloads Jitendex, and the
           settings window downloads the recommended free set (Jitendex,
           JMnedict, KANJIDIC, and JPDB + BCCWJ frequency) with a button each.
 

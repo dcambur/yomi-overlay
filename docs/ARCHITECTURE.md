@@ -8,9 +8,9 @@ involved — it recognises what is already on screen.
 yomi (Swift CLI)                Yomi Overlay (Electron)
   pick target window                   display-sized transparent NSPanel
   capture ONLY that window             one invisible <span> per glyph
-  Vision OCR (ja-JP)          ──▶      Shift/click → lookup → popup
+  Vision OCR (ja-JP)          ──▶      Shift → lookup → popup
   per-glyph boxes, NDJSON                      │
-  global shift/click monitor                   ▼
+  is Shift held                                ▼
                                        index.db (SQLite) + jp-verbs deinflector
 ```
 
@@ -28,6 +28,7 @@ app/
   main/               main-process modules (see below)
   renderer/           the overlay window: glyph layer, placement, popup, hud
   settings/           the settings window
+  setup/              the first-run window: permission, dictionary, window, Anki
   preload/            the entire trust boundary between renderer and Node
   shell/              the app bundle's ENTIRE contents — see section 6
   vendor/jp-verbs/    third-party deinflection tables
@@ -51,6 +52,7 @@ test/                 run.sh: logic · pages · screen · firstrun · idle · sp
 | [app/shell/bootstrap.js](../app/shell/bootstrap.js) | the *entire* app bundle; loads the real code from this directory (§6) |
 | [app/main/index-builder.js](../app/main/index-builder.js) | Yomitan zips → `index.db` + `dictionaries.json`, in the app (§8, §13) |
 | [app/main/dictionaries.js](../app/main/dictionaries.js) | downloading and importing dictionaries (§13) |
+| [app/main/anki-app.js](../app/main/anki-app.js) | Anki on this Mac: is it there, putting AnkiConnect in it, restarting it |
 | [app/main/anki.js](../app/main/anki.js) | the AnkiConnect client and the Lapis note built from a popup card ([ANKI.md](ANKI.md)) |
 
 ## The load-bearing decisions
@@ -205,8 +207,7 @@ misses in a row is real change and forces the rebuild.
 
 ### 6. The app bundle contains only a loader
 
-macOS keys Screen Recording and Accessibility to the app's designated
-requirement. The bundle holds only `shell/bootstrap.js`, which loads `main.js`
+macOS keys Screen Recording to the app's designated requirement. The bundle holds only `shell/bootstrap.js`, which loads `main.js`
 from the project directory at launch. Ordinary code changes need a **restart, not
 a rebuild**, and the bundle's hash never moves. A stable self-signed certificate
 (created by [setup.sh](../setup.sh)) makes the requirement certificate-based so even
@@ -226,16 +227,20 @@ signed bundle, and the user's own config and index under Application Support.
 In a checkout both resolve to `data/`, which is why nothing about development
 moved.
 
-### 7. Two permissions, different failure modes
+### 7. One permission, and the lookup key needs none
 
-| Permission | Needed for | Without it |
-|---|---|---|
-| Screen Recording | all capture | nothing works; dialog on launch |
-| Accessibility | global Shift/click trigger | silently degrades to Shift **+ mouse movement** |
+Screen Recording is needed for all capture. Only the user can turn it on: setup
+has the helper ask for it, which puts the app in the list, and opens the pane.
+Capture starts only once a window has been chosen, or macOS's own prompt would
+appear over setup.
 
-The Accessibility degradation is invisible — the monitor runs, the log is clean,
-Shift just does nothing when held still. `systemPreferences.isTrustedAccessibilityClient(false)`
-detects it and the tray says so.
+The lookup key is **polled** (`CGEventSource.flagsState`, every 30 ms) rather
+than listened for. A global `NSEvent` monitor needs NSApplication's event loop,
+which the helper does not run: it delivered 0 of 2 presses, and 0 of 19 clicks,
+which need no permission. So Shift with a still mouse did nothing, and looked
+like Accessibility missing. Polling needs no permission and caught both presses
+(measured 2026-12-16). Beside a working listener it then saw 14 of 14: 12 as
+presses, and 2 made with another modifier held, which are shortcuts, not lookups.
 
 ### 8. Structure is kept, and rendered at display time
 

@@ -277,7 +277,7 @@ async function run() {
     await settle();
     assert.strictEqual(await text('anki-state'), 'No Lapis');
     assert.strictEqual(await displayed('anki-install-row'), true);
-    assert.match(await text('anki-install-text'), /github\.com\/donkuri\/lapis.*No deck, no notes/);
+    assert.match(await text('anki-install-text'), /github\.com\/donkuri\/lapis.*No decks or notes/);
     assert.strictEqual(await displayed('anki-install-prog'), false, 'no bar before a click');
 
     let finish;

@@ -13,6 +13,9 @@ const { SupervisedChild } = require('./main/supervised-child.js');
 const { createHeldPress } = require('./main/held-press.js');
 const { logf } = require('./main/log.js');
 const { openSettings } = require('./main/settings-window.js');
+const {
+  openSetup, sendSetup, setupNeeded, setupOpen,
+} = require('./main/setup-window.js');
 const { createCropChannel } = require('./main/crop.js');
 const { createAnki } = require('./main/anki.js');
 const overlayWindow = require('./main/overlay-window.js');
@@ -55,10 +58,10 @@ if (!app.requestSingleInstanceLock()) {
   // above is already on disk (appendFileSync), so nothing is truncated.
   return;
 }
-app.on('second-instance', () => {
-  // A second launch is a request to configure, not to run twice.
-  openSettings();
-});
+// A second launch, or a Dock click, is a request to configure: finish setting
+// up if that is not done, Settings otherwise.
+const openMain = () => (setupOpen() || setupNeeded() ? openSetup() : openSettings());
+app.on('second-instance', openMain);
 // The watch process emits a payload, heartbeat, or idle marker every pass, so
 // prolonged TOTAL silence means it wedged — not that the target is off screen.
 const OCR_WATCHDOG_MS = 120000;
@@ -148,8 +151,10 @@ const ocrChild = new SupervisedChild({
 // let go and pressed again.
 const heldPress = createHeldPress();
 
-/** A global modifier press, its release, or a click, in screen coordinates. */
+/** A press of the lookup key, or its release, in screen coordinates. */
 function onTriggerEvent(ev) {
+  // Hover mode looks up without a key, so the key means nothing there.
+  if (cfg.trigger().mode === 'hover') return;
   if (ev.type === 'release') { heldPress.release(); return; }
   if (!overlayWindow.isVisible()) {
     if (ev.type === 'modifier') heldPress.press();
@@ -166,15 +171,15 @@ const { onCropReply, requestCrop } = createCropChannel({ ocrChild });
 // The card's picture is a crop of the watch process's last frame.
 const anki = createAnki({ cfg, requestCrop });
 
-// Global modifier / click monitor. Lets a lookup fire without the cursor
+// The lookup key, read by the helper. Lets a lookup fire without the cursor
 // having to move — the overlay itself can only see forwarded mouse-move
 // messages.
 const eventsChild = new SupervisedChild({
   name: 'events',
   bin: YOMI_BIN,
   args: () => ['--events', '--modifier', cfg.trigger().modifier],
-  // Flat 2s rather than escalating: the monitor either has Accessibility or
-  // it does not, so there is nothing for a growing backoff to wait out.
+  // Flat 2s rather than escalating: it needs nothing that can be missing, so
+  // there is nothing for a growing backoff to wait out.
   backoff: { initial: 2000, max: 2000, factor: 1 },
   onLine: onTriggerEvent,
   onStderr: (text) => logLines('[events]', text),
@@ -183,6 +188,10 @@ const eventsChild = new SupervisedChild({
   logError: (m) => console.error(m),
 });
 
+
+// Capture follows the window the user chose, so it waits for that choice:
+// started without one, macOS asks for Screen Recording over the setup window.
+const startCapture = () => { if (cfg.targetChosen()) ocrChild.restart(); };
 
 // Registered here, not earlier: it hands out both children, and eventsChild
 // is declared above only a few lines back.
@@ -199,40 +208,40 @@ app.whenReady().then(() => {
   // The bundle's LSUIElement hides the Dock tile for packaged launches, but
   // macOS can still surface one (dev launches are regular apps; some window
   // states re-show it) — and that tile did nothing when clicked. Enforce
-  // menu-bar-only at runtime; openSettings() shows the tile only while the
-  // settings window is open. Any Dock click that reaches us means "open
-  // settings" — the same meaning second-instance already has.
+  // menu-bar-only at runtime; app-window.js shows the tile only while a
+  // window is open. Any Dock click that reaches us means what a second launch
+  // does.
   if (app.dock) app.dock.hide();
-  app.on('activate', openSettings);
+  app.on('activate', openMain);
   // No dictionary is the state every fresh install starts in — the app ships
   // without one, because the dictionaries worth having are either a large
   // download or licensed so they cannot be redistributed. Capture, OCR and the
   // glyph layer all work regardless; only lookups have nothing to answer with.
   if (!openDict()) {
     console.error('no dictionary yet — add one from the menu bar: 読 → Settings → Dictionaries');
-    openSettings();
   }
   tray.build({
     onSettings: openSettings,
+    onSetup: openSetup,
     onRestartCapture: () => {
       overlayWindow.revive();
-      ocrChild.restart();
-      // The Shift/click listener too: it is silent while it works, so no
+      startCapture();
+      // The Shift listener too: it is silent while it works, so no
       // watchdog can tell that it has stopped.
       eventsChild.restart();
     },
   });
-  permissions.watch(() => tray.refresh(), () => eventsChild.restart());
+  permissions.watch({ changed: () => { tray.refresh(); sendSetup('setup:changed'); },
+                      denied: openSetup });
   overlayWindow.create({
     onGiveUp: () => tray.setCapture('stopped'),
     onRevive: () => tray.setCapture('revived'),
   });
-  ocrChild.start();
+  startCapture();
   eventsChild.start();
   // A running helper takes a Retina display that arrives for a plain one, and
   // misplaces every glyph on it until it starts again (measured 2026-12-15).
-  screen.on('display-added', () => ocrChild.restart());
-
+  screen.on('display-added', startCapture);
 
   // The app is LSUIElement (no Dock icon, no menu bar), so a global shortcut is
   // the only way in. Cmd+Opt+S anywhere opens settings. Registration fails
@@ -242,10 +251,9 @@ app.whenReady().then(() => {
     console.error('[shortcut] ⌘⌥S is taken by another app — use the 読 menu-bar item');
   }
 
-  // First run: no target chosen yet, so open settings rather than silently
-  // defaulting to Kindle — the target is the one thing the user must choose.
-  // Not "no config file": saving any other tab first used to create one.
-  if (!cfg.targetChosen()) openSettings();
+  // First run, or one that stopped half-way: no dictionary, or no window
+  // chosen — the app cannot do anything until it has both.
+  if (setupNeeded()) openSetup();
 });
 
 app.on('window-all-closed', () => { /* overlay is headless; keep running */ });

@@ -50,7 +50,7 @@ echo "==> Copying the app into the bundle"
 # Everything paths.js resolves off APP_DIR, and nothing else. node_modules is
 # devDependencies only (electron itself) — the app requires nothing at runtime.
 mkdir -p "$RES/app"
-for part in main.js paths.js main renderer settings preload assets vendor package.json; do
+for part in main.js paths.js main renderer settings setup preload assets vendor package.json; do
   [ -e "$APP_DIR/$part" ] && cp -R "$APP_DIR/$part" "$RES/app/"
 done
 rm -rf "$RES/app/shell"

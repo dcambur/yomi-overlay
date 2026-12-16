@@ -12,9 +12,8 @@ touches it. A fixed entry is deleted, and its number is not reused: 1, 3 and
 
 [setup.sh](../setup.sh) claims:
 
-> TCC attributes both Screen Recording and Accessibility to the *responsible
-> app* (Yomi Overlay), not to the yomi child it spawns — so rebuilding
-> yomi costs nothing either.
+> TCC attributes Screen Recording to the *responsible app* (Yomi Overlay),
+> not to the yomi child it spawns — so rebuilding yomi costs nothing either.
 
 Almost right. Measured 2026-08-13: after `ocr/build.sh` produced a binary with
 a new ad-hoc cdhash (`ef965068…` → `6123449e…`), the first capture of the next

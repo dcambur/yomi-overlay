@@ -1,0 +1,389 @@
+// The setup window, loaded the way the app loads it: real page, real preload,
+// real channel names, and a main process that answers what a test tells it to.
+// Hidden, beside the other two suites (pages.js).
+//
+//   test/run.sh pages
+
+const { BrowserWindow, ipcMain } = require('electron');
+const path = require('path');
+const assert = require('assert');
+
+const ROOT = path.resolve(__dirname, '..', '..');
+const { CATALOGUE } = require(path.join(ROOT, 'app', 'main', 'dictionaries.js'));
+
+const results = [];
+async function test(name, fn) {
+  try { await fn(); results.push([true, name]); }
+  catch (e) { results.push([false, name, e.message]); }
+}
+const settle = (ms = 60) => new Promise((r) => setTimeout(r, ms));
+async function waitFor(what, probe, ms = 5000) {
+  for (const end = Date.now() + ms; ;) {
+    const v = await probe();
+    if (v) return v;
+    if (Date.now() > end) throw new Error(`waited ${ms}ms for ${what}`);
+    await settle(50);
+  }
+}
+
+// What the main process says is true, and what the page asked of it.
+let world;
+let asked;
+const li = (content) => ({ tag: 'li', content });
+const GLOSS = { type: 'structured-content', content: [
+  { tag: 'ul', data: { content: 'glossary' },
+    content: [li('to be born'), li('to <b>appear</b>'), li('third')] }] };
+const ENTRY = { surface: '生れた', base: '生れる', matchLength: 3,
+                entries: [{ reading: 'うまれる', dict: 'Jitendex', glosses: [GLOSS] }] };
+const APPS = [
+  { bundle: 'com.example.reader', app: 'Reader', title: '吾輩は猫である', icon: '' },
+  { bundle: null, app: 'Game.exe', title: '<img src=x>', icon: '' },
+];
+
+function fresh(over = {}) {
+  world = {
+    state: { screenRecording: false, trigger: { mode: 'hold', modifier: 'shift' }, target: null,
+             dictionaries: [], jobs: {}, anki: { enabled: false, deck: null },
+             catalogue: CATALOGUE.map(({ id, label, mb }) => ({ id, label, mb })),
+             ...(over.state || {}) },
+    apps: over.apps || APPS,
+    anki: { installed: true, addon: false, running: false, answers: false, refused: null,
+            ...(over.anki || {}) },
+    prepare: over.prepare || { ok: true },
+    imported: over.imported || { ok: true, added: [{}] },
+  };
+  asked = { allow: 0, reopen: 0, close: 0, download: [], target: null, anki: null, get: 0,
+            prepare: 0, restart: 0, lapis: 0 };
+}
+
+function channels() {
+  const on = { 'setup:allow': 'allow', 'setup:reopen': 'reopen', 'setup:close': 'close',
+               'setup:anki-get': 'get' };
+  for (const [ch, key] of Object.entries(on)) ipcMain.on(ch, () => { asked[key]++; });
+  ipcMain.handle('setup:state', () => world.state);
+  ipcMain.handle('setup:apps', () => world.apps);
+  ipcMain.handle('setup:dictionaries', (_e, ids) => { asked.download.push(ids); });
+  ipcMain.handle('setup:anki', () => world.anki);
+  ipcMain.handle('setup:anki-prepare', () => { asked.prepare++; return world.prepare; });
+  ipcMain.handle('setup:anki-restart', () => { asked.restart++; return { ok: true }; });
+}
+
+const consoleMessages = [];
+const wins = [];
+/** The page, opened on a world. */
+async function open(over, size = {}) {
+  fresh(over);
+  for (const w of wins.splice(0)) w.destroy();
+  const win = new BrowserWindow({
+    show: false, width: 880, height: 588, useContentSize: true, ...size,
+    webPreferences: { preload: path.join(ROOT, 'app', 'preload', 'setup.js'),
+                      contextIsolation: true, nodeIntegration: false },
+  });
+  wins.push(win);
+  win.webContents.on('console-message', ({ message }) => {
+    consoleMessages.push(message);
+    if (process.env.VERBOSE) console.log('    [setup] ' + message);
+  });
+  // Lookups and Lapis are the overlay's and Settings' channels, answered here for
+  // this window alone: the other suites answer them for theirs.
+  win.webContents.ipc.handle('lookup', (_e, g) => ({ ...ENTRY, surface: g.join('') }));
+  win.webContents.ipc.handle('cfg:save', (_e, next) => { asked.target = next.target; });
+  win.webContents.ipc.handle('cfg:anki', (_e, next) => { asked.anki = next; });
+  win.webContents.ipc.handle('dict:import', () => world.imported);
+  win.webContents.ipc.handle('anki:install', () => {
+    asked.lapis++; world.anki.model = true; return { ok: true };
+  });
+  await win.loadFile(path.join(ROOT, 'app', 'setup', 'setup.html'));
+  const js = (code) => win.webContents.executeJavaScript(code);
+  const page = {
+    win, js,
+    h: () => js("document.querySelector('h1')?.textContent || ''"),
+    text: () => js("document.getElementById('step').innerText"),
+    lit: (k) => js(`document.getElementById('stage').dataset.${k}`),
+    pop: () => js("document.querySelector('.pop.show')?.innerText || ''"),
+    at: (title) => waitFor(`"${title}"`, async () => (await page.h()) === title),
+    /** Click the button that says `text`. */
+    async click(text) {
+      const hit = await js(`(() => { const b = [...document.querySelectorAll('#step button')]
+        .find((x) => x.textContent.trim().startsWith(${JSON.stringify(text)}) && !x.disabled);
+        if (b) b.click(); return !!b; })()`);
+      assert.ok(hit, `no button "${text}" to click`);
+      await settle();
+    },
+    enabled: (text) => js(`[...document.querySelectorAll('#step button')].some((x) =>
+      x.textContent.trim().startsWith(${JSON.stringify(text)}) && !x.disabled)`),
+    push: (p) => win.webContents.send('dict:progress', p),
+  };
+  await waitFor('the first step', page.h);
+  return page;
+}
+
+const ON = { screenRecording: true };
+const READY = { ...ON, dictionaries: ['Jitendex'] };
+const CHOSEN = { bundle: 'com.example.reader', app: null, windowId: null, label: 'Reader' };
+
+async function run() {
+  await test('a fresh install: the permission first, and nothing past it', async () => {
+    const p = await open({});
+    assert.strictEqual(await p.h(), 'Allow access');
+    assert.strictEqual(await p.lit('lit'), 'no', 'the page is readable before the app is');
+    assert.ok(!await p.enabled('Continue'), 'Continue works without the permission');
+    await p.click('Allow');
+    assert.strictEqual(asked.allow, 1);
+    assert.match(await p.text(), /Turn on Yomi Overlay in the list/);
+    assert.match(await p.text(), /Already on\? Reopen the app/);
+    await p.click('Already on?');
+    assert.strictEqual(asked.reopen, 1);
+  });
+
+  await test('turned on in System Settings: the step notices by itself', async () => {
+    const p = await open({});
+    await p.click('Allow');
+    world.state.screenRecording = true;
+    await waitFor('Continue', () => p.enabled('Continue'));
+    assert.strictEqual(await p.lit('lit'), 'yes', 'the page is still dark');
+    assert.ok(!/Reopen the app/.test(await p.text()), 'it still says to reopen');
+    await p.click('Continue');
+    await p.at('Add a dictionary');
+  });
+
+  await test('reopened half-way, it picks up at the first step left', async () => {
+    assert.strictEqual(await (await open({ state: ON })).h(), 'Add a dictionary');
+    assert.strictEqual(await (await open({ state: READY })).h(), 'Choose a window');
+    const p = await open({ state: { ...READY, target: CHOSEN } });
+    assert.strictEqual(await p.h(), 'Allow access', 'all done, opened from the menu');
+  });
+
+  await test('Jitendex is ticked, extras are not, and the button says the size', async () => {
+    const p = await open({ state: ON });
+    assert.ok(await p.enabled('Download 37 MB'));
+    await p.js(`(() => { const box = document.querySelector('[data-check="extra"]');
+      box.focus(); box.click(); })()`);
+    await settle();
+    assert.ok(await p.enabled('Download 73 MB'), await p.text());
+    assert.strictEqual(await p.js('document.activeElement.dataset.check'), 'extra',
+                       'ticking a box lost the keyboard focus');
+    await p.click('Download');
+    assert.deepStrictEqual(asked.download,
+                           [['jitendex'], ['jmnedict', 'kanjidic', 'jpdb', 'bccwj']]);
+    assert.ok(await p.enabled('Continue'), 'it makes the user wait for the download');
+  });
+
+  await test('a download shows how far it is, then that it is done', async () => {
+    const p = await open({ state: ON });
+    await p.click('Download');
+    p.push({ job: 'Jitendex', phase: 'downloading', got: 18.5, total: 37 });
+    await settle();
+    const at = () => p.js("document.querySelector('.prog').style.getPropertyValue('--p')");
+    assert.strictEqual(await at(), '0.500');
+    p.push({ job: 'Jitendex', phase: 'indexing', done: 1, total: 4 });
+    await settle();
+    assert.match(await p.text(), /Preparing…/);
+    assert.strictEqual(await p.pop(), '', 'a card with no dictionary to answer');
+    world.state.dictionaries = ['Jitendex'];
+    p.push({ job: 'Jitendex', phase: 'done' });
+    await waitFor('the entry', async () => /うまれる/.test(await p.pop()));
+    assert.ok(!/<b>/.test(await p.js("document.querySelector('.pop').innerHTML")),
+              'a gloss became markup');
+    assert.ok(!/third/.test(await p.pop()), 'more than two meanings');
+  });
+
+  await test('no internet: it says so, and trying again asks again', async () => {
+    const p = await open({ state: ON });
+    await p.click('Download');
+    p.push({ job: 'Jitendex', phase: 'error', message: 'fetch failed' });
+    await settle();
+    assert.match(await p.text(), /No internet connection/);
+    assert.ok(!await p.enabled('Continue'), 'Continue with no dictionary and none coming');
+    await p.click('Try again');
+    assert.strictEqual(asked.download.length, 2);
+  });
+
+  await test('a file that is not a dictionary: said, in words', async () => {
+    const p = await open({ state: ON, imported: { ok: false, failed: [{ file: 'x.zip' }] } });
+    await p.click('Use my own');
+    assert.match(await p.text(), /That isn’t a Yomitan dictionary\./);
+  });
+
+  await test('with a dictionary of their own, Jitendex is no longer in the way', async () => {
+    const p = await open({ state: ON });
+    world.state.dictionaries = ['三省堂国語辞典'];
+    await p.click('Use my own');
+    assert.match(await p.text(), /三省堂国語辞典/);
+    assert.ok(await p.enabled('Continue'), await p.text());
+  });
+
+  await test('an app is picked and followed by name, its window not pinned', async () => {
+    const p = await open({ state: READY });
+    await waitFor('the apps', async () => /Game\.exe/.test(await p.text()));
+    assert.strictEqual(await p.js("document.querySelectorAll('#step img').length"), 0,
+                       'a window title became markup');
+    assert.ok(!await p.enabled('Continue'));
+    await p.click('Game.exe');
+    assert.strictEqual(await p.lit('ring'), 'yes');
+    await p.click('Continue');
+    const game = { bundle: null, app: 'Game.exe', windowId: null, label: 'Game.exe' };
+    assert.deepStrictEqual(asked.target, game);
+    await p.at('Save words to Anki');
+  });
+
+  await test('nothing open: it says what to do, and sees the app arrive', async () => {
+    const p = await open({ state: READY, apps: [] });
+    await waitFor('the hint', async () => /Open the app you read in/.test(await p.text()));
+    world.apps = APPS;
+    await waitFor('the app', async () => /Reader/.test(await p.text()));
+  });
+
+  const toAnki = async (anki, over = {}) => {
+    const p = await open({ state: READY, anki, ...over });
+    await waitFor('the apps', async () => /Reader/.test(await p.text()));
+    await p.click('Reader');
+    await p.click('Continue');
+    await p.at('Save words to Anki');
+    await waitFor('what Anki has', async () => /AnkiConnect/.test(await p.text()));
+    return p;
+  };
+
+  await test('no Anki: where to get it, and Skip', async () => {
+    const p = await toAnki({ installed: false });
+    await p.click('Get Anki');
+    assert.strictEqual(asked.get, 1);
+    await p.click('Skip');
+    await p.at('Hold Shift and point at a word');
+    assert.strictEqual(asked.anki, null, 'skipping turned Anki on');
+  });
+
+  await test('Anki: one button adds the add-on, the restart and the cards', async () => {
+    const p = await toAnki({ running: true }, { prepare: { ok: true, restart: true } });
+    world.anki.addon = false;
+    // The add-on lands while Anki runs, so Anki has to start again to load it.
+    ipcMain.removeHandler('setup:anki-prepare');
+    ipcMain.handle('setup:anki-prepare', () => {
+      world.anki.addon = true;
+      return world.prepare;
+    });
+    await p.click('Set up');
+    await waitFor('the restart', () => p.enabled('Restart Anki'));
+    await p.click('Restart Anki');
+    assert.strictEqual(asked.restart, 1);
+    assert.match(await p.text(), /Opening Anki…/);
+    Object.assign(world.anki, { answers: true, model: false, decks: ['Default', 'Mining'] });
+    await waitFor('the deck', async () => /Deck/.test(await p.text()));
+    assert.strictEqual(asked.lapis, 1);
+    assert.match(await p.pop(), /in Anki/);
+    await p.click('Continue');
+    assert.deepStrictEqual(asked.anki, { enabled: true, deck: 'Mining' });
+  });
+
+  await test('AnkiConnect cannot be fetched: said, and Skip still works', async () => {
+    const p = await toAnki({}, { prepare: { ok: false } });
+    ipcMain.removeHandler('setup:anki-prepare');
+    ipcMain.handle('setup:anki-prepare', () => world.prepare);
+    await p.click('Set up');
+    await waitFor('the reason', async () => /Couldn’t download it/.test(await p.text()));
+    assert.ok(await p.enabled('Try again') && await p.enabled('Skip'));
+  });
+
+  await test('the last step waits for a dictionary that is still being prepared', async () => {
+    const p = await open({ state: { ...ON, target: CHOSEN } });
+    await p.click('Download');
+    for (const step of ['Choose a window', 'Save words to Anki', 'Almost ready']) {
+      await p.click(step === 'Almost ready' ? 'Skip' : 'Continue');
+      await p.at(step);
+      await settle(150);
+    }
+    p.push({ job: 'Jitendex', phase: 'error', message: 'disk full' });
+    await p.at('No dictionary yet');
+    await p.click('Try again');
+    await p.at('Almost ready');
+    world.state.dictionaries = ['Jitendex'];
+    p.push({ job: 'Jitendex', phase: 'done' });
+    await p.at('Hold Shift and point at a word');
+  });
+
+  await test('holding the key over a word finishes it, with the mouse still', async () => {
+    const p = await toAnki({ installed: false });
+    await p.click('Skip');
+    const [x, y] = await p.js(`(() => {
+      const r = document.querySelector('.w .g').getBoundingClientRect();
+      return [r.left + r.width / 2, r.top + r.height / 2].map(Math.round); })()`);
+    p.win.webContents.sendInputEvent({ type: 'mouseMove', x, y });
+    await settle(150);
+    assert.strictEqual(await p.pop(), '', 'a card without the key');
+    p.win.webContents.sendInputEvent(
+      { type: 'keyDown', keyCode: 'Shift', modifiers: ['shift'] });
+    await waitFor('the card', async () => /Jitendex/.test(await p.pop()));
+    await p.at('You’re ready');
+    await p.click('Start reading');
+    assert.strictEqual(asked.close, 1);
+  });
+
+  await test('every word on the page has its card beside it, not over it', async () => {
+    const p = await toAnki({ installed: false });
+    await p.click('Skip');
+    const over = await p.js(`(async () => { const bad = [];
+      for (const w of document.querySelectorAll('.w')) {
+        await window.page.open(w);
+        const pop = document.getElementById('pop');
+        const a = w.getClientRects()[0], b = pop.getBoundingClientRect();
+        const s = document.getElementById('stage').getBoundingClientRect();
+        const t = pop.style.transform.match(/[-\\d.]+(?=px)/g).map(Number);
+        const x = s.left + t[0], y = s.top + t[1];
+        if (a.left < x + b.width && a.right > x && a.top < y + b.height && a.bottom > y) {
+          bad.push(w.textContent);
+        }
+      } return bad; })()`);
+    assert.deepStrictEqual(over, []);
+  });
+
+  await test('another key, or no key, is what the last step asks for', async () => {
+    const all = { ...READY, target: CHOSEN };
+    const last = async (trigger) => {
+      const state = { ...all, target: null, trigger };
+      const page = await toAnki({ installed: false }, { state });
+      await page.click('Skip');
+      return page;
+    };
+    const p = await last({ mode: 'hold', modifier: 'control' });
+    assert.strictEqual(await p.h(), 'Hold Control and point at a word');
+    const hover = await last({ mode: 'hover', modifier: 'shift' });
+    assert.strictEqual(await hover.h(), 'Point at a word');
+    assert.strictEqual(await hover.lit('key'), 'no', 'a key to hold, in hover mode');
+  });
+
+  await test('the permission turned off later: that alone, then Done', async () => {
+    const p = await open({ state: { ...READY, screenRecording: false, target: CHOSEN } });
+    assert.strictEqual(await p.h(), 'Screen Recording is off');
+    assert.ok(!await p.enabled('Done'));
+    world.state.screenRecording = true;
+    await p.at('Screen Recording is on');
+    await p.click('Done');
+    assert.strictEqual(asked.close, 1);
+  });
+
+  await test('nothing is cut off, and nothing was blocked or thrown', async () => {
+    const p = await toAnki({ running: true, addon: true });
+    const cut = await p.js(`[...document.querySelectorAll('#step *')]
+      .filter((e) => e.scrollWidth > e.clientWidth + 1
+                     && getComputedStyle(e).overflowX !== 'visible')
+      .map((e) => e.textContent)`);
+    assert.deepStrictEqual(cut, []);
+    const csp = await p.js(
+      "document.querySelector('meta[http-equiv=\"Content-Security-Policy\"]').content");
+    assert.ok(!csp.includes('unsafe-inline'), csp);
+    const bad = consoleMessages.filter((m) => /refus|violat|error|not allowed/i.test(m));
+    assert.deepStrictEqual(bad, []);
+  });
+}
+
+module.exports = async () => {
+  channels();
+  await run();
+  for (const w of wins) w.destroy();
+  const failed = results.filter(([ok]) => !ok);
+  for (const [ok, name, why] of results) {
+    console.log(ok ? `ok    ${name}` : `FAIL  ${name}\n        ${why}`);
+  }
+  console.log(`setup: ${results.length - failed.length}/${results.length} passed`);
+  return failed.length;
+};

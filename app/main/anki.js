@@ -238,7 +238,7 @@ function createAnki({ cfg, requestCrop, lapisSource = LAPIS_SOURCE }) {
         await multi([['version'], ['modelNames'], ['deckNames']]);
       return { ...base, running: true, version, model: models.includes(MODEL), decks };
     } catch (e) {
-      return { ...base, running: false, error: e.message };
+      return { ...base, running: false, reason: e.reason, error: e.message };
     }
   }
 

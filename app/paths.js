@@ -54,6 +54,9 @@ const RENDERER_DIR = path.join(APP_DIR, 'renderer');
 /** Settings window: settings.html and its script. */
 const SETTINGS_DIR = path.join(APP_DIR, 'settings');
 
+/** Setup window: setup.html and its scripts. */
+const SETUP_DIR = path.join(APP_DIR, 'setup');
+
 /** Preload scripts — the entire trust boundary between renderer and Node. */
 const PRELOAD_DIR = path.join(APP_DIR, 'preload');
 
@@ -107,7 +110,7 @@ const BIN_DIR = BUNDLED
 const OCR_BIN = path.join(BIN_DIR, 'yomi');
 
 module.exports = {
-  PROJECT_ROOT, APP_DIR, RENDERER_DIR, SETTINGS_DIR, PRELOAD_DIR,
-  ASSETS_DIR, DATA_DIR, ASSET_DIR, USER_DIR, LOG_FILE,
+  PROJECT_ROOT, APP_DIR, RENDERER_DIR, SETTINGS_DIR, SETUP_DIR,
+  PRELOAD_DIR, ASSETS_DIR, DATA_DIR, ASSET_DIR, USER_DIR, LOG_FILE,
   BIN_DIR, OCR_BIN, BUNDLED,
 };

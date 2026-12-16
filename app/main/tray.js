@@ -2,7 +2,7 @@
 // this is the only discoverable way in; a global shortcut alone is not
 // findable.
 
-const { app, Menu, Tray, shell } = require('electron');
+const { app, Menu, Tray } = require('electron');
 const path = require('path');
 const { ASSETS_DIR } = require('../paths.js');
 const cfg = require('./config.js');
@@ -28,12 +28,12 @@ let exitsInARow = 0;
 function captureLine(label) {
   switch (capture.state) {
     case 'starting': return 'Starting capture…';
-    case 'slow': return 'Starting capture… the first read after an update takes a minute';
+    case 'slow': return 'Starting capture… can take a minute after an update';
     case 'reading': return `Reading ${label}`;
     case 'away': return `${label} is not on screen`;
-    case 'failing': return 'Capture keeps stopping — its reason is in the log';
-    case 'unstartable': return 'Capture could not start — its reason is in the log';
-    case 'stopped': return 'The overlay stopped after crashing — Restart capture revives it';
+    case 'failing': return 'Capture keeps stopping — see the log';
+    case 'unstartable': return 'Capture could not start — see the log';
+    case 'stopped': return 'The overlay crashed — choose Restart capture';
     default: return null;
   }
 }
@@ -88,16 +88,7 @@ function refreshTrayMenu() {
   if (!permissions.screenRecording) {
     items.push(
       { label: '⚠ Screen Recording not granted', enabled: false },
-      { label: 'Open Privacy settings…', click: () => shell.openExternal(
-        'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture') },
-      { type: 'separator' });
-  }
-  if (!permissions.accessibility) {
-    items.push(
-      { label: '⚠ Accessibility not granted — Shift must be held while moving',
-        enabled: false },
-      { label: 'Open Accessibility settings…', click: () => shell.openExternal(
-        'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility') },
+      { label: 'Open Privacy settings…', click: () => permissions.openPane() },
       { type: 'separator' });
   }
   tray.setContextMenu(Menu.buildFromTemplate([
@@ -105,12 +96,13 @@ function refreshTrayMenu() {
     // Until a window is chosen, capture follows the default (Kindle), and the
     // menu must not claim the user picked it.
     { label: cfg.targetChosen() ? `Target: ${label}`
-      : 'No window chosen yet — Settings… picks one', enabled: false },
+      : 'No window chosen — pick one in Settings', enabled: false },
     { label: dicts.length ? `Dictionaries: ${dicts.length} enabled`
-      : 'No dictionary — lookups find nothing until one is added', enabled: false },
+      : 'No dictionary — add one in Settings', enabled: false },
     { type: 'separator' },
     { label: 'Settings…', accelerator: 'CommandOrControl+Alt+S',
       click: () => actions.onSettings() },
+    { label: 'Setup…', click: () => actions.onSetup() },
     { label: 'Restart capture', click: () => actions.onRestartCapture() },
     { type: 'separator' },
     { label: 'Quit Yomi Overlay', click: () => app.quit() },

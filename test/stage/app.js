@@ -165,16 +165,21 @@ async function launchApp(o = {}) {
   };
 }
 
+/** A dictionary of the stage page's words, indexed, in user directory `dir`. */
+function stageDictionary(dir) {
+  fs.mkdirSync(path.join(dir, 'dicts'));
+  mk.termDictionary(path.join(dir, 'dicts', 'stage.zip'),
+                    { title: 'Stage', shape: 'jmdict', words: STAGE_WORDS });
+  build(path.join(dir, 'dicts'), path.join(dir, 'index.db'));
+}
+
 /**
  * The app over `target`, a window on the stage, with a dictionary of the stage
  * page's words: what a lane that is not about the first run starts from.
  */
 function appOnStage(target, o = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'yomi-app-'));
-  fs.mkdirSync(path.join(dir, 'dicts'));
-  mk.termDictionary(path.join(dir, 'dicts', 'stage.zip'),
-                    { title: 'Stage', shape: 'jmdict', words: STAGE_WORDS });
-  build(path.join(dir, 'dicts'), path.join(dir, 'index.db'));
+  stageDictionary(dir);
   const config = { target: { bundle: 'com.github.Electron', app: null, windowId: target.id,
                              label: 'stage' }, interval: 0.3, ...(o.config || {}) };
   return launchApp({ ...o, dir, config });
@@ -218,5 +223,6 @@ async function lookUp(cdp, word) {
 const glyphCount = (cdp) => cdp.eval("document.querySelectorAll('.g').length");
 
 module.exports = {
-  devtools, launchApp, appOnStage, watchPid, lookUp, glyphCount, LAYER, POPUP, STAGE_WORDS,
+  devtools, launchApp, appOnStage, stageDictionary, watchPid, lookUp, glyphCount,
+  LAYER, POPUP, STAGE_WORDS,
 };

@@ -1,5 +1,6 @@
 // The candidate windows the settings picker offers.
 
+const { app } = require('electron');
 const { execFile } = require('child_process');
 const { OCR_BIN: YOMI_BIN } = require('../paths.js');
 
@@ -27,4 +28,31 @@ function listWindows() {
   });
 }
 
-module.exports = { listWindows };
+const icons = new Map();          // app path -> its icon as a data: URL
+
+async function iconOf(path) {
+  if (!path) return '';
+  if (!icons.has(path)) {
+    const image = await app.getFileIcon(path, { size: 'normal' }).catch(() => null);
+    icons.set(path, image ? image.toDataURL({ scaleFactor: 2 }) : '');
+  }
+  return icons.get(path);
+}
+
+/**
+ * The apps to read in, for setup: one entry each, with the window on screen
+ * first. Following an app survives closing the book; pinning one of its windows
+ * does not, so that stays a choice in Settings.
+ */
+async function listApps() {
+  const byApp = new Map();
+  for (const w of await listWindows()) {
+    const key = w.bundle || w.app;
+    if (!byApp.has(key)) byApp.set(key, w);
+  }
+  return Promise.all([...byApp.values()].map(async (w) => ({
+    bundle: w.bundle || null, app: w.app, title: w.title, icon: await iconOf(w.path),
+  })));
+}
+
+module.exports = { listWindows, listApps };

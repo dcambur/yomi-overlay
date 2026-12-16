@@ -26,11 +26,12 @@ const INDEX_PATH = path.join(USER_DIR, 'index.db');
  *
  * `file` is the name it lands under, which is also what index-builder.js keys
  * its display labels and priority order off — so these must not be renamed
- * casually.
+ * casually. `mb` is the download's size, for saying so before it starts.
  */
 const CATALOGUE = [
   {
     id: 'jitendex',
+    mb: 37,
     label: 'Jitendex',
     file: 'jitendex-yomitan.zip',
     name: 'Jitendex',
@@ -39,6 +40,7 @@ const CATALOGUE = [
   },
   {
     id: 'jmnedict',
+    mb: 11,
     label: 'Names',
     file: 'JMnedict.zip',
     name: 'JMnedict',
@@ -47,6 +49,7 @@ const CATALOGUE = [
   },
   {
     id: 'kanjidic',
+    mb: 1,
     label: 'KANJIDIC',
     file: 'KANJIDIC_english.zip',
     name: 'KANJIDIC',
@@ -55,6 +58,7 @@ const CATALOGUE = [
   },
   {
     id: 'jpdb',
+    mb: 6,
     label: 'JPDB',
     file: 'JPDB_frequency.zip',
     name: 'JPDB frequency',
@@ -72,10 +76,11 @@ const CATALOGUE = [
   },
   {
     id: 'bccwj',
+    mb: 18,
     label: 'BCCWJ',
     file: 'BCCWJ_frequency.zip',
     name: 'BCCWJ frequency',
-    detail: 'A second frequency source, from a balanced corpus.',
+    detail: 'Another source for how common a word is.',
     tree: {
       repo: 'Kuuuube/yomitan-dictionaries',
       dir: 'dictionaries',
@@ -90,7 +95,9 @@ async function resolveURL(entry) {
   if (entry.tree) {
     const api = `https://api.github.com/repos/${entry.tree.repo}/contents/${entry.tree.dir}`;
     const res = await fetch(api, { headers: { 'User-Agent': 'yomi-overlay' } });
-    if (!res.ok) throw new Error(`${entry.tree.repo}: listing failed (${res.status})`);
+    if (!res.ok) {
+      throw new Error(`${entry.name}: could not find the latest version (${res.status})`);
+    }
     const files = (await res.json())
       .filter((f) => entry.tree.match.test(f.name))
       .sort((a, b) => a.name.localeCompare(b.name));
@@ -100,7 +107,9 @@ async function resolveURL(entry) {
   }
   const api = `https://api.github.com/repos/${entry.github.repo}/releases/latest`;
   const res = await fetch(api, { headers: { 'User-Agent': 'yomi-overlay' } });
-  if (!res.ok) throw new Error(`${entry.github.repo}: release lookup failed (${res.status})`);
+  if (!res.ok) {
+    throw new Error(`${entry.name}: could not find the latest version (${res.status})`);
+  }
   const data = await res.json();
   const asset = (data.assets || []).find((a) => a.name === entry.github.asset);
   if (!asset) {
@@ -425,7 +434,7 @@ function inWorker(message, onProgress) {
     });
     child.on('error', (e) => finish(reject, e));
     child.on('exit', (code) => {
-      finish(reject, new Error(`index worker exited with ${code} before finishing`));
+      finish(reject, new Error(`indexing stopped before finishing (code ${code})`));
     });
     child.send(message);
   });

@@ -6,7 +6,7 @@
 
 Yomitan-style popup dictionary lookups over any macOS window. Kindle, BOOK☆WALKER in a browser, a manga reader, a PDF viewer, a fullscreen game. If it puts Japanese text on your screen, you can point at a word and get a definition.
 
-Kindle doesn't expose its text, so this doesn't ask it to. It captures the target window as pixels, runs Apple's Vision and Live Text OCR over them, and lays an invisible text layer on top of the real glyphs. Hold Shift and point (or click) and you get a popup. Nothing touches the source file and there's no DRM anywhere in the picture; it just reads what's already on screen.
+Kindle doesn't expose its text, so this doesn't ask it to. It captures the target window as pixels, runs Apple's Vision and Live Text OCR over them, and lays an invisible text layer on top of the real glyphs. Hold Shift and point and you get a popup. Nothing touches the source file and there's no DRM anywhere in the picture; it just reads what's already on screen.
 
 It handles horizontal (yokogaki) and vertical (tategaki) text, including pages that mix both, and it erases furigana from the pixels before OCR so the ruby text doesn't fuse into the base line.
 
@@ -16,9 +16,9 @@ Roughly how it fits together:
 yomi (Swift CLI)                Yomi Overlay (Electron)
   pick target window                   display-sized transparent NSPanel
   capture ONLY that window             one invisible <span> per glyph
-  Vision / Live Text OCR (ja-JP) ──▶   Shift/click → lookup → popup
+  Vision / Live Text OCR (ja-JP) ──▶   Shift → lookup → popup
   per-glyph boxes, NDJSON                      │
-  global shift/click monitor                   ▼
+  is Shift held                                ▼
                                        index.db (SQLite) + Yomitan deinflector
 ```
 
@@ -29,7 +29,7 @@ yomi (Swift CLI)                Yomi Overlay (Electron)
 - Node.js, but only for `npm install`. The app itself runs on Electron 45's bundled Node (24.23, which has node:sqlite).
 - Python 3.8+, stdlib only. Used to fetch dictionaries; the index is built by the app's own builder.
 - Disk space: the index is about 370 MB and the dictionary zips another 260 MB.
-- Two macOS permissions: Screen Recording (required) and Accessibility (for the trigger).
+- One macOS permission: Screen Recording.
 
 ## Install
 
@@ -39,7 +39,7 @@ cd yomi-overlay
 ./setup.sh
 ```
 
-setup.sh does everything: creates a stable self-signed "Yomi Overlay Dev" signing certificate, runs npm install, downloads the freely licensed dictionaries via tools/fetch-dicts.py, builds index.db (takes a few minutes), packages and installs /Applications/Yomi Overlay.app, and opens the two Privacy panes for you. It's idempotent, so it's safe to re-run after moving the project or upgrading Electron; it only redoes what's missing.
+setup.sh does everything: creates a stable self-signed "Yomi Overlay Dev" signing certificate, runs npm install, downloads the freely licensed dictionaries via tools/fetch-dicts.py, builds index.db (takes a few minutes), and packages and installs /Applications/Yomi Overlay.app. It's idempotent, so it's safe to re-run after moving the project or upgrading Electron; it only redoes what's missing.
 
 Expect up to two password/confirmation dialogs the first time: one to trust the new certificate and one to let codesign use its key. That only happens once.
 
@@ -49,9 +49,9 @@ The OCR helper builds separately, since you'll rebuild it far more often than th
 ocr/build.sh
 ```
 
-## Permissions
+## First run
 
-Screen Recording is required for all capture. Without it nothing works, and the app warns you at launch. Accessibility powers the global Shift/click trigger. Without that one the app silently degrades: Shift only registers while the mouse is moving. That failure mode leaves nothing in the logs, which is annoying, so the menu-bar item tells you when the permission is missing. Add /Applications/Yomi Overlay.app under System Settings → Privacy & Security → each list.
+The app opens a short setup: allow Screen Recording, download Jitendex or import a dictionary of your own, choose the window you read in, and, if you use Anki, add AnkiConnect and the Lapis note type. Nothing works without Screen Recording, and only you can turn it on: setup puts the app in the list and opens the pane. Setup… in the menu bar opens it again.
 
 ## Dictionaries
 
@@ -65,11 +65,11 @@ The indexer classifies any zip by the banks it contains, so a dictionary you add
 
 ## Using it
 
-Launch from Spotlight. There's no Dock icon (LSUIElement); the 読 item in the menu bar is the way in. It has Settings… (⌘⌥S) for picking the target window and showing/hiding/reordering dictionaries, Restart capture, and Quit.
+Launch from Spotlight. There's no Dock icon (LSUIElement); the 読 item in the menu bar is the way in. It has Settings… (⌘⌥S) for picking the target window and showing/hiding/reordering dictionaries, Setup…, Restart capture, and Quit.
 
 In the window picker, clicking an app follows whichever window that app is showing. Shift-click to pin one specific window instead. An app with no bundle id, such as a game run through CrossOver that the Dock shows as `Game.exe`, is listed and followed by that name.
 
-Then read. Hold Shift and point, or click. The popup stays up after you release and closes once you move about 90px clear of it. There's also a hover mode (no modifier, dwell to fire) under Settings → Lookup.
+Then read. Hold Shift and point. The popup stays up after you release and closes once you move about 90px clear of it. There's also a hover mode (no modifier, dwell to fire) under Settings → Lookup.
 
 ## Anki
 
@@ -96,8 +96,6 @@ Quit the app and relaunch. That's it, no rebuild. The .app bundle contains only 
 ## Troubleshooting
 
 Nothing appears: check /tmp/yomi-overlay.log. The overlay hides itself after 8 seconds with no capture, and that's correct behavior when the target's Space isn't on screen. macOS doesn't composite an inactive Space, so there are literally no pixels to read.
-
-Shift does nothing unless the mouse is moving: Accessibility isn't granted.
 
 Geometry looks wrong, spans offset from the glyphs: don't guess at it. Run `./bin/yomi --dump /tmp/x.png` and look at the image, compare the `[win] target frame` line in the log against `./bin/yomi --list-all`, and check whether the target window is on the active Space. Sections 1–4 of [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) walk through each case.
 
