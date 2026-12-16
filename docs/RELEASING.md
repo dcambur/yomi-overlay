@@ -10,6 +10,10 @@ Merging to `main` runs [the release workflow](../.github/workflows/release.yml):
 it works out the next version, and if there is one, builds the app, creates the
 tag, and publishes a GitHub release. There is no manual tagging step.
 
+GitHub's free Macs are sometimes all busy, and a job that waits 15 minutes for
+one fails without running. [retry.yml](../.github/workflows/retry.yml) starts it
+again. If it is still red after that, use **Re-run failed jobs** on the run.
+
 ## What to write
 
 | PR title starts with | Version | Example |

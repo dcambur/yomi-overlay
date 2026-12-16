@@ -26,6 +26,11 @@ on:
         description: 'Tag to publish (blank = work it out from the commits)'
         required: false
 
+# One at a time: a second merge waits, or both would claim the same version.
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
 permissions:
   contents: write
 
@@ -53,9 +58,11 @@ jobs:
             echo "Next release: $V"
           fi
 
-  # "If CI succeeds" — the same job PRs run, called rather than copied.
+  # "If CI succeeds" — the same job PRs run, called rather than copied. Without
+  # its Mac half, which the release job runs itself: one Mac to wait for, not two.
   ci:
     uses: ./.github/workflows/ci.yml
+    with: { linux_only: true }
 
   release:
     needs: [version, ci]
@@ -75,10 +82,17 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: '22' }
 
-      - name: Build the app
+      # ci.yml's Mac job, here. A failure stops the release before it is signed.
+      - name: The overlay and settings pages
         run: |
           npm ci --prefix app
-          APP_VERSION="${VERSION#v}" tools/build-release.sh
+          test/run.sh pages
+
+      - name: Build the app
+        run: APP_VERSION="${VERSION#v}" tools/build-release.sh
+
+      - name: The commands the golden harness cannot see
+        run: test/cli.sh
 
       - name: Sign
         if: env.SIGNED == 'true'
