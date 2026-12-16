@@ -4,7 +4,6 @@
 
 const { test, before, after } = require('node:test');
 const assert = require('node:assert');
-const { execFileSync } = require('child_process');
 const fs = require('fs');
 const http = require('http');
 const os = require('os');
@@ -55,9 +54,12 @@ function desk({ installed = true, running = false, files, code = 200 } = {}) {
   const ran = [];
   const run = async (bin, args) => {
     const name = path.basename(bin);
+    // Read here: CI runs this lane on Linux, which has no plutil.
     if (name === 'plutil') {
-      try { return { ok: true, out: execFileSync(bin, args, { encoding: 'utf8' }) }; }
-      catch { return { ok: false, out: '' }; }
+      const [, key, , plist] = args;
+      const at = `<key>${key}</key><string>`;
+      const rest = fs.readFileSync(plist, 'utf8').split(at)[1];
+      return { ok: !!rest, out: rest ? rest.split('<')[0] : '' };
     }
     if (name === 'pgrep') return { ok: running, out: '' };
     ran.push([name, ...args].join(' '));
