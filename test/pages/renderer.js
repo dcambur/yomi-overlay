@@ -35,7 +35,13 @@ const load = (n) => JSON.parse(fs.readFileSync(path.join(FIX, n), 'utf8'));
 
 let win;
 let lookupReply = null;          // what ipcMain.handle('lookup') returns
-let lookupDelay = 0;             // how long main takes to answer it
+let held = null;                 // a promise the answer waits for, while one is set
+/** Keep main from answering; the function returned lets it, and waits a moment. */
+function holdLookups() {
+  let release;
+  held = new Promise((done) => { release = done; });
+  return async () => { held = null; release(); await settle(); };
+}
 const ipcSeen = { interactive: [], ankiFind: [], ankiAdd: [], ankiRemove: [],
                   lookups: 0, settingsOpen: [] };
 // Set to answer anki:find / anki:add with a refusal instead ({ok:false, reason}).
@@ -298,10 +304,12 @@ async function run() {
 
   await test('a reply that lands after the layer was rebuilt is dropped', async () => {
     send('capture', A); await settle();
-    lookupDelay = 150;
+    const before = ipcSeen.lookups;
+    const answer = holdLookups();
     await openOn(X).catch(() => {});        // the reply is still in flight
-    send('capture', A); await settle(250);  // page turn while it is
-    lookupDelay = 0;
+    assert.strictEqual(ipcSeen.lookups, before + 1, 'no lookup in flight to test with');
+    send('capture', A); await settle();     // page turn while it is
+    await answer();
     assert.strictEqual(await popupShown(), false, 'a stale reply opened a popup');
     assert.strictEqual(await hitCount(), 0, 'a stale reply highlighted the new page');
   });
@@ -321,11 +329,11 @@ async function run() {
   await test('a reply that lands after a dismiss does not reopen the popup', async () => {
     send('capture', A); await settle();
     const before = ipcSeen.lookups;
-    lookupDelay = 150;
+    const answer = holdLookups();
     await openOn(X).catch(() => {});
     assert.strictEqual(ipcSeen.lookups, before + 1, 'no lookup in flight to test with');
-    send('dismiss'); await settle(250);
-    lookupDelay = 0;
+    send('dismiss'); await settle();
+    await answer();
     assert.strictEqual(await popupShown(), false, 'the dismissed popup came back');
   });
 
@@ -352,7 +360,7 @@ async function run() {
 
   await test('a payload parked during a lookup is not applied over a newer one', async () => {
     await openOn(X);                         // pinned: payloads now park
-    lookupDelay = 150;
+    const answer = holdLookups();
     lookupReply = null;                      // this lookup finds nothing
     const c = B.lines[0].chars[1];
     const [sx, sy] = await js('[window.screenX, window.screenY]');
@@ -361,8 +369,8 @@ async function run() {
     send('trigger', { type: 'click',
                       x: ox - sx + c.x + c.w / 2, y: oy - sy + c.y + c.h / 2 });
     await settle(40);
-    send('capture', moved(B)); await settle(250);   // parked; the reply unpins
-    lookupDelay = 0;
+    send('capture', moved(B)); await settle();      // parked; the reply unpins
+    await answer();
     send('capture', A); await settle();             // newer, applied directly
     send('trigger', { type: 'click', x: -1, y: -1 }); await settle(120);
     assert.strictEqual(await glyphCount(), A.lines.reduce((n, l) => n + l.chars.length, 0),
@@ -602,7 +610,7 @@ module.exports = async () => {
   ipcMain.handle('lookup', async () => {
     ipcSeen.lookups++;
     const reply = lookupReply;
-    if (lookupDelay) await new Promise((r) => setTimeout(r, lookupDelay));
+    await held;
     return reply;
   });
   ipcMain.on('set-interactive', (_e, v) => ipcSeen.interactive.push(v));
