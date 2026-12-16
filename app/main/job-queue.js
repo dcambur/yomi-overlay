@@ -27,14 +27,15 @@ function createQueue(report = () => {}) {
   /**
    * Run `work` after everything already asked for. `work` is handed a
    * reporting function of its own. The returned promise is that job's, so
-   * each caller gets its own result and its own failure.
+   * each caller gets its own result and its own failure. `about` travels with
+   * every report, the one that says it is waiting included.
    */
-  return function enqueue(job, work) {
+  return function enqueue(job, work, about = {}) {
     // Waiting behind something: say so, or the row sits inert with no
     // explanation until its turn comes.
-    if (running) report({ job, phase: 'queued' });
+    if (running) report({ ...about, job, phase: 'queued' });
     running++;
-    const run = chain.then(() => work((p) => report({ ...p, job })));
+    const run = chain.then(() => work((p) => report({ ...about, ...p, job })));
     // A failed job must not poison the queue for the ones behind it, and its
     // rejection belongs to its own caller, not to the chain.
     chain = run.then(() => {}, () => {});

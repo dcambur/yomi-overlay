@@ -75,6 +75,16 @@ test('a job that has to wait is told so, and only then', async () => {
                          [{ job: 'second', phase: 'queued' }]);
 });
 
+test('what a job is about is in all it reports, the wait included', async () => {
+  const events = [];
+  const enqueue = createQueue((p) => events.push(p));
+  const work = async (report) => report({ phase: 'indexing' });
+  await Promise.all([enqueue('first', work), enqueue('import', work, { names: ['明鏡'] })]);
+  assert.deepStrictEqual(events.filter((e) => e.job === 'import'),
+                         [{ job: 'import', phase: 'queued', names: ['明鏡'] },
+                          { job: 'import', phase: 'indexing', names: ['明鏡'] }]);
+});
+
 test('every progress event says which job it belongs to', async () => {
   const events = [];
   const enqueue = createQueue((p) => events.push(p));

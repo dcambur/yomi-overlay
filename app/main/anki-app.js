@@ -1,11 +1,12 @@
 // Anki itself, as setup meets it: is it on this Mac, does it have AnkiConnect,
-// and the two things that can be done about that — put the add-on in its folder
-// and restart it. Talking to a running Anki is anki.js.
+// and what can be done about that — get Anki (anki-download.js), put the add-on
+// in its folder, restart it. Talking to a running Anki is anki.js.
 
 const { execFile } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { installAnki, ANKI_MB } = require('./anki-download.js');
 const { logf } = require('./log.js');
 const zip = require('./zip.js');
 
@@ -38,7 +39,7 @@ function inside(dir, name) {
 }
 
 function createAnkiApp({
-  helper, home = os.homedir(), url = ADDON_URL, run = execute,
+  helper, home = os.homedir(), url = ADDON_URL, releases, run = execute, report = () => {},
   apps = ['/Applications/Anki.app', path.join(home, 'Applications', 'Anki.app')],
 } = {}) {
   const addons = path.join(home, 'Library', 'Application Support', 'Anki2', 'addons21');
@@ -127,35 +128,55 @@ function createAnkiApp({
     await run('/usr/bin/defaults', ['write', id, 'NSAppSleepDisabled', '-bool', 'true']);
   }
 
+  let getting = null;            // how far Anki's own download is, while it runs
+  let preparing = null;
+
+  async function prepare() {
+    const first = !appPath();
+    try {
+      if (first) {
+        const to = await installAnki({ run, apps, url: releases, report: (p) => {
+          getting = p;
+          report(p);
+        } });
+        logf(`[anki] installed ${to}`);
+      }
+      getting = null;
+      if (!hasAddon()) await installAddon();
+      await keepAwake();
+    } catch (e) {
+      logf(`[anki] ${first && !appPath() ? 'Anki' : 'AnkiConnect'}: ${e.message}`);
+      return { ok: false, error: e.message };
+    } finally { getting = null; }
+    if (await isRunning()) return { ok: true, restart: true };
+    return { ok: await start(), first };
+  }
+
+  async function start() {
+    const app = appPath();
+    return !!app && (await run('/usr/bin/open', [app])).ok;
+  }
+
   return {
     downloadPage: DOWNLOAD_PAGE,
     /** What setup needs to know before Anki answers for itself. */
     status: async () => ({
       installed: !!appPath(), addon: hasAddon(), running: await isRunning(),
+      getting, mb: ANKI_MB,
     }),
     /**
-     * Get AnkiConnect in place and Anki started. An Anki already running has to
-     * restart to load it, which is the user's call: `restart` says so.
+     * Get Anki if there is none, AnkiConnect in place and Anki started. An Anki
+     * already running has to restart to load it, which is the user's call:
+     * `restart` says so. Asked twice, it is done once.
      */
-    async prepare() {
-      try {
-        if (!hasAddon()) await installAddon();
-        await keepAwake();
-      } catch (e) {
-        logf('[anki] AnkiConnect: ' + e.message);
-        return { ok: false, error: e.message };
-      }
-      if (await isRunning()) return { ok: true, restart: true };
-      return { ok: await this.start() };
-    },
-    start: async () => {
-      const app = appPath();
-      return !!app && (await run('/usr/bin/open', [app])).ok;
+    prepare() {
+      preparing = preparing || prepare().finally(() => { preparing = null; });
+      return preparing;
     },
     /** Quit as ⌘Q would, then start again. False if Anki did not quit. */
     async restart() {
       if (!(await run(helper, ['--quit-anki'], 25000)).ok) return { ok: false };
-      return { ok: await this.start() };
+      return { ok: await start() };
     },
   };
 }

@@ -295,6 +295,14 @@ function labelOf(file, kind, title) {
   return KNOWN_LABELS[file] || title || file.replace(/\.zip$/i, '');
 }
 
+/** What the dictionaries among `sources`, files still to import, will be called. */
+function namesOf(sources) {
+  return sources.flatMap((src) => {
+    const { kind, title } = classify(src);
+    return kind ? [labelOf(path.basename(src), kind, title)] : [];
+  });
+}
+
 /** Can this index have one dictionary deleted out of it, or must it be rebuilt? */
 function prunable(db) {
   const cols = (t) => db.prepare(`PRAGMA table_info(${t})`).all().map((c) => c.name);
@@ -451,7 +459,7 @@ function pruneAsync(label, onProgress = () => {}) {
 }
 
 module.exports = {
-  importFiles,
+  importFiles, namesOf,
   CATALOGUE, catalogue, installed, download, importFile, remove, rebuild,
   rebuildAsync, pruneAsync, prune, labelOf, writeManifest, dropDuplicates,
   DICTS_DIR, INDEX_PATH,

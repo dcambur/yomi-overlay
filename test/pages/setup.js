@@ -48,6 +48,7 @@ function fresh(over = {}) {
              ...(over.state || {}) },
     apps: over.apps || APPS,
     anki: { installed: true, addon: false, running: false, answers: false, refused: null,
+            mb: 220,
             ...(over.anki || {}) },
     prepare: over.prepare || { ok: true },
     imported: over.imported || { ok: true, added: [{}] },
@@ -114,6 +115,23 @@ async function open(over, size = {}) {
     enabled: (text) => js(`[...document.querySelectorAll('#step button')].some((x) =>
       x.textContent.trim().startsWith(${JSON.stringify(text)}) && !x.disabled)`),
     push: (p) => win.webContents.send('dict:progress', p),
+    ankiPush: (p) => win.webContents.send('setup:anki-progress', p),
+    bar: () => js("document.querySelector('.prog').style.getPropertyValue('--p')"),
+    /** The mouse over the first word of the page that says `text`, the key up. */
+    async pointAt(text) {
+      const [x, y] = await js(`(() => {
+        const w = [...document.querySelectorAll('.w')].find((e) => ${JSON.stringify(text)}
+          === [...e.querySelectorAll('.g')].map((g) => g.textContent).join(''));
+        const r = w.querySelector('.g').getBoundingClientRect();
+        return [r.left + r.width / 2, r.top + r.height / 2].map(Math.round); })()`);
+      win.webContents.sendInputEvent({ type: 'mouseMove', x, y });
+      await settle(150);
+    },
+    async hold() {
+      win.webContents.sendInputEvent(
+        { type: 'keyDown', keyCode: 'Shift', modifiers: ['shift'] });
+      await settle(150);
+    },
   };
   await waitFor('the first step', page.h);
   return page;
@@ -132,6 +150,7 @@ async function run() {
     await p.click('Allow');
     assert.strictEqual(asked.allow, 1);
     assert.match(await p.text(), /Turn on Yomi Overlay in the list/);
+    assert.match(await p.text(), /offers to quit the app, choose Later/);
     assert.match(await p.text(), /Already on\? Reopen the app/);
     await p.click('Already on?');
     assert.strictEqual(asked.reopen, 1);
@@ -175,10 +194,10 @@ async function run() {
     await p.click('Download');
     p.push({ job: 'Jitendex', phase: 'downloading', got: 18.5, total: 37 });
     await settle();
-    const at = () => p.js("document.querySelector('.prog').style.getPropertyValue('--p')");
-    assert.strictEqual(await at(), '0.500');
+    assert.strictEqual(await p.bar(), '0.300');
     p.push({ job: 'Jitendex', phase: 'indexing', done: 1, total: 4 });
     await settle();
+    assert.strictEqual(await p.bar(), '0.700', 'the bar went back for the second half');
     assert.match(await p.text(), /Preparing…/);
     assert.strictEqual(await p.pop(), '', 'a card with no dictionary to answer');
     world.state.dictionaries = ['Jitendex'];
@@ -203,11 +222,57 @@ async function run() {
   await test('a file that is not a dictionary: said, in words', async () => {
     const p = await open({ state: ON, imported: { ok: false, failed: [{ file: 'x.zip' }] } });
     await p.click('Use my own');
-    assert.match(await p.text(), /That isn’t a Yomitan dictionary\./);
+    assert.match(await p.text(), /x\.zip isn’t a Yomitan dictionary\./);
+    const both = [{ file: 'x.zip' }, { file: '<b>.zip' }];
+    const q = await open({ state: ON, imported: { ok: true, failed: both } });
+    await q.click('Use my own');
+    assert.match(await q.text(), /These aren’t Yomitan dictionaries: x\.zip, <b>\.zip/);
+  });
+
+  await test('their own, being added: which, and how far, from the start', async () => {
+    const p = await open({ state: ON });
+    p.push({ job: 'import', phase: 'indexing', names: ['明鏡国語辞典'], done: 1, total: 4 });
+    await settle();
+    assert.match(await p.text(), /明鏡国語辞典\s+Preparing…/);
+    assert.strictEqual(await p.bar(), '0.250');
+    const names = ['明鏡国語辞典', '<i>大辞林</i>', 'NHK'];
+    p.push({ job: 'import', phase: 'queued', names });
+    await settle();
+    assert.match(await p.text(), /3 dictionaries\s+明鏡国語辞典, <i>大辞林<\/i>, NHK\s+Waiting…/);
+    p.push({ job: 'import', phase: 'indexing', names, done: 3, total: 4 });
+    await settle();
+    assert.strictEqual(await p.bar(), '0.750');
+    world.state.dictionaries = names;
+    p.push({ job: 'import', phase: 'done' });
+    await waitFor('the end', async () => !/Preparing|Waiting/.test(await p.text()));
+    assert.match(await p.text(), /3 dictionaries\s+明鏡国語辞典/);
+  });
+
+  await test('the page answers at every step once there is a dictionary', async () => {
+    const p = await open({ state: ON });
+    await p.pointAt('吾輩');
+    await p.hold();
+    assert.ok(!/吾輩/.test(await p.pop()), 'a word with no dictionary to look in');
+    world.state.dictionaries = ['Jitendex'];
+    p.push({ job: 'Jitendex', phase: 'done' });
+    const shown = () => p.js("window.page.shown()?.textContent || ''");
+    for (const step of ['Add a dictionary', 'Choose a window', 'Save words to Anki']) {
+      await p.at(step);
+      await p.pointAt('猫');
+      await p.hold();
+      await waitFor(`a card at "${step}"`, async () => /^猫/.test(await shown()));
+      assert.strictEqual(await p.h(), step, 'a look-up moved the step on');
+      if (step !== 'Save words to Anki') {
+        await p.click(step === 'Choose a window' ? 'Skip' : 'Continue');
+      }
+    }
   });
 
   await test('with a dictionary of their own, Jitendex is no longer in the way', async () => {
     const p = await open({ state: ON });
+    p.push({ job: 'import', phase: 'indexing', names: ['三省堂国語辞典'] });
+    await settle();
+    assert.ok(await p.enabled('Continue'), 'it makes the user wait for their own');
     world.state.dictionaries = ['三省堂国語辞典'];
     await p.click('Use my own');
     assert.match(await p.text(), /三省堂国語辞典/);
@@ -284,10 +349,9 @@ async function run() {
     return p;
   };
 
-  await test('no Anki: where to get it, and Skip', async () => {
+  await test('no Anki: its size, and Skip', async () => {
     const p = await toAnki({ installed: false });
-    await p.click('Get Anki');
-    assert.strictEqual(asked.get, 1);
+    assert.match(await p.text(), /220 MB/);
     await p.click('Skip');
     await p.at('Hold Shift and point at a word');
     assert.strictEqual(asked.anki, null, 'skipping turned Anki on');
@@ -313,6 +377,40 @@ async function run() {
     assert.match(await p.pop(), /in Anki/);
     await p.click('Continue');
     assert.deepStrictEqual(asked.anki, { enabled: true, deck: 'Mining' });
+  });
+
+  await test('no Anki: one button installs it, says how far, then its language', async () => {
+    const p = await toAnki({ installed: false });
+    let finish;
+    ipcMain.removeHandler('setup:anki-prepare');
+    ipcMain.handle('setup:anki-prepare', () => new Promise((r) => { finish = r; }));
+    await p.click('Set up');
+    assert.match(await p.text(), /Downloading…/);
+    const getting = { phase: 'downloading', got: 55, total: 220 };
+    world.anki.getting = getting;
+    p.ankiPush(getting);
+    await settle();
+    assert.strictEqual(await p.bar(), '0.250');
+    p.ankiPush({ phase: 'installing' });
+    await settle();
+    assert.match(await p.text(), /Installing…/);
+    Object.assign(world.anki, { installed: true, addon: true, running: true, getting: null });
+    finish({ ok: true, first: true });
+    await waitFor('the language', async () => /Choose a language/.test(await p.text()));
+    Object.assign(world.anki, { answers: true, model: false, decks: ['Default'] });
+    await waitFor('the deck', async () => /Deck/.test(await p.text()));
+    assert.strictEqual(asked.lapis, 1);
+  });
+
+  await test('Anki cannot be installed: again, or by hand', async () => {
+    const p = await toAnki({ installed: false }, { prepare: { ok: false } });
+    ipcMain.removeHandler('setup:anki-prepare');
+    ipcMain.handle('setup:anki-prepare', () => world.prepare);
+    await p.click('Set up');
+    await waitFor('the reason', async () => /Couldn’t install it/.test(await p.text()));
+    assert.ok(await p.enabled('Try again') && await p.enabled('Skip'));
+    await p.click('Download it yourself');
+    assert.strictEqual(asked.get, 1);
   });
 
   await test('AnkiConnect cannot be fetched: said, and Skip still works', async () => {

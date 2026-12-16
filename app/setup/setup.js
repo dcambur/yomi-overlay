@@ -16,6 +16,8 @@
   const POLL_MS = { access: 1500, lost: 1500, window: 2000, anki: 2000 };
   // Anki starts in a few seconds; past this it is waiting for its user.
   const ANKI_START_MS = 30000;
+  // The first time, it asks for a language before anything else.
+  const ANKI_FIRST_MS = 600000;
 
   let at = null;                 // the step shown
   let main = null;               // setup:state, as last answered
@@ -26,7 +28,7 @@
     base: true, extra: false,    // what is ticked
     note: '',                    // why an import did not work
     target: null,                // the app picked
-    ankiBusy: '', ankiError: '', ankiGo: false, ankiSince: 0,
+    ankiBusy: '', ankiError: '', ankiGo: false, ankiUntil: 0, ankiFirst: false,
     deck: null,
     tried: false,                // a word was looked up
   };
@@ -46,6 +48,18 @@
     ? 'No internet connection' : 'Couldn’t download it');
   const part = (j) => (j.total ? Math.min(1, (j.phase === 'indexing' ? j.done || 0 : j.got)
                                              / j.total) : 0);
+  /** How far a bar is: one run for both halves, the download and the preparing. */
+  function share(name) {
+    if (name === 'Anki') return anki && anki.getting ? part(anki.getting) : 0;
+    const j = job(name);
+    if (!j) return 0;
+    if (name === 'import') return j.phase === 'indexing' ? part(j) : 0;
+    return j.phase === 'indexing' ? 0.6 + part(j) * 0.4 : part(j) * 0.6;
+  }
+  /** One dictionary by its name, several by how many and which. */
+  const named = (names) => (names.length > 1
+    ? { title: `${names.length} dictionaries`, sub: names.join(', ') }
+    : { title: names[0] || 'Your dictionary', sub: '' });
   const ankiReady = () => !!anki && anki.answers && anki.model;
   const sameApp = (a, b) => !!a && !!b && (a.bundle ? a.bundle === b.bundle : a.app === b.app);
 
@@ -64,8 +78,8 @@
   const num = (text) => `<span class="num">${text}</span>`;
   const bar = (name, wide) => `<span class="prog${wide ? ' wide' : ''}" role="progressbar"`
     + ` aria-label="${esc(name)}" data-job="${esc(name)}"><i></i></span>`;
-  const row = (title, sub, end, { bad, dim } = {}) =>
-    `<li class="row${dim ? ' dim' : ''}"><span class="txt"><b>${esc(title)}</b>`
+  const row = (title, sub, end, { bad, full } = {}) =>
+    `<li class="row${full ? ' full' : ''}"><span class="txt"><b>${esc(title)}</b>`
     + (sub ? `<small${bad ? ' class="bad"' : ''}>${esc(sub)}</small>` : '')
     + `</span>${end || ''}</li>`;
   const rows = (...list) => `<ul class="rows">${list.join('')}</ul>`;
@@ -81,9 +95,10 @@
       : row('Screen Recording', 'Reads the window you choose',
             btn('allow', 'Allow', { primary: true }));
   }
-  // macOS offers to quit and reopen the app itself; this is for who said Later.
-  const reopen = () => (ui.asked && !main.screenRecording
-    ? plain('reopen', 'Already on? Reopen the app') : '');
+  // macOS puts up its own offer to quit the app, which does not need it.
+  const reopen = () => (!ui.asked ? ''
+    : '<p class="hint">If macOS offers to quit the app, choose Later.</p>'
+      + (main.screenRecording ? '' : plain('reopen', 'Already on? Reopen the app')));
 
   /** One dictionary, or the extras: a box to tick, its progress, or done. */
   function dictionaryRow({ id, name, title, sub, done, mb }) {
@@ -93,8 +108,8 @@
       return row(title, jobText(j), btn(id, 'Try again'), { bad: true });
     }
     if (busy(j)) {
-      return row(title, sub, j.phase === 'downloading' ? bar(name)
-        : num(j.phase === 'indexing' ? 'Preparing…' : 'Waiting…'));
+      if (j.phase === 'queued') return row(title, sub, num('Waiting…'));
+      return row(title, j.phase === 'indexing' ? 'Preparing…' : 'Downloading…', bar(name));
     }
     return `<li><label class="row"><input type="checkbox" data-check="${id}"`
       + `${ui[id] ? ' checked' : ''}><span class="txt"><b>${title}</b>`
@@ -126,10 +141,15 @@
         : btn('next', 'Continue', { primary: true, off: !haveAny() && !started });
       const list = [];
       if (mine.length) {
-        const name = mine.length > 1 ? `${mine.length} dictionaries` : mine[0];
-        list.push(row(name, '', tick('own')));
+        list.push(row(named(mine).title, named(mine).sub, tick('own'), { full: true }));
       }
-      if (busy(job('import'))) list.push(row('Your dictionary', '', num('Preparing…')));
+      const adding = job('import');
+      if (busy(adding)) {
+        const { title, sub } = named(adding.names || []);
+        list.push(row(title, sub || 'Preparing…',
+                      adding.phase === 'queued' ? num('Waiting…') : bar('import'),
+                      { full: true }));
+      }
       return {
         h: 'Add a dictionary',
         body: rows(...list, dictionaryRow(base), dictionaryRow(more))
@@ -172,15 +192,25 @@
           + '</select></label></li>'), btn('next', 'Continue', { primary: true }));
       }
       if (!anki.installed && !anki.answers) {
-        const get = btn('anki-get', 'Get Anki', { primary: true });
-        const later = (name) => row(name, '', '', { dim: true });
-        return view(rows(row('Anki', 'Not installed', get), later('AnkiConnect'),
-                         later('Lapis cards')), skip, 'Optional');
+        const rest = [connect(CONNECT), LAPIS];
+        if (anki.getting) {
+          const doing = anki.getting.phase === 'downloading' ? 'Downloading…' : 'Installing…';
+          return view(rows(row('Anki', doing, bar('Anki')), ...rest), skip);
+        }
+        if (ui.ankiError) {
+          const again = btn('anki-setup', 'Try again', { primary: true });
+          return view(rows(row('Anki', 'Couldn’t install it', again, { bad: true }), ...rest)
+                      + plain('anki-get', 'Download it yourself'), skip);
+        }
+        return view(rows(row('Anki', 'The flashcard app', num(`${anki.mb} MB`)), ...rest),
+                    skip + btn('anki-setup', 'Set up', { primary: true }), 'Optional');
       }
       const app = row('Anki', '', tick('anki'));
       if (ui.ankiBusy) {
         const now = num(ui.ankiBusy);
-        return view(rows(app, connect(CONNECT, anki.answers ? tick('connect') : now),
+        const opened = ui.ankiFirst && anki.running && !anki.answers
+          ? row('Anki', 'Choose a language in its window', tick('anki')) : app;
+        return view(rows(opened, connect(CONNECT, anki.answers ? tick('connect') : now),
                          row('Lapis cards', 'The card layout', anki.answers ? now : '')), skip);
       }
       if (ui.ankiError) {
@@ -207,7 +237,7 @@
           || Object.entries(main.jobs)[0] || ['Jitendex', null];
         if (busy(j)) {
           return { h: 'Almost ready', foot: BACK, body: bar(name, true),
-                   sub: `Preparing ${name === 'import' ? 'your dictionary' : name}` };
+                   sub: `Preparing ${name === 'import' ? named(j.names || []).title : name}` };
         }
         const get = btn('base', j ? 'Try again' : 'Download', { primary: true });
         return {
@@ -279,11 +309,7 @@
   /** The bars alone: a download reports many times a second. */
   function progress() {
     for (const el of step.querySelectorAll('.prog')) {
-      const j = job(el.dataset.job);
-      if (!j) continue;
-      // One bar for both halves at the end; a bar for the download on its row.
-      const p = !el.classList.contains('wide') ? part(j)
-        : j.phase === 'indexing' ? 0.6 + part(j) * 0.4 : part(j) * 0.6;
+      const p = share(el.dataset.job);
       el.style.setProperty('--p', p.toFixed(3));
       el.setAttribute('aria-valuenow', Math.round(p * 100));
     }
@@ -350,7 +376,7 @@
         ui.deck = anki.decks.includes(main.anki.deck) ? main.anki.deck
           : anki.decks.find((d) => d !== 'Default') || anki.decks[0];
       }
-    } else if (ui.ankiBusy === 'Opening Anki…' && Date.now() - ui.ankiSince > ANKI_START_MS) {
+    } else if (ui.ankiBusy === 'Opening Anki…' && Date.now() > ui.ankiUntil) {
       ui.ankiBusy = '';
     }
   }
@@ -364,9 +390,10 @@
     else ui.ankiError = 'Couldn’t download it';
   }
 
-  function opening() {
+  function opening(firstTime) {
     ui.ankiBusy = 'Opening Anki…';
-    ui.ankiSince = Date.now();
+    ui.ankiFirst = !!firstTime;
+    ui.ankiUntil = Date.now() + (firstTime ? ANKI_FIRST_MS : ANKI_START_MS);
   }
 
   // --- what the buttons do ----------------------------------------------------------
@@ -375,6 +402,14 @@
     const name = id === 'base' ? 'Jitendex' : 'Extras';
     main.jobs[name] = { phase: 'queued' };
     api.download(id === 'base' ? ['jitendex'] : extras().map((c) => c.id));
+  }
+
+  /** What could not be added, by name: several files can be picked at once. */
+  function refused({ ok, cancelled, failed = [] }) {
+    const names = failed.map((f) => f.file).join(', ');
+    if (!failed.length) return ok || cancelled ? '' : 'Couldn’t add it.';
+    return failed.length > 1 ? `These aren’t Yomitan dictionaries: ${names}`
+      : `${names} isn’t a Yomitan dictionary.`;
   }
 
   const ACT = {
@@ -408,20 +443,19 @@
     async own() {
       ui.note = '';
       const r = await api.importOwn();
-      if (r.failed && r.failed.length) ui.note = 'That isn’t a Yomitan dictionary.';
-      // Their own is enough to go on with: Jitendex is an offer again.
-      if (r.ok) ui.base = false;
+      ui.note = refused(r);
       main = await api.state();
     },
     'anki-get'() { api.ankiGet(); },
     async 'anki-setup'() {
       Object.assign(ui, { ankiGo: true, ankiError: '', ankiBusy: 'Adding…' });
       if (anki.answers) { await addLapis(); return; }
+      if (!anki.installed) anki.getting = { phase: 'downloading' };
       draw();
       const r = await api.ankiPrepare();
       ui.ankiBusy = '';
       if (!r.ok) ui.ankiError = 'Couldn’t download it';
-      else if (!r.restart) opening();
+      else if (!r.restart) opening(r.first);
       anki = await api.anki();
     },
     async 'anki-restart'() {
@@ -429,8 +463,7 @@
       opening();
       draw();
       const r = await api.ankiRestart();
-      if (!r.ok) ui.ankiBusy = '';
-      ui.ankiSince = Date.now();
+      if (r.ok) opening(); else ui.ankiBusy = '';
     },
   };
 
@@ -449,9 +482,17 @@
 
   api.onProgress(async (p) => {
     if (!main) return;
+    // Their own is enough to go on with: Jitendex is an offer again.
+    const fresh = (job(p.job) || {}).phase !== p.phase;
+    if (p.job === 'import' && p.phase === 'indexing' && fresh) ui.base = false;
     main.jobs[p.job] = p;
     if (p.phase === 'done') main = await api.state();
     draw();
+  });
+  api.onAnkiProgress((p) => {
+    if (!anki) return;
+    anki.getting = p;
+    if (at === 'anki') draw();
   });
   api.onChanged(async () => { main = await api.state(); draw(); });
 
@@ -462,10 +503,10 @@
 
   async function tryWord(e) {
     page.press(main && main.trigger.mode === 'hold' && held(e));
-    if (at !== 'finish' || !haveAny() || !held(e) || !pointer) return;
+    if (!main || !main.screenRecording || !haveAny() || !held(e) || !pointer) return;
     const word = page.wordAt(pointer.x, pointer.y);
     if (!word || word === page.shown()) return;
-    if (!await page.open(word) || ui.tried) return;
+    if (!await page.open(word) || at !== 'finish' || ui.tried) return;
     // Long enough to see it open before the step moves on.
     setTimeout(() => { if (at === 'finish') { ui.tried = true; draw(); } }, 900);
   }

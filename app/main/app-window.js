@@ -22,7 +22,7 @@ function appWindow({ name, file, options }) {
     isOpen: alive,
     /** Opens it, `query` in the page's URL; false if it was open already. */
     open(query) {
-      if (alive()) { win.focus(); return false; }
+      if (alive()) { app.focus({ steal: true }); win.focus(); return false; }
       // An accessory app's window otherwise opens behind the frontmost app.
       if (app.dock) app.dock.show();
       win = new BrowserWindow({

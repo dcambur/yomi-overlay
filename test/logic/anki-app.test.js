@@ -4,6 +4,7 @@
 
 const { test, before, after } = require('node:test');
 const assert = require('node:assert');
+const crypto = require('crypto');
 const fs = require('fs');
 const http = require('http');
 const os = require('os');
@@ -14,6 +15,7 @@ const BOX = fs.mkdtempSync(path.join(os.tmpdir(), 'yomi-anki-app-'));
 process.env.YOMI_USER_DIR = BOX;
 const { createAnkiApp, pointVersion, inside, ADDON } =
   require(path.join(ROOT, 'app', 'main', 'anki-app.js'));
+const { installAnki } = require(path.join(ROOT, 'app', 'main', 'anki-download.js'));
 const { writeZip } = require('../fixtures/make-dictionary.js');
 
 let server, base, body, asked, status;
@@ -81,13 +83,15 @@ test('a version the way AnkiWeb counts them', () => {
 
 test('no Anki on this Mac', async () => {
   const d = desk({ installed: false });
-  assert.deepStrictEqual(await d.anki.status(),
-                         { installed: false, addon: false, running: false });
+  const s = await d.anki.status();
+  assert.deepStrictEqual([s.installed, s.addon, s.running, s.getting],
+                         [false, false, false, null]);
+  assert.ok(s.mb > 100, 'no size to say');
 });
 
 test('the add-on lands where Anki loads it, and Anki is started', async () => {
   const d = desk();
-  assert.deepStrictEqual(await d.anki.prepare(), { ok: true });
+  assert.deepStrictEqual(await d.anki.prepare(), { ok: true, first: false });
   assert.strictEqual(asked[0], '/shared?v=2.1&p=250902');
   assert.strictEqual(fs.readFileSync(path.join(d.addon, 'sub', 'util.py'), 'utf8'), 'y');
   // What Anki needs to offer its updates later.
@@ -141,4 +145,80 @@ test('an archive cannot write outside its folder', async () => {
   const d = desk({ files: { '__init__.py': 'x', '../evil.py': 'no' } });
   await d.anki.prepare();
   assert.ok(!fs.existsSync(path.join(path.dirname(d.addon), 'evil.py')));
+});
+
+// --- getting Anki itself ----------------------------------------------------------
+
+/** A Mac without Anki, and a release to get it from; `sick` is the tool that fails. */
+async function bare({ sick, digest, dmg = 'the disk image', names } = {}) {
+  const d = desk({ installed: false });
+  const sha = digest || 'sha256:' + crypto.createHash('sha256').update(dmg).digest('hex');
+  const site = http.createServer((req, res) => {
+    if (req.url !== '/latest') { res.end(dmg); return; }
+    const file = (name) => ({
+      name, size: dmg.length, digest: sha,
+      browser_download_url: `http://127.0.0.1:${site.address().port}/${name}` });
+    res.end(JSON.stringify({ assets:
+      (names || ['anki-26.11-mac-apple.dmg', 'anki-26.11-mac-intel.dmg']).map(file) }));
+  });
+  await new Promise((r) => site.listen(0, '127.0.0.1', r));
+  const said = [], ran = [];
+  let mount = null;
+  const run = async (bin, args) => {
+    const name = path.basename(bin);
+    if (name === 'pgrep' || name === 'plutil') return { ok: false, out: '' };
+    ran.push(`${name} ${args[0]}`);
+    if (name === sick) return { ok: false, out: '' };
+    if (args[0] === 'attach') {
+      mount = args[args.indexOf('-mountpoint') + 1];
+      fs.mkdirSync(path.join(mount, 'Anki.app', 'Contents'), { recursive: true });
+    }
+    if (args[0] === 'detach') fs.rmSync(path.join(mount, 'Anki.app'), { recursive: true });
+    if (name === 'ditto') fs.cpSync(args[0], args[1], { recursive: true });
+    return { ok: true, out: '' };
+  };
+  const options = { run, apps: [d.app], report: (p) => said.push(p),
+                    url: `http://127.0.0.1:${site.address().port}/latest` };
+  return { ...d, ran, said, options, close: () => site.close(),
+           cleaned: () => !mount || !fs.existsSync(path.dirname(mount)) };
+}
+
+test('Anki is downloaded, checked, copied in, and nothing is left behind', async () => {
+  const b = await bare();
+  assert.strictEqual(await installAnki(b.options), b.app);
+  assert.ok(fs.existsSync(path.join(b.app, 'Contents')));
+  assert.deepStrictEqual(b.ran.map((l) => l.split(' ')[0]),
+                         ['hdiutil', 'codesign', 'spctl', 'ditto', 'hdiutil']);
+  assert.strictEqual(b.said.at(-1).phase, 'installing');
+  assert.ok(b.said.some((p) => p.got > 0 && p.got === p.total), 'no progress');
+  assert.deepStrictEqual(fs.readdirSync(path.dirname(b.app)), ['Anki.app']);
+  assert.ok(b.cleaned(), 'the download was left');
+  b.close();
+});
+
+test('an Anki that fails a check is not installed', async () => {
+  const bad = [{ digest: 'sha256:' + '0'.repeat(64) }, { digest: 'none' },
+               { sick: 'codesign' }, { sick: 'spctl' }, { sick: 'ditto' },
+               { names: ['anki-26.12b1-mac-apple.dmg', 'anki-26.12b1-mac-intel.dmg'] }];
+  for (const over of bad) {
+    const b = await bare(over);
+    await assert.rejects(installAnki(b.options), undefined, JSON.stringify(over));
+    assert.ok(!fs.existsSync(b.app), JSON.stringify(over));
+    assert.ok(b.cleaned(), 'the download was left');
+    b.close();
+  }
+});
+
+test('with no Anki, one call gets it, its add-on, and starts it', async () => {
+  const b = await bare();
+  const home = path.dirname(path.dirname(b.app));
+  const anki = createAnkiApp({ helper: '/x/yomi', home, url: base, releases: b.options.url,
+                               run: b.options.run, apps: [b.app] });
+  const [once, twice] = await Promise.all([anki.prepare(), anki.prepare()]);
+  assert.deepStrictEqual(once, { ok: true, first: true });
+  assert.strictEqual(twice, once, 'asked twice, installed twice');
+  const s = await anki.status();
+  assert.deepStrictEqual([s.installed, s.addon, s.getting], [true, true, null]);
+  assert.strictEqual(b.ran.at(-1), `open ${b.app}`);
+  b.close();
 });

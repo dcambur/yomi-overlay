@@ -8,7 +8,7 @@ const cfg = require('./config.js');
 const dictionaries = require('./dictionaries.js');
 const { createAnkiApp } = require('./anki-app.js');
 const permissions = require('./permissions.js');
-const { closeSetup } = require('./setup-window.js');
+const { closeSetup, sendSetup } = require('./setup-window.js');
 const { listApps } = require('./window-list.js');
 
 /**
@@ -16,7 +16,9 @@ const { listApps } = require('./window-list.js');
  * ids)` queues downloads that share one index build.
  */
 function registerSetup({ anki, jobs, fetchDictionaries, ankiApp }) {
-  const desktop = ankiApp || createAnkiApp({ helper: OCR_BIN });
+  const desktop = ankiApp || createAnkiApp({
+    helper: OCR_BIN, report: (p) => sendSetup('setup:anki-progress', p),
+  });
 
   ipcMain.handle('setup:state', async () => {
     const screenRecording = await permissions.checkScreenRecording();

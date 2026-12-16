@@ -310,7 +310,7 @@ function register({ overlayWindow, ocrChild, eventsChild, tray, anki }) {
         return { ok: added.length > 0, added, failed, error: `${names}: ${why}` };
       }
       return { ok: true, added };
-    });
+    }, { names: dictionaries.namesOf(picked.filePaths) });
   });
 
   ipcMain.handle('dict:remove', async (_e, file) => {

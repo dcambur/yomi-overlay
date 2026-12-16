@@ -232,8 +232,15 @@ app.whenReady().then(() => {
       eventsChild.restart();
     },
   });
-  permissions.watch({ changed: () => { tray.refresh(); sendSetup('setup:changed'); },
-                      denied: openSetup });
+  permissions.watch({
+    changed: () => {
+      tray.refresh();
+      sendSetup('setup:changed');
+      // Turned on in System Settings: back to setup, which goes on from here.
+      if (permissions.screenRecording && setupOpen()) openSetup();
+    },
+    denied: openSetup,
+  });
   overlayWindow.create({
     onGiveUp: () => tray.setCapture('stopped'),
     onRevive: () => tray.setCapture('revived'),

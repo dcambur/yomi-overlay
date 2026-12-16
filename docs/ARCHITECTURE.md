@@ -52,6 +52,7 @@ test/                 run.sh: logic · pages · screen · firstrun · idle · sp
 | [app/shell/bootstrap.js](../app/shell/bootstrap.js) | the *entire* app bundle; loads the real code from this directory (§6) |
 | [app/main/index-builder.js](../app/main/index-builder.js) | Yomitan zips → `index.db` + `dictionaries.json`, in the app (§8, §13) |
 | [app/main/dictionaries.js](../app/main/dictionaries.js) | downloading and importing dictionaries (§13) |
+| [app/main/anki-download.js](../app/main/anki-download.js) | Anki itself from its own releases into Applications: digest, signature and Gatekeeper checked first |
 | [app/main/anki-app.js](../app/main/anki-app.js) | Anki on this Mac: is it there, putting AnkiConnect in it, restarting it |
 | [app/main/anki.js](../app/main/anki.js) | the AnkiConnect client and the Lapis note built from a popup card ([ANKI.md](ANKI.md)) |
 

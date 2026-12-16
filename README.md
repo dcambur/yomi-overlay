@@ -51,7 +51,7 @@ ocr/build.sh
 
 ## First run
 
-The app opens a short setup: allow Screen Recording, download Jitendex or import a dictionary of your own, choose the window you read in, and, if you use Anki, add AnkiConnect and the Lapis note type. Nothing works without Screen Recording, and only you can turn it on: setup puts the app in the list and opens the pane. Setup… in the menu bar opens it again.
+The app opens a short setup: allow Screen Recording, download Jitendex or import a dictionary of your own, choose the window you read in, and, if you want Anki cards, install Anki, AnkiConnect and the Lapis note type. Nothing works without Screen Recording, and only you can turn it on: setup puts the app in the list and opens the pane. If macOS then offers to quit the app, choose Later; it does not need a restart. Setup… in the menu bar opens it again.
 
 ## Dictionaries
 

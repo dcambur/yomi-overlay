@@ -165,7 +165,8 @@ h1 {
   text-overflow: ellipsis; white-space: nowrap;
 }
 .row small.bad { color: var(--warn); }
-.row.dim b { color: var(--ink-3); font-weight: 400; }
+.row.full { padding-block: 11px; }
+.row.full small { white-space: normal; overflow-wrap: anywhere; }
 .row .num { color: var(--ink-2); font-size: 13px; font-variant-numeric: tabular-nums; }
 label.row { cursor: pointer; }
 label.row:hover b { color: var(--amber); }
@@ -210,7 +211,10 @@ label.row:hover b { color: var(--amber); }
 }
 .foot .plain { margin: 0; text-decoration: none; }
 .plain:hover { color: var(--ink); }
-.note { margin: 12px 0 0; color: var(--warn); font-size: 13px; }
+.note, .hint { margin: 12px 0 0; font-size: 13px; overflow-wrap: anywhere; }
+.note { color: var(--warn); }
+.hint { color: var(--ink-2); }
+.hint + .plain { margin-top: 2px; }
 
 .ok { flex: 0 0 auto; width: 22px; height: 22px; color: var(--amber); }
 .ok path { stroke-dasharray: 20; }
