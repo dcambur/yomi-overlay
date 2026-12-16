@@ -72,6 +72,7 @@
      overline, and the mora before the downstep also carries a falling right
      edge. Heiban gets a rising left edge on mora 2 and no fall. */
   .pitch { font-size: 15px; color: #d3b072; }
+  #popup .term .pitch { font-size: inherit; color: inherit; }
   .pitch .m {
     display: inline-block; padding: 0 1px;
     border-top: 1.5px solid transparent;

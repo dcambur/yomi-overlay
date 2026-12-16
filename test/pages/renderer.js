@@ -487,6 +487,25 @@ async function run() {
     send('dismiss'); await settle();
   });
 
+  await test('a word written in kana is not followed by itself as its reading', async () => {
+    const head = async (base, reading, pitch = []) => {
+      const one = { ...WAGAHAI, base, pitch, freq: [] };
+      one.entries = [{ reading, dict: 'Jitendex', glosses: ['x'] }];
+      await openOn({ ...one, groups: [one] });
+      const text = await js("[...document.querySelectorAll('#popup .hd > :not(.chips)')]"
+                            + ".map((n) => n.textContent).join(' ')");
+      const high = await js("document.querySelectorAll('#popup .term .m.hi').length");
+      send('dismiss'); await settle();
+      return { text, high };
+    };
+    assert.deepStrictEqual(await head('たか', 'たか'), { text: 'たか', high: 0 });
+    assert.deepStrictEqual(await head('ネコ', 'ねこ'), { text: 'ネコ', high: 0 });
+    // Its accent is still news: drawn on the word itself.
+    assert.deepStrictEqual(await head('たか', 'たか', [{ reading: 'たか', position: 0 }]),
+                           { text: 'たか [0]', high: 1 });
+    assert.deepStrictEqual(await head('鷹', 'たか'), { text: '鷹 たか', high: 0 });
+  });
+
   await test('the popup draws dictionaries in the order settings put them', async () => {
     const one = { ...WAGAHAI, entries: [
       { reading: 'わがはい', dict: '明鏡国語辞典', glosses: ['わが-はい【吾輩】自分をさす語。'] },
