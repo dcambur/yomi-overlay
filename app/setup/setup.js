@@ -76,7 +76,7 @@
   const plain = (act, text) =>
     `<button type="button" class="plain" data-act="${act}">${text}</button>`;
   const num = (text) => `<span class="num">${text}</span>`;
-  const bar = (name, wide) => `<span class="prog${wide ? ' wide' : ''}" role="progressbar"`
+  const bar = (name) => '<span class="prog" role="progressbar"'
     + ` aria-label="${esc(name)}" data-job="${esc(name)}"><i></i></span>`;
   const row = (title, sub, end, { bad, full } = {}) =>
     `<li class="row${full ? ' full' : ''}"><span class="txt"><b>${esc(title)}</b>`
@@ -138,7 +138,7 @@
       const mb = open.reduce((sum, d) => sum + d.mb, 0);
       const started = [base, more].some((d) => busy(job(d.name))) || busy(job('import'));
       const forward = mb ? btn('download', `Download ${mb} MB`, { primary: true })
-        : btn('next', 'Continue', { primary: true, off: !haveAny() && !started });
+        : btn('next', 'Continue', { primary: true, off: started || !haveAny() });
       const list = [];
       if (mine.length) {
         list.push(row(named(mine).title, named(mine).sub, tick('own'), { full: true }));
@@ -176,6 +176,8 @@
 
     anki() {
       const skip = btn('next', 'Skip');
+      // Locked while setup is at work; waiting for Anki's own window is not that.
+      const wait = btn('next', 'Skip', { off: true });
       const view = (body, foot, sub) =>
         ({ h: 'Save words to Anki', sub, body, foot: BACK + GAP + foot });
       const LAPIS = row('Lapis cards', 'The card layout');
@@ -194,8 +196,9 @@
       if (!anki.installed && !anki.answers) {
         const rest = [connect(CONNECT), LAPIS];
         if (anki.getting) {
-          const doing = anki.getting.phase === 'downloading' ? 'Downloading…' : 'Installing…';
-          return view(rows(row('Anki', doing, bar('Anki')), ...rest), skip);
+          const early = anki.getting.phase === 'downloading';
+          return view(rows(row('Anki', early ? 'Downloading…' : 'Installing…', bar('Anki')),
+                           ...rest), early ? btn('anki-cancel', 'Cancel') : wait);
         }
         if (ui.ankiError) {
           const again = btn('anki-setup', 'Try again', { primary: true });
@@ -211,7 +214,8 @@
         const opened = ui.ankiFirst && anki.running && !anki.answers
           ? row('Anki', 'Choose a language in its window', tick('anki')) : app;
         return view(rows(opened, connect(CONNECT, anki.answers ? tick('connect') : now),
-                         row('Lapis cards', 'The card layout', anki.answers ? now : '')), skip);
+                         row('Lapis cards', 'The card layout', anki.answers ? now : '')),
+                    ui.ankiBusy === 'Adding…' ? wait : skip);
       }
       if (ui.ankiError) {
         const again = btn('anki-setup', 'Try again', { primary: true });
@@ -232,21 +236,6 @@
     },
 
     finish() {
-      if (!haveAny()) {
-        const [name, j] = Object.entries(main.jobs).find(([, v]) => busy(v))
-          || Object.entries(main.jobs)[0] || ['Jitendex', null];
-        if (busy(j)) {
-          return { h: 'Almost ready', foot: BACK, body: bar(name, true),
-                   sub: `Preparing ${name === 'import' ? named(j.names || []).title : name}` };
-        }
-        const get = btn('base', j ? 'Try again' : 'Download', { primary: true });
-        return {
-          h: 'No dictionary yet',
-          body: rows(row('Jitendex', j ? jobText(j) : 'Japanese to English', get,
-                         { bad: !!j })),
-          foot: BACK + GAP + btn('done', 'Later'),
-        };
-      }
       if (ui.tried) {
         return main.target
           ? { h: 'You’re ready', sub: 'Settings are under 読 in the menu bar.', body: '',
@@ -275,11 +264,14 @@
   const focusKey = (el) =>
     (el && step.contains(el) && el.matches(KEYED) ? Object.entries(el.dataset)[0] : null);
 
+  let reached = 0;               // the steps before this one are done, or were skipped
+  const mark = (k, i) => (k === i && !ui.tried ? 'on' : k < reached || k === i ? 'done' : '');
+
   function draw() {
     if (!main) return;
     const v = VIEW[at](), i = ORDER.indexOf(at);
     const dots = i < 0 ? '' : `<ol class="dots" aria-label="Step ${i + 1} of ${ORDER.length}">`
-      + ORDER.map((_, k) => `<li class="${k <= i ? 'on' : ''}"></li>`).join('') + '</ol>';
+      + ORDER.map((_, k) => `<li class="${mark(k, i)}"></li>`).join('') + '</ol>';
     const html = `${dots}<h1 tabindex="-1">${v.h}</h1>`
       + (v.sub ? `<p class="sub">${esc(v.sub)}</p>` : '')
       + `<div class="body">${v.body}</div><div class="foot">${v.foot}</div>`;
@@ -347,6 +339,7 @@
 
   function go(to) {
     at = to;
+    reached = Math.max(reached, ORDER.indexOf(to));
     ui.tried = false;
     clearInterval(poll);
     poll = null;
@@ -368,6 +361,8 @@
 
   async function lookAtAnki() {
     anki = await api.anki();
+    // Setup was closed and opened again while Anki was on its way.
+    if (anki.getting && !ui.ankiBusy) { ui.ankiGo = true; opening(true); }
     const adding = ui.ankiBusy === 'Adding…';
     if (anki.answers && ui.ankiGo && !anki.model && !ui.ankiError && !adding) await addLapis();
     if (anki.answers) {
@@ -454,10 +449,12 @@
       draw();
       const r = await api.ankiPrepare();
       ui.ankiBusy = '';
-      if (!r.ok) ui.ankiError = 'Couldn’t download it';
+      if (r.cancelled) ui.ankiGo = false;
+      else if (!r.ok) ui.ankiError = 'Couldn’t download it';
       else if (!r.restart) opening(r.first);
       anki = await api.anki();
     },
+    'anki-cancel'() { api.ankiCancel(); },
     async 'anki-restart'() {
       ui.ankiGo = true;
       opening();
@@ -522,6 +519,9 @@
     main = s;
     // With a dictionary already here, nothing is picked for them.
     if (haveAny()) ui.base = false;
-    go(first());
+    const start = first();
+    // All set up already: every step is done, and this is a look round.
+    if (start === 'access' && main.screenRecording) reached = ORDER.length;
+    go(start);
   });
 })();

@@ -222,3 +222,19 @@ test('with no Anki, one call gets it, its add-on, and starts it', async () => {
   assert.strictEqual(b.ran.at(-1), `open ${b.app}`);
   b.close();
 });
+
+test('cancelled while it downloads: nothing installed, and it can go again', async () => {
+  const b = await bare();
+  const home = path.dirname(path.dirname(b.app));
+  const anki = createAnkiApp({ helper: '/x/yomi', home, url: base, releases: b.options.url,
+                               run: b.options.run, apps: [b.app],
+                               report: () => { if (!b.ran.length && !gone) anki.cancel(); } });
+  let gone = false;
+  assert.deepStrictEqual(await anki.prepare(), { ok: false, cancelled: true });
+  assert.ok(!fs.existsSync(b.app));
+  assert.deepStrictEqual(b.ran, [], 'a cancelled download was opened');
+  assert.strictEqual((await anki.status()).getting, null);
+  gone = true;
+  assert.deepStrictEqual(await anki.prepare(), { ok: true, first: true });
+  b.close();
+});

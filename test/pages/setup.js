@@ -54,12 +54,12 @@ function fresh(over = {}) {
     imported: over.imported || { ok: true, added: [{}] },
   };
   asked = { allow: 0, reopen: 0, close: 0, download: [], target: null, anki: null, get: 0,
-            prepare: 0, restart: 0, lapis: 0, later: 0 };
+            prepare: 0, restart: 0, lapis: 0, later: 0, cancel: 0 };
 }
 
 function channels() {
   const on = { 'setup:allow': 'allow', 'setup:reopen': 'reopen', 'setup:close': 'close',
-               'setup:anki-get': 'get' };
+               'setup:anki-get': 'get', 'setup:anki-cancel': 'cancel' };
   for (const [ch, key] of Object.entries(on)) ipcMain.on(ch, () => { asked[key]++; });
   ipcMain.handle('setup:state', () => world.state);
   ipcMain.handle('setup:apps', () => world.apps);
@@ -116,6 +116,9 @@ async function open(over, size = {}) {
       x.textContent.trim().startsWith(${JSON.stringify(text)}) && !x.disabled)`),
     push: (p) => win.webContents.send('dict:progress', p),
     ankiPush: (p) => win.webContents.send('setup:anki-progress', p),
+    /** The marks over the step: d(one), o(n it), or - for ahead. */
+    marks: () => js(`[...document.querySelectorAll('.dots li')]
+      .map((e) => e.className[0] || '-').join('')`),
     bar: () => js("document.querySelector('.prog').style.getPropertyValue('--p')"),
     /** The mouse over the first word of the page that says `text`, the key up. */
     async pointAt(text) {
@@ -186,7 +189,14 @@ async function run() {
     await p.click('Download');
     assert.deepStrictEqual(asked.download,
                            [['jitendex'], ['jmnedict', 'kanjidic', 'jpdb', 'bccwj']]);
-    assert.ok(await p.enabled('Continue'), 'it makes the user wait for the download');
+    assert.ok(!await p.enabled('Continue'), 'on past a dictionary that is not there yet');
+    world.state.dictionaries = ['Jitendex'];
+    p.push({ job: 'Jitendex', phase: 'done' });
+    await settle();
+    assert.ok(!await p.enabled('Continue'), 'on while the extras are still coming');
+    p.push({ job: 'Extras', phase: 'error', message: 'fetch failed' });
+    await settle();
+    assert.ok(await p.enabled('Continue'), 'extras that failed keep the step shut');
   });
 
   await test('a download shows how far it is, then that it is done', async () => {
@@ -272,7 +282,7 @@ async function run() {
     const p = await open({ state: ON });
     p.push({ job: 'import', phase: 'indexing', names: ['三省堂国語辞典'] });
     await settle();
-    assert.ok(await p.enabled('Continue'), 'it makes the user wait for their own');
+    assert.ok(!await p.enabled('Continue') && !await p.enabled('Download'));
     world.state.dictionaries = ['三省堂国語辞典'];
     await p.click('Use my own');
     assert.match(await p.text(), /三省堂国語辞典/);
@@ -391,15 +401,29 @@ async function run() {
     p.ankiPush(getting);
     await settle();
     assert.strictEqual(await p.bar(), '0.250');
+    assert.ok(!await p.enabled('Skip'), 'on while Anki is coming');
+    await p.click('Cancel');
+    assert.strictEqual(asked.cancel, 1);
     p.ankiPush({ phase: 'installing' });
     await settle();
     assert.match(await p.text(), /Installing…/);
+    assert.ok(!await p.enabled('Skip') && !await p.enabled('Cancel'));
     Object.assign(world.anki, { installed: true, addon: true, running: true, getting: null });
     finish({ ok: true, first: true });
     await waitFor('the language', async () => /Choose a language/.test(await p.text()));
+    assert.ok(await p.enabled('Skip'), 'no way past an Anki waiting for its user');
     Object.assign(world.anki, { answers: true, model: false, decks: ['Default'] });
     await waitFor('the deck', async () => /Deck/.test(await p.text()));
     assert.strictEqual(asked.lapis, 1);
+  });
+
+  await test('a cancelled Anki leaves the step as it was', async () => {
+    const p = await toAnki({ installed: false }, { prepare: { ok: false, cancelled: true } });
+    ipcMain.removeHandler('setup:anki-prepare');
+    ipcMain.handle('setup:anki-prepare', () => world.prepare);
+    await p.click('Set up');
+    await waitFor('the start again', () => p.enabled('Set up'));
+    assert.ok(!/Couldn’t/.test(await p.text()) && await p.enabled('Skip'));
   });
 
   await test('Anki cannot be installed: again, or by hand', async () => {
@@ -422,21 +446,20 @@ async function run() {
     assert.ok(await p.enabled('Try again') && await p.enabled('Skip'));
   });
 
-  await test('the last step waits for a dictionary that is still being prepared', async () => {
-    const p = await open({ state: { ...ON, target: CHOSEN } });
-    await p.click('Download');
-    for (const step of ['Choose a window', 'Save words to Anki', 'Almost ready']) {
-      await p.click(step === 'Almost ready' ? 'Skip' : 'Continue');
-      await p.at(step);
-      await settle(150);
-    }
-    p.push({ job: 'Jitendex', phase: 'error', message: 'disk full' });
-    await p.at('No dictionary yet');
-    await p.click('Try again');
-    await p.at('Almost ready');
+  await test('a step done or skipped is marked so, and stays so on the way back', async () => {
+    const p = await open({ state: ON });
+    assert.strictEqual(await p.marks(), 'do---');
     world.state.dictionaries = ['Jitendex'];
     p.push({ job: 'Jitendex', phase: 'done' });
-    await p.at('Hold Shift and point at a word');
+    await settle();
+    await p.click('Continue');
+    await p.click('Skip');
+    await p.at('Save words to Anki');
+    assert.strictEqual(await p.marks(), 'dddo-');
+    await p.click('Back');
+    assert.strictEqual(await p.marks(), 'ddo--');
+    const all = await open({ state: { ...READY, target: CHOSEN } });
+    assert.strictEqual(await all.marks(), 'odddd', 'opened again with everything done');
   });
 
   await test('holding the key over a word finishes it, with the mouse still', async () => {
@@ -452,6 +475,7 @@ async function run() {
       { type: 'keyDown', keyCode: 'Shift', modifiers: ['shift'] });
     await waitFor('the card', async () => /Jitendex/.test(await p.pop()));
     await p.at('You’re ready');
+    assert.strictEqual(await p.marks(), 'ddddd');
     await p.click('Start reading');
     assert.strictEqual(asked.close, 1);
   });

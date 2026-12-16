@@ -23,6 +23,7 @@ contextBridge.exposeInMainWorld('setup', {
   ankiGet: () => ipcRenderer.send('setup:anki-get'),
   // Anki if there is none, AnkiConnect in its folder, Anki started. Never rejects.
   ankiPrepare: () => ipcRenderer.invoke('setup:anki-prepare'),
+  ankiCancel: () => ipcRenderer.send('setup:anki-cancel'),
   onAnkiProgress: (fn) => ipcRenderer.on('setup:anki-progress', (_e, p) => fn(p)),
   ankiRestart: () => ipcRenderer.invoke('setup:anki-restart'),
   ankiInstall: () => ipcRenderer.invoke('anki:install'),

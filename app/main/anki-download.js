@@ -20,8 +20,8 @@ const TOOL_TIMEOUT_MS = 180000;
 const HEADERS = { 'User-Agent': 'yomi-overlay' };
 
 /** The newest release's disk image for this Mac: {url, size, sha256}. */
-async function newest(url, arch) {
-  const signal = AbortSignal.timeout(ASK_TIMEOUT_MS);
+async function newest(url, arch, cancel) {
+  const signal = AbortSignal.any([cancel, AbortSignal.timeout(ASK_TIMEOUT_MS)]);
   const res = await fetch(url, { headers: HEADERS, signal });
   if (!res.ok) throw new Error(`Anki's releases answered ${res.status}`);
   const name = arch === 'arm64' ? /^anki-[\d.]+-mac-apple\.dmg$/
@@ -32,8 +32,9 @@ async function newest(url, arch) {
   return { url: asset.browser_download_url, size: asset.size, sha256 };
 }
 
-async function fetchTo(file, { url, size, sha256 }, report) {
+async function fetchTo(file, { url, size, sha256 }, report, cancel) {
   const stop = new AbortController();
+  const signal = AbortSignal.any([cancel, stop.signal]);
   let stall;
   const alive = () => {
     clearTimeout(stall);
@@ -43,7 +44,7 @@ async function fetchTo(file, { url, size, sha256 }, report) {
   let got = 0, told = 0;
   alive();
   try {
-    const res = await fetch(url, { headers: HEADERS, signal: stop.signal });
+    const res = await fetch(url, { headers: HEADERS, signal });
     if (!res.ok || !res.body) throw new Error(`download failed (${res.status})`);
     await pipeline(Readable.fromWeb(res.body), async function* (source) {
       for await (const chunk of source) {
@@ -56,7 +57,7 @@ async function fetchTo(file, { url, size, sha256 }, report) {
         }
         yield chunk;
       }
-    }, fs.createWriteStream(file), { signal: stop.signal });
+    }, fs.createWriteStream(file), { signal });
   } finally { clearTimeout(stall); }
   if (hash.digest('hex') !== sha256) throw new Error('the download is not what was released');
 }
@@ -77,8 +78,12 @@ function placeFor(apps) {
 /**
  * Download Anki and put it in the first of `apps` that can be written. `run`
  * runs a program: (bin, args, timeout) -> {ok}. `report` gets {phase, got, total}.
+ * `signal` ends it while it is still downloading.
  */
-async function installAnki({ run, apps, report, url = RELEASE_URL, arch = process.arch }) {
+async function installAnki({
+  run, apps, report, signal = new AbortController().signal,
+  url = RELEASE_URL, arch = process.arch,
+}) {
   const tool = async (what, bin, ...args) => {
     if (!(await run(bin, args, TOOL_TIMEOUT_MS)).ok) throw new Error(`could not ${what}`);
   };
@@ -88,7 +93,7 @@ async function installAnki({ run, apps, report, url = RELEASE_URL, arch = proces
   let mounted = false;
   try {
     const image = path.join(tmp, 'anki.dmg');
-    await fetchTo(image, await newest(url, arch), report);
+    await fetchTo(image, await newest(url, arch, signal), report, signal);
     report({ phase: 'installing' });
     fs.mkdirSync(mount);
     await tool('open the disk image', '/usr/bin/hdiutil', 'attach', '-nobrowse', '-readonly',

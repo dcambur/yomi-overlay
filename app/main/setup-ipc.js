@@ -60,6 +60,7 @@ function registerSetup({ anki, jobs, fetchDictionaries, ankiApp }) {
   });
   ipcMain.on('setup:anki-get', () => shell.openExternal(desktop.downloadPage));
   ipcMain.handle('setup:anki-prepare', () => desktop.prepare());
+  ipcMain.on('setup:anki-cancel', () => desktop.cancel());
   ipcMain.handle('setup:anki-restart', () => desktop.restart());
 }
 

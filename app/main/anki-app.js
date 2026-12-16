@@ -130,12 +130,15 @@ function createAnkiApp({
 
   let getting = null;            // how far Anki's own download is, while it runs
   let preparing = null;
+  let stop = null;               // ends that download
 
   async function prepare() {
     const first = !appPath();
     try {
       if (first) {
-        const to = await installAnki({ run, apps, url: releases, report: (p) => {
+        stop = new AbortController();
+        const { signal } = stop;
+        const to = await installAnki({ run, apps, signal, url: releases, report: (p) => {
           getting = p;
           report(p);
         } });
@@ -145,6 +148,7 @@ function createAnkiApp({
       if (!hasAddon()) await installAddon();
       await keepAwake();
     } catch (e) {
+      if (stop && stop.signal.aborted && !appPath()) return { ok: false, cancelled: true };
       logf(`[anki] ${first && !appPath() ? 'Anki' : 'AnkiConnect'}: ${e.message}`);
       return { ok: false, error: e.message };
     } finally { getting = null; }
@@ -173,6 +177,8 @@ function createAnkiApp({
       preparing = preparing || prepare().finally(() => { preparing = null; });
       return preparing;
     },
+    /** Stop getting Anki. Once it is being copied in, it is let finish. */
+    cancel() { if (stop) stop.abort(); },
     /** Quit as ⌘Q would, then start again. False if Anki did not quit. */
     async restart() {
       if (!(await run(helper, ['--quit-anki'], 25000)).ok) return { ok: false };

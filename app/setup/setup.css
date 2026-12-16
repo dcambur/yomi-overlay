@@ -15,7 +15,7 @@
   --amber-tint: #2b2720;
   --amber-glow: 0 4px 22px -6px rgba(200, 167, 106, 0.5);
   --focus: #d8b46a;
-  --warn: #d88a8a;
+  --warn: #d88a8a; --done: #8fb98a;
   --page: oklch(89% 0.032 82); --page-ink: oklch(26% 0.03 60); --page-ruby: oklch(46% 0.035 60);
   --shade: linear-gradient(rgba(27, 26, 31, 0.92), rgba(38, 36, 44, 0.86));
   --hit: rgba(255, 214, 0, 0.3); --hit-edge: rgba(255, 190, 0, 0.55); --box: oklch(62% 0.12 65 / 0.6);
@@ -136,6 +136,7 @@ button, select, input { font: inherit; color: inherit; }
   transition: background-color 420ms var(--ease);
 }
 .dots li.on { background: var(--amber); }
+.dots li.done { background: var(--done); }
 h1:focus-visible { outline: none; }
 h1 {
   margin: 0; font-size: 30px; font-weight: 600; line-height: 1.15; letter-spacing: -0.022em;
@@ -216,7 +217,7 @@ label.row:hover b { color: var(--amber); }
 .hint { color: var(--ink-2); }
 .hint + .plain { margin-top: 2px; }
 
-.ok { flex: 0 0 auto; width: 22px; height: 22px; color: var(--amber); }
+.ok { flex: 0 0 auto; width: 22px; height: 22px; color: var(--done); }
 .ok path { stroke-dasharray: 20; }
 .ok.new path { animation: draw 420ms var(--ease) both; }
 @keyframes draw { from { stroke-dashoffset: 20; } to { stroke-dashoffset: 0; } }
@@ -228,7 +229,6 @@ label.row:hover b { color: var(--amber); }
   position: absolute; inset: 0; border-radius: inherit; background: var(--amber-hi);
   transform-origin: left; transform: scaleX(var(--p, 0)); transition: transform 200ms linear;
 }
-.prog.wide { width: 100%; }
 select {
   min-height: 36px; max-width: 190px; padding: 0 10px; border: 1px solid var(--frost-line);
   border-radius: 8px; background: var(--frost);
