@@ -379,14 +379,14 @@
     });
   });
 
-  // Point the download buttons at the newest release's zip.
+  // Point the download buttons at the newest release's DMG.
   fetch('https://api.github.com/repos/dcambur/yomi-overlay/releases/latest', { headers: { Accept: 'application/vnd.github+json' } })
     .then((r) => (r.ok ? r.json() : null))
     .then((rel) => {
       if (!rel) return;
-      const zip = (rel.assets || []).find((a) => /arm64\.zip$/.test(a.name));
-      if (zip) document.querySelectorAll('[data-download]').forEach((a) => { a.href = zip.browser_download_url; });
-      document.querySelectorAll('[data-version]').forEach((n) => { n.textContent = rel.tag_name.replace(/^v/, ''); });
+      const dmg = (rel.assets || []).find((a) => /arm64\.dmg$/.test(a.name));
+      if (dmg) document.querySelectorAll('[data-download]').forEach((a) => { a.href = dmg.browser_download_url; });
+      document.querySelectorAll('[data-version]').forEach((n) => { n.textContent = `Version ${rel.tag_name.replace(/^v/, '')}. `; });
     })
     .catch(() => {});
 })();

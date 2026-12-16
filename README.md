@@ -126,4 +126,4 @@ MIT, see [LICENSE](LICENSE). app/vendor/jp-verbs/ comes from [mistval/jp-verb-de
 
 No dictionary data is redistributed here. Jitendex, JMnedict and KANJIDIC carry their own licenses, and commercial dictionaries are yours to supply.
 
-This is a personal-use tool. The loader-outside-the-bundle trick that keeps permissions alive isn't distribution-safe, and there's no notarization and no updater.
+This is a personal-use tool. The loader-outside-the-bundle trick that keeps permissions alive isn't distribution-safe, and there's no updater.
