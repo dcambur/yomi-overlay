@@ -263,8 +263,7 @@
   let drawn = '', drawnAt = '';
   // What to find again after the step is redrawn under the keyboard.
   const KEYED = '[data-act],[data-check],[data-app],[data-deck]';
-  const focusKey = (el) =>
-    (el && step.contains(el) && el.matches(KEYED) ? Object.entries(el.dataset)[0] : null);
+  const focusKey = (el) => (el.matches(KEYED) ? Object.entries(el.dataset)[0] : null);
 
   let reached = 0;               // the steps before this one are done, or were skipped
   const mark = (k, i) => (k === i && !ui.tried ? 'on' : k < reached || k === i ? 'done' : '');
@@ -280,7 +279,8 @@
     const same = html.replace(/ok new"/g, 'ok"');
     const here = at + ui.tried;
     if (same !== drawn) {
-      const kept = focusKey(document.activeElement);
+      const focused = step.contains(document.activeElement);
+      const kept = focused && focusKey(document.activeElement);
       const scroll = step.querySelector('.body') ? step.querySelector('.body').scrollTop : 0;
       step.innerHTML = html;
       const moved = here !== drawnAt;
@@ -289,8 +289,8 @@
       if (!moved) {
         step.querySelector('.body').scrollTop = scroll;
         const again = kept && [...step.querySelectorAll(`[data-${kept[0]}]`)]
-          .find((el) => el.dataset[kept[0]] === kept[1]);
-        if (again) again.focus({ preventScroll: true });
+          .find((el) => el.dataset[kept[0]] === kept[1] && !el.disabled);
+        if (focused) (again || step.querySelector('h1')).focus({ preventScroll: true });
       }
       step.querySelectorAll('.ok').forEach((el) => ticked.add(el.dataset.ok));
       drawn = same;
@@ -418,6 +418,7 @@
     reopen() { api.reopen(); },
     back() { go(ORDER[ORDER.indexOf(at) - 1]); },
     async next() {
+      const from = at;
       if (at === 'window' && !sameApp(ui.target, main.target)) {
         const { bundle, app } = ui.target;
         const target = { bundle: bundle || null, app: bundle ? null : app,
@@ -426,7 +427,8 @@
         main.target = target;
       }
       if (at === 'anki' && ankiReady()) api.saveAnki({ enabled: true, deck: ui.deck });
-      go(ORDER[ORDER.indexOf(at) + 1]);
+      // Pressed twice, the second finds the step already left.
+      if (at === from) go(ORDER[ORDER.indexOf(from) + 1]);
     },
     // No window yet: setup stops opening by itself for it, and the menu offers it.
     later() {

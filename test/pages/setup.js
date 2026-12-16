@@ -223,6 +223,13 @@ async function run() {
     assert.match(await p.text(), /Jitendex\s+Downloading…/);
   });
 
+  await test('the keyboard is not left nowhere when its button goes', async () => {
+    const p = await open({ state: ON });
+    await p.js("document.querySelector('[data-act=\"download\"]').focus()");
+    await p.click('Download');
+    assert.strictEqual(await p.js('document.activeElement.tagName'), 'H1');
+  });
+
   await test('a first dictionary without the word: the next one draws the card', async () => {
     const p = await open({ state: ON });
     const known = world.answer;
@@ -341,6 +348,16 @@ async function run() {
     const game = { bundle: null, app: 'Game.exe', windowId: null, label: 'Game.exe' };
     assert.deepStrictEqual(asked.target, game);
     await p.at('Save words to Anki');
+  });
+
+  await test('Continue pressed twice goes on one step', async () => {
+    const p = await open({ state: READY });
+    await waitFor('the apps', async () => /Reader/.test(await p.text()));
+    await p.click('Reader');
+    await p.js(`(() => { const b = document.querySelector('[data-act="next"]');
+      b.click(); b.click(); })()`);
+    await settle(200);
+    assert.strictEqual(await p.h(), 'Save words to Anki');
   });
 
   await test('many apps open: the list scrolls, the window and its buttons stay', async () => {
