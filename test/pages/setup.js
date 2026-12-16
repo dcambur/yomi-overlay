@@ -181,6 +181,16 @@ async function run() {
     await p.at('Add a dictionary');
   });
 
+  await test('once the permission is there, it is not asked about again', async () => {
+    const p = await open({ state: { ...READY, target: CHOSEN } });
+    assert.strictEqual(await p.h(), 'Allow access');
+    let times = 0;
+    ipcMain.removeHandler('setup:state');
+    ipcMain.handle('setup:state', () => { times++; return world.state; });
+    await settle(2000);
+    assert.strictEqual(times, 0, `asked ${times} times in 2 s, a helper started for each`);
+  });
+
   await test('reopened half-way, it picks up at the first step left', async () => {
     assert.strictEqual(await (await open({ state: ON })).h(), 'Add a dictionary');
     assert.strictEqual(await (await open({ state: READY })).h(), 'Choose a window');
@@ -500,6 +510,23 @@ async function run() {
     await p.click('Set up');
     await waitFor('the reason', async () => /Couldn’t download it/.test(await p.text()));
     assert.ok(await p.enabled('Try again') && await p.enabled('Skip'));
+  });
+
+  await test('a slow Anki is asked one question at a time', async () => {
+    const p = await toAnki({ running: true, addon: true });
+    let now = 0, most = 0;
+    ipcMain.removeHandler('setup:anki');
+    ipcMain.handle('setup:anki', async () => {
+      most = Math.max(most, ++now);
+      await settle(3000);              // what AnkiConnect is given to answer (anki.js)
+      now--;
+      return world.anki;
+    });
+    await settle(4300);
+    ipcMain.removeHandler('setup:anki');
+    ipcMain.handle('setup:anki', () => world.anki);
+    assert.strictEqual(most, 1, `${most} at once`);
+    assert.ok(await p.enabled('Skip'));
   });
 
   await test('a step done or skipped is marked so, and stays so on the way back', async () => {

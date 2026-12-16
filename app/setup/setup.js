@@ -333,7 +333,7 @@
 
   // --- moving ---------------------------------------------------------------------
 
-  let poll = null;
+  let poll = null, visit = 0;
   async function look() {
     if (at === 'window') {
       apps = await api.apps();
@@ -344,16 +344,22 @@
     draw();
   }
 
+  /** Look, and again a while after each answer: a slow one is not asked over. */
+  async function watch(mine) {
+    try { await look(); } finally {
+      // Once it is there, the main process says if the permission goes.
+      const settled = (at === 'access' || at === 'lost') && main.screenRecording;
+      if (mine === visit && !settled) poll = setTimeout(watch, POLL_MS[at], mine);
+    }
+  }
+
   function go(to) {
     at = to;
     reached = Math.max(reached, ORDER.indexOf(to));
     ui.tried = false;
-    clearInterval(poll);
-    poll = null;
-    if (POLL_MS[at]) {
-      look();
-      poll = setInterval(look, POLL_MS[at]);
-    }
+    clearTimeout(poll);
+    visit++;
+    if (POLL_MS[at]) watch(visit);
     draw();
   }
 
