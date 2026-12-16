@@ -67,13 +67,18 @@ jobs:
       SIGNED: ${{ secrets.MACOS_CERT_P12 != '' }}
       VERSION: ${{ needs.version.outputs.version }}
       APP: /tmp/release/Yomi Overlay-darwin-arm64/Yomi Overlay.app
+      DMG: dist/Yomi-Overlay-${{ needs.version.outputs.version }}-arm64.dmg
     steps:
       - uses: actions/checkout@v7
+        # The build runs code from npm, which has no business with the token.
+        with: { persist-credentials: false }
       - uses: actions/setup-node@v7
         with: { node-version: '22' }
 
       - name: Build the app
-        run: APP_VERSION="${VERSION#v}" tools/build-release.sh
+        run: |
+          npm ci --prefix app
+          APP_VERSION="${VERSION#v}" tools/build-release.sh
 
       - name: Sign
         if: env.SIGNED == 'true'
@@ -97,39 +102,34 @@ jobs:
             | awk '/Developer ID Application/ && !id { id = $2 } END { print id }')"
           [ -n "$ID" ] || { echo "::error::MACOS_CERT_P12 holds no valid Developer ID"; exit 1; }
           tools/sign-release.sh "$APP" "$ID"
+          echo "SIGN_ID=$ID" >> "$GITHUB_ENV"
 
-      - name: Notarize
+      # Twice: the app carries its own approval once it is out of the DMG, so the
+      # first launch works offline too.
+      - name: Notarize the app
+        if: env.SIGNED == 'true'
+        env:
+          NOTARY_KEY: ${{ secrets.APPLE_NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER }}
+        run: tools/notarize.sh "$APP"
+
+      - name: Package
+        run: mkdir -p dist && tools/make-dmg.sh "$APP" "$DMG"
+
+      - name: Sign and notarize the DMG
         if: env.SIGNED == 'true'
         env:
           NOTARY_KEY: ${{ secrets.APPLE_NOTARY_KEY }}
           NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
           NOTARY_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER }}
         run: |
-          set -euo pipefail
-          KEY="$RUNNER_TEMP/notary.p8"
-          printf '%s' "$NOTARY_KEY" | base64 --decode > "$KEY"
-          AUTH=(--key "$KEY" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER")
-          ditto -c -k --keepParent "$APP" "$RUNNER_TEMP/notarize.zip"
-          xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" --wait --timeout 30m \
-            "${AUTH[@]}" --output-format json > "$RUNNER_TEMP/notary.json" || true
-          cat "$RUNNER_TEMP/notary.json"
-          # A rejection names each file only in its log, so print that and stop.
-          if [ "$(jq -r .status "$RUNNER_TEMP/notary.json")" != "Accepted" ]; then
-            xcrun notarytool log "$(jq -r .id "$RUNNER_TEMP/notary.json")" "${AUTH[@]}" || true
-            echo "::error::Apple did not notarize this build"; exit 1
-          fi
-          rm "$KEY"
-          xcrun stapler staple "$APP"
-          xcrun stapler validate "$APP"
-
-      - name: Package
-        run: |
           set -e
-          mkdir -p dist
-          # ditto, not zip: it preserves the symlinks and extended attributes
-          # inside a .app, and a zip(1) round-trip breaks the code signature.
-          ditto -c -k --keepParent "$APP" "dist/Yomi-Overlay-${VERSION}-arm64.zip"
-          cd dist && shasum -a 256 -- * > SHA256SUMS && cat SHA256SUMS
+          codesign --sign "$SIGN_ID" --timestamp "$DMG"
+          tools/notarize.sh "$DMG"
+
+      - name: Checksum
+        run: cd dist && shasum -a 256 -- *.dmg | tee SHA256SUMS
 
       - uses: actions/upload-artifact@v7
         with:
@@ -159,7 +159,8 @@ jobs:
           EOF
           fi
           { cat <<'EOF'
-          Apple silicon only. Unzip into `/Applications` and launch it.
+          Apple silicon only. Open the DMG, drag the app to Applications and
+          launch it from there.
 
           ## First run
 

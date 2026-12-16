@@ -12,6 +12,7 @@
   "license": "MIT",
   "type": "commonjs",
   "devDependencies": {
+    "@electron/packager": "20.3.1",
     "electron": "^45.7.0"
   }
 }

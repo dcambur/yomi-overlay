@@ -90,11 +90,8 @@ here should not be able to manage the rest of the Apple account.
 
 ## What gets released
 
-An Apple-silicon `.app` with the freely-licensed dictionaries inside
-(Jitendex, JMnedict, KANJIDIC, Wiktionary JA→JA, JPDB and BCCWJ frequency), plus
-`SHA256SUMS`. Commercial dictionaries are never published —
-[build-release.sh](../tools/build-release.sh) refuses to package an index whose
-manifest names one, so this cannot happen by forgetting.
+A DMG for Apple silicon, plus `SHA256SUMS`. It contains no dictionary: the app
+downloads the free ones, or imports your own, from its settings window.
 
-Releases are built on a runner rather than a laptop for that reason: a clean
-checkout can only obtain the free set, so the index is free by construction.
+The tool that packages the app is pinned in `app/package-lock.json`, so a build
+never picks up a new version of it by itself. Dependabot proposes updates.

@@ -37,7 +37,7 @@ echo "==> Building the Swift capture helper"
 
 echo "==> Packaging the loader shell (Electron $ELECTRON_VERSION)"
 rm -rf "$OUT"
-npx --yes @electron/packager "$SHELL_DIR" "$APP_NAME" \
+"$APP_DIR/node_modules/.bin/electron-packager" "$SHELL_DIR" "$APP_NAME" \
   --platform=darwin --arch=arm64 \
   --electron-version="$ELECTRON_VERSION" \
   --app-bundle-id=local.yomioverlay \
