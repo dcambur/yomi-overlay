@@ -1,12 +1,16 @@
 name: CI
 
+# Not on a push to main: release.yml calls this there.
 on:
-  push:
-    branches: [main]
   pull_request:
   workflow_dispatch:
   # So release.yml can require these exact checks rather than copy them.
   workflow_call:
+    inputs:
+      linux_only:
+        description: 'Leave the Mac job to the caller'
+        type: boolean
+        default: false
 
 # A second push to a PR makes the first run pointless.
 concurrency:
@@ -21,8 +25,23 @@ jobs:
   checks:
     name: lint, unit tests, conventions
     runs-on: ubuntu-latest
+    outputs:
+      mac: ${{ steps.files.outputs.mac }}
     steps:
       - uses: actions/checkout@v7
+        with: { fetch-depth: 2 }   # a PR's merge commit and its base
+      # GitHub's free Macs can take 15 minutes to get, so text does not ask for one.
+      - id: files
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          FILES="$(git diff --name-only HEAD^1 HEAD)"
+          if grep -qvE '^(docs|site)/|\.md$|^LICENSE$' <<< "$FILES"; then
+            echo "mac=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "mac=false" >> "$GITHUB_OUTPUT"
+            echo "Only text changed: the Mac job is skipped."
+          fi
       - uses: actions/setup-node@v7
         with: { node-version: '22', cache: npm }
 
@@ -70,6 +89,9 @@ jobs:
   # swift-format runs in the pre-commit hook instead (tools/lint.sh swift).
   swift:
     name: build yomi
+    # After the quick checks, so a lint error does not cost a Mac either.
+    needs: checks
+    if: needs.checks.outputs.mac != 'false' && !inputs.linux_only
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
@@ -85,14 +107,4 @@ jobs:
           npm ci --prefix app
           test/run.sh pages
       - name: The commands the golden harness cannot see
-        # golden.sh needs test/gt/ (~200 MB, gitignored) AND is machine-local:
-        # Vision's model version differs between macOS releases, so a byte-exact
-        # baseline recorded on a laptop cannot be reproduced on a runner. These
-        # four paths need no corpus and no permission, and they are where the
-        # multi-line string literals live.
-        run: |
-          set -e
-          ./bin/yomi --help > /dev/null
-          ./bin/yomi --check-permission || true   # exits 3 without the grant
-          ./bin/yomi --list-all | python3 -c 'import json,sys; json.load(sys.stdin)'
-          echo "CLI paths OK"
+        run: test/cli.sh
