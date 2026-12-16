@@ -56,6 +56,10 @@
     if (name === 'import') return j.phase === 'indexing' ? part(j) : 0;
     return j.phase === 'indexing' ? 0.6 + part(j) * 0.4 : part(j) * 0.6;
   }
+  const JOB = { base: 'Jitendex', extra: 'Extras' };
+  const done = (id) => (id === 'base' ? have('Jitendex') : haveExtras());
+  /** What Download gets: ticked, not here, and not asked for already. */
+  const wanted = () => Object.keys(JOB).filter((id) => ui[id] && !done(id) && !job(JOB[id]));
   /** One dictionary by its name, several by how many and which. */
   const named = (names) => (names.length > 1
     ? { title: `${names.length} dictionaries`, sub: names.join(', ') }
@@ -101,9 +105,9 @@
       + (main.screenRecording ? '' : plain('reopen', 'Already on? Reopen the app')));
 
   /** One dictionary, or the extras: a box to tick, its progress, or done. */
-  function dictionaryRow({ id, name, title, sub, done, mb }) {
-    const j = job(name);
-    if (done) return row(title, sub, tick(id));
+  function dictionaryRow({ id, title, sub, mb }) {
+    const name = JOB[id], j = job(name);
+    if (done(id)) return row(title, sub, tick(id));
     if (j && j.phase === 'error') {
       return row(title, jobText(j), btn(id, 'Try again'), { bad: true });
     }
@@ -128,15 +132,13 @@
 
     dict() {
       const mine = own();
-      const base = { id: 'base', name: 'Jitendex', title: 'Jitendex',
-                     sub: 'Japanese to English',
-                     done: have('Jitendex'), mb: size(main.catalogue.slice(0, 1)) };
-      const more = { id: 'extra', name: 'Extras', title: 'Extras',
-                     sub: 'Names, kanji and word frequency', done: haveExtras(),
+      const base = { id: 'base', title: 'Jitendex', sub: 'Japanese to English',
+                     mb: size(main.catalogue.slice(0, 1)) };
+      const more = { id: 'extra', title: 'Extras', sub: 'Names, kanji and word frequency',
                      mb: size(extras()) };
-      const open = [base, more].filter((d) => !d.done && !job(d.name) && ui[d.id]);
-      const mb = open.reduce((sum, d) => sum + d.mb, 0);
-      const started = [base, more].some((d) => busy(job(d.name))) || busy(job('import'));
+      const get = wanted();
+      const mb = [base, more].reduce((sum, d) => sum + (get.includes(d.id) ? d.mb : 0), 0);
+      const started = [JOB.base, JOB.extra, 'import'].some((name) => busy(job(name)));
       const forward = mb ? btn('download', `Download ${mb} MB`, { primary: true })
         : btn('next', 'Continue', { primary: true, off: started || !haveAny() });
       const list = [];
@@ -307,7 +309,7 @@
     }
   }
 
-  let stageNow = '';
+  let stageNow = '', sampled = 0;   // and how many dictionaries its card was looked up in
   function stage() {
     const [sign, name] = KEYS[main.trigger.modifier];
     const ok = main.screenRecording;
@@ -319,7 +321,11 @@
     const card = !ok || (at !== 'dict' && at !== 'anki') ? 'none'
       : !haveAny() ? 'blank' : at === 'anki' && ankiReady() ? 'anki' : 'entry';
     const want = `${card}:${at === 'finish'}`;
-    if (want === stageNow) return;
+    // A new dictionary can have the word the others did not.
+    const more = card === 'entry' && main.dictionaries.length !== sampled
+      && !window.popupView.visible();
+    sampled = main.dictionaries.length;
+    if (want === stageNow && !more) return;
     stageNow = want;
     if (card === 'none') page.hide(); else if (card === 'blank') page.blank();
     else page.sample(card === 'anki' ? ui.deck : null);
@@ -395,8 +401,7 @@
   // --- what the buttons do ----------------------------------------------------------
 
   function fetchOne(id) {
-    const name = id === 'base' ? 'Jitendex' : 'Extras';
-    main.jobs[name] = { phase: 'queued' };
+    main.jobs[JOB[id]] = { phase: 'queued' };
     api.download(id === 'base' ? ['jitendex'] : extras().map((c) => c.id));
   }
 
@@ -433,8 +438,7 @@
     extra() { fetchOne('extra'); },
     download() {
       ui.note = '';
-      if (ui.base && !have('Jitendex')) fetchOne('base');
-      if (ui.extra && !haveExtras()) fetchOne('extra');
+      wanted().forEach(fetchOne);
     },
     async own() {
       ui.note = '';

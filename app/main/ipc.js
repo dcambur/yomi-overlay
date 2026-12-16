@@ -257,23 +257,28 @@ function register({ overlayWindow, ocrChild, eventsChild, tray, anki }) {
   const fetchDictionaries = (job, ids) => enqueue(job, async (report) => {
     const mb = (id) => dictionaries.CATALOGUE.find((c) => c.id === id).mb;
     const total = ids.reduce((sum, id) => sum + mb(id), 0);
-    let before = 0;
-    // Trying again keeps what a download that failed half-way had finished.
-    const have = new Set(dictionaries.catalogue().filter((c) => c.installed).map((c) => c.id));
+    let before = 0, added = false, failure = null;
+    report({ phase: 'downloading', got: 0, total });
     try {
+      // Trying again keeps what a download that failed half-way had finished.
+      const have = new Set(dictionaries.catalogue().filter((c) => c.installed)
+        .map((c) => c.id));
       for (const id of ids) {
         const progress = (p) => report({
           phase: 'downloading', total,
           got: before + mb(id) * (p.total ? p.got / p.total : 0),
         });
-        if (!have.has(id)) await dictionaries.download(id, progress);
+        if (!have.has(id)) { await dictionaries.download(id, progress); added = true; }
         before += mb(id);
       }
-      await rebuildAndReopen(job, report);
-    } catch (e) {
-      logf(`[dict] ${job} failed: ${e.message}`);
-      report({ phase: 'error', message: e.message });
-    }
+    } catch (e) { failure = e; }
+    // Index whatever did arrive, as an import does.
+    try {
+      if (added || !failure) await rebuildAndReopen(job, report);
+    } catch (e) { failure = failure || e; }
+    if (!failure) return;
+    logf(`[dict] ${job} failed: ${failure.message}`);
+    report({ phase: 'error', message: failure.message });
   });
   registerSetup({ anki, jobs, fetchDictionaries });
 

@@ -210,6 +210,33 @@ async function run() {
     assert.ok(await p.enabled('Continue'), 'extras that failed keep the step shut');
   });
 
+  await test('extras added while Jitendex is coming: asked for once each', async () => {
+    const p = await open({ state: ON });
+    await p.click('Download 37 MB');
+    p.push({ job: 'Jitendex', phase: 'downloading', got: 5, total: 37 });
+    await settle();
+    await p.js("document.querySelector('[data-check=\"extra\"]').click()");
+    await settle();
+    await p.click('Download 36 MB');
+    assert.deepStrictEqual(asked.download,
+                           [['jitendex'], ['jmnedict', 'kanjidic', 'jpdb', 'bccwj']]);
+    assert.match(await p.text(), /Jitendex\s+Downloading…/);
+  });
+
+  await test('a first dictionary without the word: the next one draws the card', async () => {
+    const p = await open({ state: ON });
+    const known = world.answer;
+    world.answer = () => null;
+    world.state.dictionaries = ['JPDB'];
+    p.push({ job: 'import', phase: 'done' });
+    await settle();
+    assert.strictEqual(await p.pop(), '');
+    world.answer = known;
+    world.state.dictionaries = ['JPDB', 'Jitendex'];
+    p.push({ job: 'Jitendex', phase: 'done' });
+    await waitFor('the card', async () => /うまれる/.test(await p.pop()));
+  });
+
   await test('a download shows how far it is, then that it is done', async () => {
     const p = await open({ state: ON });
     await p.click('Download');
