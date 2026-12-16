@@ -18,10 +18,12 @@ struct Main {
         let nsApp = NSApplication.shared
         nsApp.setActivationPolicy(.accessory)
 
-        // These four need no ScreenCaptureKit call, and must run before one:
+        // These need no ScreenCaptureKit call, and must run before one:
         // without Screen Recording permission SCShareableContent stalls for
         // seconds before failing, which made the settings picker look hung.
         if opts.checkPerm { runPermissionCheck() }
+        if opts.requestPerm { runPermissionRequest() }
+        if opts.quitAnki { await runQuitAnkiCommand() }
         if let imgPath = opts.imagePath { await runImageCommand(opts, path: imgPath) }
         if opts.events { await runEventsCommand(opts) }
         if opts.listAll { runListAllCommand() }

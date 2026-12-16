@@ -12,6 +12,8 @@ struct Options {
     var listAll = false
     var events = false
     var checkPerm = false
+    var requestPerm = false
+    var quitAnki = false
     var dumpPath: String?
     // Recognize a PNG from disk instead of capturing. Exists for the CER
     // harness (test/cer.py) and engine head-to-heads: same recognizer, same
@@ -53,6 +55,8 @@ func parseArgs() -> Options {
         case "--list-all": o.listAll = true
         case "--events": o.events = true
         case "--check-permission": o.checkPerm = true
+        case "--request-permission": o.requestPerm = true
+        case "--quit-anki": o.quitAnki = true
         case "--dump":
             o.dumpPath = it.next()
         case "--image":
@@ -95,7 +99,7 @@ func parseArgs() -> Options {
 
                   --list          list matching windows and exit
                   --list-all      list every capturable window as JSON and exit
-                  --events        stream global modifier/click events as NDJSON
+                  --events        stream global modifier presses as NDJSON
                   --modifier NAME shift|control|option|command (default shift)
                   --dump PATH     write the captured frame to a PNG (diagnostics)
                   --image PATH    recognize a PNG from disk instead of capturing
@@ -106,6 +110,8 @@ func parseArgs() -> Options {
                                   vote per character (default 3; 0/1 disables)
                   --vote-every N  vote on every Nth unchanged pass (default 2)
                   --check-permission  report Screen Recording status as JSON
+                  --request-permission  ask macOS for Screen Recording
+                  --quit-anki     ask Anki to quit and wait until it has
                   --bundle ID     target an app by bundle id (repeatable)
                   --app NAME      target an app that has no bundle id, by name (repeatable)
                   --window ID     target one specific window id; with --bundle or

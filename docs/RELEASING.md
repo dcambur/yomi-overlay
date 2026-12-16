@@ -46,7 +46,7 @@ The next merge continues from there.
 
 **Nothing** — prefix the title `docs:` or `chore:`. Worth doing on purpose: a
 release is a download for everyone, and an unsigned one also makes users grant
-Screen Recording and Accessibility again. A README fix should not cost that.
+Screen Recording again. A README fix should not cost that.
 
 ## There is no digit rollover
 

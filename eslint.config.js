@@ -40,6 +40,7 @@ const NODE = {
   setInterval: 'readonly', clearInterval: 'readonly', setImmediate: 'readonly',
   URL: 'readonly', TextDecoder: 'readonly', TextEncoder: 'readonly',
   structuredClone: 'readonly', fetch: 'readonly', AbortController: 'readonly',
+  AbortSignal: 'readonly',
   WebSocket: 'readonly',
   // The fetch-family globals Electron's main process answers protocol
   // requests with (protocol.handle).
@@ -124,7 +125,7 @@ module.exports = [
   // Page scripts: classic scripts sharing one global scope, so a name defined
   // in one file is legitimately used in another (see index.html's load order).
   {
-    files: ['app/renderer/**/*.js', 'app/settings/**/*.js'],
+    files: ['app/renderer/**/*.js', 'app/settings/**/*.js', 'app/setup/**/*.js'],
     languageOptions: {
       sourceType: 'script',
       // Page scripts hang their exports on `window` and read them back off it,

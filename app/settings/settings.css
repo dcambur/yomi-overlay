@@ -478,6 +478,25 @@ input[type=text] {
   font-size: 12px;
 }
 
+/* The app's own list, under the control: macOS puts its menu on top of it. */
+select, ::picker(select) { appearance: base-select; }
+select { display: flex; align-items: center; gap: 8px; padding-left: 9px; min-height: 26px; }
+select:hover, select:open { border-color: var(--line-hover); }
+select::picker-icon {
+  content: ''; width: 5px; height: 5px; margin: -3px 3px 0 auto;
+  border: solid var(--text-soft); border-width: 0 1.5px 1.5px 0; rotate: 45deg;
+}
+::picker(select) {
+  min-width: anchor-size(width); margin: 4px 0; padding: 4px;
+  border: 1px solid var(--line-control); border-radius: 8px; background: var(--surface-tab);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5); position-area: block-end span-inline-start;
+  position-try-order: normal;
+}
+option { min-height: 26px; padding: 0 9px; border-radius: 5px; outline: none; font-size: 12px; }
+option::checkmark { display: none; }
+option:checked { color: var(--accent-bright); }
+option:hover, option:focus-visible { background: var(--line-control); }
+
 input[type=number] { width: 80px; }
 input[type=text] { width: 200px; }
 

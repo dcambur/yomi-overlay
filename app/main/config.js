@@ -36,10 +36,12 @@ const DEFAULT_ANKI = {
 };
 
 const DEFAULTS = {
-  // Until a target is chosen (targetChosen), settings opens at launch.
+  // Until a target is chosen (targetChosen) or put off (windowLater), setup
+  // opens at launch.
   // `app` is the target's name, set only for an app that has no bundle id — a
   // CrossOver .exe is a bare executable — and yomi follows it with --app.
   target: { bundle: 'com.amazon.Lassen', app: null, windowId: null, label: 'Amazon Kindle' },
+  windowLater: false,
   interval: 0.6,
   trigger: DEFAULT_TRIGGER,
   // Which recognizer yomi uses: 'auto' prefers Live Text (private
@@ -209,7 +211,7 @@ function save(next) {
   return load();
 }
 
-/** Whether a target was ever chosen. Until one is, settings opens at launch. */
+/** Whether a target was ever chosen: the default one was not. */
 function targetChosen() {
   load();
   return !!chosen.target;

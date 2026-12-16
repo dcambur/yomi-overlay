@@ -1,0 +1,258 @@
+/* The setup window: on the left a page that comes alive as the app can do more,
+ * on the right one thing to do. Nothing is inline in setup.html, so the page
+ * runs under the overlay's policy; every colour is a token named for its role.
+ */
+
+:root {
+  color-scheme: dark;
+  /* Settings' palette, and the popup's (popup.css) for the card on the page. */
+  --bg: #1b1a1f; --bg-low: #211f27;
+  --ink: #e8e4dc; --ink-2: #b9b2a1;
+  --line: #33313a;
+  --frost: #2d2a34; --frost-hi: #3d3a45; --frost-line: #3d3a45;
+  --raise: #26242c;
+  --amber: #c8a76a; --amber-hi: #d8b46a; --amber-line: #c8a76a; --on-amber: #241f16;
+  --amber-tint: #2b2720;
+  --amber-glow: 0 4px 22px -6px rgba(200, 167, 106, 0.5);
+  --focus: #d8b46a;
+  --warn: #d88a8a; --done: #8fb98a;
+  --page: oklch(89% 0.032 82); --page-ink: oklch(26% 0.03 60); --page-ruby: oklch(46% 0.035 60);
+  --shade: linear-gradient(rgba(27, 26, 31, 0.92), rgba(38, 36, 44, 0.86));
+  --hit: rgba(255, 214, 0, 0.3); --hit-edge: rgba(255, 190, 0, 0.55);
+  --box: oklch(62% 0.12 65 / 0.6);
+  --pop-bar: rgba(255, 255, 255, 0.11);
+  --key: oklch(96% 0.012 85); --key-ink: oklch(30% 0.03 60); --key-edge: oklch(62% 0.04 70);
+  --sans: -apple-system, system-ui, sans-serif;
+  --jp: "Hiragino Mincho ProN", "Noto Serif JP", serif;
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --pop-shadow: 0 10px 34px rgba(0, 0, 0, 0.5);
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; height: 100vh; overflow: hidden;
+  background: linear-gradient(var(--bg) 30%, var(--bg-low)); color: var(--ink);
+  font: 400 14px/1.45 var(--sans); cursor: default;
+  -webkit-font-smoothing: antialiased; -webkit-user-select: none; user-select: none;
+}
+button, select, input { font: inherit; color: inherit; }
+:focus { outline: none; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* The strip the window buttons sit on, and the window is dragged by. */
+.strip { height: 28px; -webkit-app-region: drag; }
+/* The row is held to the window: a long list scrolls in .body, the buttons stay. */
+.win {
+  display: grid; grid-template: minmax(0, 1fr) / 440px minmax(0, 1fr);
+  height: calc(100vh - 28px);
+}
+
+/* Left: the page that comes alive */
+.stage {
+  position: relative; margin: 4px 0 12px 12px; overflow: hidden; border-radius: 10px;
+  background: var(--page); color: var(--page-ink);
+}
+.page {
+  position: absolute; top: 30px; right: 26px; bottom: 30px; left: 20px;
+  writing-mode: vertical-rl; font: 400 22px/2.05 var(--jp); letter-spacing: 0.04em;
+  transition: filter 900ms var(--ease);
+}
+.page p { margin: 0; text-indent: 1em; }
+.page rt { color: var(--page-ruby); font-size: 0.48em; letter-spacing: 0; }
+.g.hit {
+  border-radius: 2px;
+  background: var(--hit);
+  box-shadow: inset 0 0 0 1px var(--hit-edge);
+}
+.shade {
+  position: absolute; inset: 0; background: var(--shade);
+  transition: opacity 900ms var(--ease); pointer-events: none;
+}
+.stage[data-lit="no"] .page { filter: blur(6px); }
+.stage[data-lit="yes"] .shade { opacity: 0; }
+.ring {
+  position: absolute; inset: 0; border-radius: inherit;
+  box-shadow: inset 0 0 0 3px var(--amber); opacity: 0; transition: opacity 420ms var(--ease);
+  pointer-events: none;
+}
+.stage[data-ring="yes"] .ring { opacity: 1; }
+@keyframes found {
+  0% { box-shadow: inset 0 0 0 1px transparent; }
+  30% { box-shadow: inset 0 0 0 1px var(--box); }
+  100% { box-shadow: inset 0 0 0 1px transparent; }
+}
+.stage.scan .g {
+  animation: found 1100ms ease-out both; animation-delay: calc(var(--i) * 14ms);
+}
+
+.key {
+  position: absolute; left: 22px; bottom: 22px; display: grid; place-items: center;
+  width: 84px; height: 42px; border-radius: 8px; background: var(--key);
+  color: var(--key-ink); box-shadow: 0 3px 0 var(--key-edge); font-size: 13px; opacity: 0;
+  transform: translateY(6px);
+  transition: opacity 420ms var(--ease), transform 160ms var(--ease),
+    box-shadow 160ms var(--ease), background-color 160ms;
+}
+.stage[data-key="yes"] .key { opacity: 1; transform: none; }
+.stage[data-key="yes"] .key.down {
+  transform: translateY(2px); box-shadow: 0 1px 0 var(--key-edge); background: var(--amber);
+}
+
+/* The overlay's popup, as tall as the page has room for over the drawn key. */
+#popup { width: 290px; height: 400px; }
+#popup .anki { pointer-events: none; }
+.blank {
+  display: block;
+  height: 9px;
+  margin: 12px 12px 0;
+  border-radius: 3px;
+  background: var(--pop-bar);
+}
+.blank:nth-child(1) { width: 46%; height: 16px; }
+.blank:nth-child(2) { width: 78%; margin-top: 18px; }
+.blank:nth-child(3) { width: 58%; }
+
+/* Right: one thing to do */
+.step {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 28px 40px 28px;
+}
+.dots { display: flex; gap: 6px; margin: 0 0 40px; padding: 0; list-style: none; }
+.dots li {
+  width: 28px; height: 3px; border-radius: 2px; background: var(--frost-hi);
+  transition: background-color 420ms var(--ease);
+}
+.dots li.on { background: var(--amber); }
+.dots li.done { background: var(--done); }
+h1:focus-visible { outline: none; }
+h1 {
+  margin: 0; font-size: 30px; font-weight: 600; line-height: 1.15; letter-spacing: -0.022em;
+  text-wrap: balance;
+}
+.sub { margin: 8px 0 0; color: var(--ink-2); font-size: 15px; }
+.body {
+  flex: 1 1 auto; min-height: 0; margin: 24px -8px 12px; padding: 0 8px; overflow-y: auto;
+}
+.body::-webkit-scrollbar { width: 5px; }
+.body::-webkit-scrollbar-thumb { border-radius: 3px; background: var(--frost-hi); }
+.foot { display: flex; flex: 0 0 auto; align-items: center; gap: 10px; min-height: 40px; }
+.foot .gap { flex: 1 1 auto; }
+
+.rows { margin: 0; padding: 0; list-style: none; }
+.row { display: flex; align-items: center; gap: 14px; min-height: 64px; }
+.rows > li { border-top: 1px solid var(--line); }
+.rows > li:last-child { border-bottom: 1px solid var(--line); }
+.rows.picks > li { border: 0; }
+.row .txt { flex: 1 1 auto; min-width: 0; }
+.row b {
+  display: block; overflow: hidden; font-weight: 500; font-size: 15px;
+  text-overflow: ellipsis; white-space: nowrap;
+}
+.row small {
+  display: block; overflow: hidden; color: var(--ink-2); font-size: 13px;
+  text-overflow: ellipsis; white-space: nowrap;
+}
+.row small.bad { color: var(--warn); }
+.row.full { padding-block: 11px; }
+.row.full small { white-space: normal; overflow-wrap: anywhere; }
+.row .num { color: var(--ink-2); font-size: 13px; font-variant-numeric: tabular-nums; }
+label.row { cursor: pointer; }
+label.row:hover b { color: var(--amber); }
+.row input { flex: 0 0 auto; width: 18px; height: 18px; margin: 0; accent-color: var(--amber); }
+
+/* A window to choose */
+.pick {
+  width: 100%; padding: 0 12px; border: 0; border-radius: 10px; background: none;
+  text-align: left; cursor: pointer;
+}
+.rows.picks li + li { margin-top: 4px; }
+.pick.row { min-height: 60px; }
+.pick:hover { background: var(--raise); }
+.pick[aria-pressed="true"] {
+  background: var(--amber-tint); box-shadow: inset 0 0 0 1px var(--amber-line);
+}
+.pick img { width: 36px; height: 36px; }
+.empty {
+  display: grid; place-items: center; height: 190px; border-radius: 10px;
+  background: var(--raise); color: var(--ink-2); font-size: 15px;
+}
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 36px;
+  padding: 0 16px; border: 1px solid var(--frost-line); border-radius: 999px;
+  background: var(--frost); font-weight: 500; white-space: nowrap; cursor: pointer;
+  transition: background-color 120ms, box-shadow 220ms var(--ease);
+}
+.btn:hover { background: var(--frost-hi); }
+.btn:active { background: var(--frost); }
+.btn.main {
+  border-color: var(--amber); background: var(--amber); color: var(--on-amber);
+  font-weight: 600; box-shadow: var(--amber-glow);
+}
+.btn.main:hover { background: var(--amber-hi); }
+.btn:disabled { box-shadow: none; opacity: 0.45; cursor: not-allowed; }
+.foot .btn { min-height: 40px; padding: 0 22px; font-size: 15px; }
+.plain {
+  min-height: 36px; margin-top: 12px; padding: 0; border: 0; background: none;
+  color: var(--ink-2); text-decoration: underline; text-decoration-color: var(--frost-line);
+  text-underline-offset: 4px; cursor: pointer;
+}
+.foot .plain { margin: 0; text-decoration: none; }
+.plain:hover { color: var(--ink); }
+.note, .hint { margin: 12px 0 0; font-size: 13px; overflow-wrap: anywhere; }
+.note { color: var(--warn); }
+.hint { color: var(--ink-2); }
+.hint + .plain { margin-top: 2px; }
+
+.ok { flex: 0 0 auto; width: 22px; height: 22px; color: var(--done); }
+.ok path { stroke-dasharray: 20; }
+.ok.new path { animation: draw 420ms var(--ease) both; }
+@keyframes draw { from { stroke-dashoffset: 20; } to { stroke-dashoffset: 0; } }
+.prog {
+  position: relative; display: block; flex: 0 0 auto; width: 120px; height: 4px;
+  overflow: hidden; border-radius: 2px; background: var(--frost-hi);
+}
+.prog i {
+  position: absolute; inset: 0; border-radius: inherit; background: var(--amber-hi);
+  transform-origin: left; transform: scaleX(var(--p, 0)); transition: transform 200ms linear;
+}
+/* The app's own list, under the control: macOS puts its menu on top of it. */
+select, ::picker(select) { appearance: base-select; }
+select {
+  display: flex; align-items: center; gap: 10px; min-height: 36px; max-width: 220px;
+  padding: 0 12px 0 14px; border: 1px solid var(--frost-line); border-radius: 10px;
+  background: var(--frost); font-size: 14px; white-space: nowrap;
+  transition: background-color 160ms;
+}
+select:hover, select:open { background: var(--frost-hi); }
+select::picker-icon {
+  content: ''; flex: 0 0 auto; width: 6px; height: 6px; margin: -3px 2px 0 auto;
+  border: solid var(--ink-2); border-width: 0 1.5px 1.5px 0; rotate: 45deg;
+}
+::picker(select) {
+  min-width: anchor-size(width); max-width: 320px; max-height: 206px; margin: 6px 0;
+  padding: 5px;
+  border: 1px solid var(--frost-line); border-radius: 12px; background: var(--raise);
+  box-shadow: var(--pop-shadow); position-area: block-end span-inline-start;
+  position-try-order: normal;
+}
+option {
+  align-items: center; min-height: 34px; padding: 0 12px; border-radius: 8px;
+  outline: none; font-size: 14px;
+}
+option::checkmark { display: none; }
+option:checked { color: var(--amber-hi); }
+option:hover, option:focus-visible { background: var(--frost-hi); }
+
+.in > * { animation: rise 420ms var(--ease) both; }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+    transition-duration: 1ms !important;
+  }
+}

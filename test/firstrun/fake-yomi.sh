@@ -14,6 +14,10 @@
 #                          helper's does while Vision compiles its model
 #   YOMI_FAKE=switch       the real helper, refused (and retrying, as the real
 #                          one does) while $YOMI_FAKE_LOG.denied exists
+#
+# With YOMI_FAKE_EVENTS set, the Shift listener is that file followed: a press
+# is a line a test appends, not a key on the user's keyboard. YOMI_FAKE_APPS is
+# the list of windows to choose from, in place of the user's own.
 set -u
 echo "$*" >> "${YOMI_FAKE_LOG:-/dev/null}"
 MODE="${YOMI_FAKE:-wrap}"
@@ -24,6 +28,16 @@ if [ "$MODE" = switch ] && [ -e "$YOMI_FAKE_LOG.denied" ]; then
     *" --check-permission "*) echo '{"screenRecording":false}'; exit 3 ;;
   esac
 fi
+
+if [ -n "${YOMI_FAKE_EVENTS:-}" ]; then
+  case " $* " in *" --events "*) exec tail -n 0 -F "$YOMI_FAKE_EVENTS" ;; esac
+fi
+
+case " $* " in
+  # Never for real: it would put this Electron in the user's own list.
+  *" --request-permission "*) echo '{"screenRecording":false}'; exit 3 ;;
+  *" --list-all "*) if [ -n "${YOMI_FAKE_APPS:-}" ]; then echo "$YOMI_FAKE_APPS"; exit 0; fi ;;
+esac
 
 watching=0
 for a in "$@"; do [ "$a" = --watch ] && watching=1; done

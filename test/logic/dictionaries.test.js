@@ -77,6 +77,14 @@ test('importing', async (t) => {
     assert.strictEqual(dictionaries.installed().length, 1, 'nothing was added');
   });
 
+  await t.test('files still to import are called what the index will call them', () => {
+    const junk = path.join(os.tmpdir(), 'junk-' + Date.now() + '.zip');
+    fs.writeFileSync(junk, Buffer.from('definitely not a zip'));
+    const have = dictionaries.installed()[0];
+    assert.deepStrictEqual(dictionaries.namesOf([junk, path.join(SRC, SAMPLE)]), [have.label]);
+    fs.rmSync(junk);
+  });
+
   await t.test('remove cannot reach outside the dictionaries folder', () => {
     const outside = path.join(os.tmpdir(), 'outside-' + Date.now() + '.zip');
     fs.writeFileSync(outside, 'x');

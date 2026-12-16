@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- The overlay's policy: nothing inline, and images from a dictionary's own
+     archive. data: is for app icons alone, which the main process reads off the
+     disk. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src data: yomi-media:">
+<title>Yomi Overlay Setup</title>
+<link rel="stylesheet" href="../renderer/popup.css">
+<link rel="stylesheet" href="setup.css">
+</head>
+<body>
+<div class="strip"></div>
+<main class="win">
+  <div class="stage" id="stage" data-lit="no">
+    <div class="page" lang="ja" id="page">
+      <p><ruby>吾輩<rt>わがはい</rt></ruby>は猫である。名前はまだ無い。</p>
+      <p>どこで<span id="mark">生まれた</span>かとんと<ruby>見当<rt>けんとう</rt></ruby>がつかぬ。</p>
+    </div>
+    <div class="shade"></div>
+    <div class="key" id="key"></div>
+    <div id="popup"></div>
+    <div class="ring"></div>
+  </div>
+  <section class="step" id="step"></section>
+</main>
+<!-- The popup is the overlay's own. page.js draws the left side and knows nothing
+     of the steps; setup.js tells it what can be seen. -->
+<script src="../renderer/structured.js"></script>
+<script src="../renderer/popup.js"></script>
+<script src="page.js"></script>
+<script src="setup.js"></script>
+</body>
+</html>

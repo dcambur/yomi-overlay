@@ -161,6 +161,10 @@ const overrides = {
                    checkboxChecked: false };
         };
       }
+      if (k === 'showOpenDialog') {
+        const filePaths = JSON.parse(process.env.YOMI_TEST_PICK || '[]');
+        return async () => ({ canceled: !filePaths.length, filePaths });
+      }
       if (k === 'showErrorBox') {
         return (title, content) => rec.dialogs.push({ title, detail: content });
       }
@@ -177,14 +181,6 @@ const overrides = {
     get(t, k) {
       if (k === 'register') return (accel) => { rec.shortcuts.push(accel); return true; };
       if (k === 'unregisterAll') return () => {};
-      return t[k];
-    },
-  }),
-  systemPreferences: new Proxy(electron.systemPreferences, {
-    get(t, k) {
-      if (k === 'isTrustedAccessibilityClient' && process.env.YOMI_TEST_AX) {
-        return () => process.env.YOMI_TEST_AX === '1';
-      }
       return t[k];
     },
   }),

@@ -6,7 +6,7 @@
 # take effect on the next app restart with no rebuild at all. Run this only when
 # bootstrap.js, extend.plist, the icon, or the Electron version changes.
 #
-# Signing: macOS keys Screen Recording and Accessibility to the app's designated
+# Signing: macOS keys Screen Recording to the app's designated
 # requirement. Ad-hoc signing makes that a bare cdhash, so every rebuild is a new
 # app and every permission is lost. With a self-signed certificate in the login
 # keychain the requirement becomes certificate-based and survives rebuilds, so
@@ -52,7 +52,7 @@ if security find-identity -v -p codesigning 2>/dev/null | grep -F "$IDENTITY" >/
 else
   echo "==> WARNING: no code-signing identity named \"$IDENTITY\" found."
   echo "    Falling back to ad-hoc. macOS will treat this as a NEW app and you"
-  echo "    will have to re-grant Screen Recording and Accessibility."
+  echo "    will have to re-grant Screen Recording."
   echo "    Create one: Keychain Access → Certificate Assistant →"
   echo "    Create a Certificate… → \"$IDENTITY\", Self Signed Root, Code Signing"
   codesign --force --deep --sign - "$BUILT"

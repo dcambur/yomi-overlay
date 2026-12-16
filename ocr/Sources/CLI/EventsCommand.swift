@@ -1,29 +1,35 @@
-// --events: the global modifier/click monitor. Nothing here touches
-// capture or recognition; it exists because the overlay panel cannot
-// see these events itself.
+// --events: is the lookup key held? Nothing here touches capture or
+// recognition; it exists because the overlay panel cannot see the key itself.
 
 import AppKit
 import CoreGraphics
 import Foundation
 
-/// Streams global Shift presses, their release, and clicks as NDJSON.
+/// How often the key is read. A press waits half of this on average.
+private let pollMS = 30
+
+/// Streams presses of the lookup key and their release as NDJSON.
 ///
 /// The overlay cannot see these itself: it is focusable:false (so the target keeps
 /// keyboard focus) and click-through (so page turns still work), which means
-/// only mouse-move messages ever reach it. A global monitor is the only way to
-/// trigger a lookup without requiring the cursor to move.
+/// only mouse-move messages ever reach it. Reading the key here is what lets a
+/// lookup fire without the cursor having to move.
 ///
-/// Needs Accessibility permission. Without it the monitors silently never fire,
-/// and the overlay falls back to shift+move.
-func streamEvents(modifier: String) {
-    let flag: NSEvent.ModifierFlags
+/// The key's state is polled, not listened for. A global NSEvent monitor needs
+/// NSApplication's event loop, which this process does not run: it delivered 0
+/// of 2 presses, and 0 of 19 clicks, which need no permission. The state needs
+/// none either, and caught both presses (measured 2026-12-16, macOS 27).
+func streamEvents(modifier: String) -> DispatchSourceTimer {
+    let flag: CGEventFlags
     switch modifier {
-    case "control", "ctrl": flag = .control
-    case "option", "alt": flag = .option
-    case "command", "cmd": flag = .command
-    default: flag = .shift
+    case "control", "ctrl": flag = .maskControl
+    case "option", "alt": flag = .maskAlternate
+    case "command", "cmd": flag = .maskCommand
+    default: flag = .maskShift
     }
-    var wasDown = false
+    let anyModifier: CGEventFlags = [.maskShift, .maskControl, .maskAlternate, .maskCommand]
+    // Held since before the start is not a press.
+    var wasDown = CGEventSource.flagsState(.combinedSessionState).contains(flag)
 
     func emit(_ type: String) {
         // Cocoa screen coords are bottom-left origin; convert to the top-left
@@ -35,17 +41,20 @@ func streamEvents(modifier: String) {
         fflush(stdout)
     }
 
-    NSEvent.addGlobalMonitorForEvents(matching: [.flagsChanged]) { ev in
-        let down = ev.modifierFlags.contains(flag)
+    let timer = DispatchSource.makeTimerSource(queue: .main)
+    timer.schedule(
+        deadline: .now(), repeating: .milliseconds(pollMS), leeway: .milliseconds(10))
+    timer.setEventHandler {
+        let held = CGEventSource.flagsState(.combinedSessionState).intersection(anyModifier)
+        let down = held.contains(flag)
+        defer { wasDown = down }
+        guard down != wasDown else { return }
         // Both edges, not repeats: a press made while the overlay is hidden
-        // waits for it, and only for as long as the key is held.
-        if down != wasDown { emit(down ? "modifier" : "release") }
-        wasDown = down
+        // waits for it, and only for as long as the key is held. A press that
+        // joins another modifier is a shortcut (⌘⇧4), not a lookup.
+        if !down { emit("release") } else if held == flag { emit("modifier") }
     }
-
-    NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown]) { _ in
-        emit("click")
-    }
+    timer.resume()
 
     // No Space-change notification here, though this is where one belongs:
     // NSWorkspace.activeSpaceDidChangeNotification never arrives in a process
@@ -53,32 +62,29 @@ func streamEvents(modifier: String) {
     // the same observer, through the same parking, several times a minute;
     // activeSpaceDidChange did not fire on a real swipe). The watch loop
     // notices instead, between captures — see stillVisible().
-
-    FileHandle.standardError.write(
-        "event monitor started (needs Accessibility permission)\n".data(using: .utf8)!)
+    return timer
 }
 
-/// --events: start the monitor, then park until the app is gone.
+/// --events: start reading the key, then park until the app is gone.
 func runEventsCommand(_ opts: Options) async -> Never {
-    streamEvents(modifier: opts.modifier)
+    let timer = streamEvents(modifier: opts.modifier)
     // Nothing is written to this stdin; it ends when the app's end of the pipe
     // closes, however the app went. The watch loop needs no such check — it
     // writes every pass, and its next line to a dead app is a SIGPIPE
     // (measured 0.61 s at --interval 0.6) — but this process writes only on a
-    // Shift or a click. A SIGKILLed app left it running under launchd: five
-    // found after a day of test runs, 1h20m-1h51m old.
+    // press. A SIGKILLed app left it running under launchd: five found after a
+    // day of test runs, 1h20m-1h51m old.
     let appGone = Thread {
         while readLine() != nil {}
         exit(0)
     }
     appGone.name = "events-stdin"
     appGone.start()
-    // Park the task forever. Sleeping keeps the main queue (and
-    // therefore the run loop the monitors deliver on) draining,
-    // without the run-loop calls that Swift 6 forbids in an async
-    // context.
+    // Park the task forever. Sleeping keeps the main queue draining, without
+    // the run-loop calls that Swift 6 forbids in an async context.
     while true {
         try? await Task.sleep(nanoseconds: 3_600_000_000_000)
     }
+    timer.cancel()
     exit(0)
 }

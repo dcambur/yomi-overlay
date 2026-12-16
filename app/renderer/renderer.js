@@ -95,7 +95,7 @@
       lastKey = '';
       lookupSeq++;
       if (popupView.visible()) dismiss();
-      hud.show(`${glyphLayer.lineCount} lines · ${glyphLayer.glyphCount} glyphs — ` +
+      hud.show(`${glyphLayer.lineCount} lines · ${glyphLayer.glyphCount} characters — ` +
                (trigger.mode === 'hover' ? 'hover to look up'
                  : `<b>${MODIFIER_LABEL[trigger.modifier] || 'Shift'}</b> + point`));
     }
@@ -177,7 +177,7 @@
     return Math.hypot(dx, dy);
   }
 
-  // Global Shift-press / click, delivered from the native monitor with window
+  // A press of the lookup key, delivered from the native helper with window
   // coordinates. Fires a lookup at the cursor without requiring any movement.
   window.overlay.onTrigger(ev => {
     lastKey = '';                      // an explicit trigger always re-queries
@@ -300,7 +300,7 @@
       // lastKey deliberately kept. Clearing it re-ran this same failing query on
       // every mousemove within the glyph — roughly 60 full lookups a second, each
       // up to 12 prefixes × deinflections against synchronous SQLite in the main
-      // process. A layer rebuild and an explicit Shift/click both reset it when a
+      // process. A layer rebuild and an explicit Shift both reset it when a
       // re-query is genuinely wanted.
       setInteractive(false);   // never leave capture latched
       return;

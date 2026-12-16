@@ -19,11 +19,13 @@ func runListAllCommand() -> Never {
         CGWindowListCopyWindowInfo(
             [.optionAll, .excludeDesktopElements],
             kCGNullWindowID) as? [[String: Any]] ?? []
-    let onScreenIDs = Set(
-        (CGWindowListCopyWindowInfo(
-            [.optionOnScreenOnly, .excludeDesktopElements],
-            kCGNullWindowID) as? [[String: Any]] ?? [])
-            .compactMap { $0[kCGWindowNumber as String] as? Int })
+    var onScreen: [Int: [String: Any]] = [:]
+    for w in CGWindowListCopyWindowInfo(
+        [.optionOnScreenOnly, .excludeDesktopElements],
+        kCGNullWindowID) as? [[String: Any]] ?? []
+    {
+        if let id = w[kCGWindowNumber as String] as? Int { onScreen[id] = w }
+    }
 
     // Map owning pid -> the application LaunchServices knows it as, which
     // CGWindowList does not give. A pid with no entry is not an application
@@ -38,7 +40,11 @@ func runListAllCommand() -> Never {
     for a in NSWorkspace.shared.runningApplications { appFor[a.processIdentifier] = a }
 
     var items: [String] = []
-    for w in info {
+    for listed in info {
+        // A window shown between the two lists is on screen where the second
+        // has it; the first still has the place it was hidden at.
+        let wid = listed[kCGWindowNumber as String] as? Int ?? 0
+        let w = onScreen[wid] ?? listed
         // Bounds bridge as NSNumber, not CGFloat — casting the
         // dictionary to [String: CGFloat] silently yields nil and
         // drops every window.
@@ -60,7 +66,6 @@ func runListAllCommand() -> Never {
         // second; so the game was listed but could not be followed.
         let owner = app.localizedName ?? w[kCGWindowOwnerName as String] as? String ?? "?"
         let title = w[kCGWindowName as String] as? String ?? ""
-        let wid = w[kCGWindowNumber as String] as? Int ?? 0
         let ox = (bounds["X"] as? NSNumber)?.doubleValue ?? 0
         let oy = (bounds["Y"] as? NSNumber)?.doubleValue ?? 0
         items.append(
@@ -69,7 +74,9 @@ func runListAllCommand() -> Never {
             "app":"\(jsonEscape(owner))","title":"\(jsonEscape(title))",\
             "x":\(Int(ox)),"y":\(Int(oy)),\
             "width":\(Int(width)),"height":\(Int(height)),\
-            "onScreen":\(onScreenIDs.contains(wid))}
+            "path":"\(jsonEscape(app.bundleURL?.path ?? ""))",\
+            "regular":\(app.activationPolicy == .regular),\
+            "onScreen":\(onScreen[wid] != nil)}
             """)
     }
     print("[\(items.joined(separator: ","))]")

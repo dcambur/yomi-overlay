@@ -167,8 +167,14 @@
       const fall = position > 0 && i === position - 1;
       return `<span class="m${hi ? ' hi' : ''}${fall ? ' fall' : ''}">${esc(m)}</span>`;
     });
-    return `<span class="pitch ja">${spans.join('')}</span>` +
-           `<span class="pitch-num">[${position}]</span>`;
+    return `<span class="pitch ja">${spans.join('')}</span>`;
+  }
+
+  /** The same kana, whichever script each is in: ネコ read ねこ. */
+  function sameKana(a, b) {
+    const hira = (s) => s.replace(/[ァ-ヶ]/g, (c) =>
+      String.fromCharCode(c.charCodeAt(0) - 0x60));
+    return hira(a) === hira(b);
   }
 
   /** Dim quoted usage examples (「━政治」) inside a monolingual sense line. */
@@ -216,10 +222,11 @@
    * learner is actually trying to work out when a form is unfamiliar.
    */
   function routeHtml(g) {
-    if (!g.base || g.base === g.surface) return '';
+    const lemma = g.lemma || g.base;
+    if (!lemma || lemma === g.surface) return '';
     const steps = (g.route || []).map((s) => esc(s)).join('\u00b7');
     return `<div class="route">${esc(g.surface)}<span class="arr">\u2192</span>`
-      + `<span class="ja">${esc(g.base)}</span>`
+      + `<span class="ja">${esc(lemma)}</span>`
       + (steps ? `<span class="steps">\u2039${steps}\u203a</span>` : '')
       + '</div>';
   }
@@ -333,11 +340,10 @@
   /** Headword block: the dictionary form, its reading and pitch, how common. */
   function headerHtml(g, gi) {
     const parts = ['<div class="hd">'];
+    const word = g.base || g.surface;
     // The DICTIONARY form leads. A reader looking at 始まります wants 始まる —
     // that is the word to learn and to look up again; the form on the page is
     // a fact about this sentence, and it goes on the line below.
-    parts.push(`<div class="term ja">${esc(g.base || g.surface)}</div>`);
-
     // A kanji answered by the single-character fallback has readings, not a
     // reading: 音 and 訓 belong in the body with their labels, and putting
     // them in the pitch slot implied an accent that does not exist for an
@@ -347,11 +353,16 @@
     // Only accents FOR THE READING SHOWN. 下 came back with the accents of
     // した, しも, もと and げ, all hanging off げ.
     const acc = (g.pitch || []).filter((x) => !rd || x.reading === rd);
-    if (acc.length && acc[0].reading) parts.push(pitchHtml(acc[0].reading, acc[0].position));
-    else if (rd) parts.push(`<span class="pitch ja">${esc(rd)}</span>`);
-    if (acc.length > 1) {
-      parts.push(`<span class="pitch-num">${
-        acc.slice(1, 4).map((x) => '[' + x.position + ']').join(' ')}</span>`);
+    const read = (acc[0] && acc[0].reading) || rd || '';
+    const drawn = (s) => (acc.length && read ? pitchHtml(s, acc[0].position) : esc(s));
+    // A word already in kana is its own reading: once, with the accent on it.
+    const kana = sameKana(word, read);
+    parts.push(`<div class="term ja">${kana ? drawn(word) : esc(word)}</div>`);
+    if (read && !kana) {
+      parts.push(acc.length ? drawn(read) : `<span class="pitch ja">${esc(read)}</span>`);
+    }
+    for (const x of read ? acc.slice(0, 4) : []) {
+      parts.push(`<span class="pitch-num">[${x.position}]</span>`);
     }
 
     // How common, right-aligned on the same line: it answers one yes/no
@@ -457,7 +468,7 @@
         byReading.get(k).push(en);
       }
       for (const [reading, list] of byReading) {
-        if (byReading.size > 1 && reading) {
+        if (byReading.size > 1 && reading && !sameKana(reading, g.base || g.surface)) {
           parts.push(`<div class="rgroup ja">${esc(reading)}</div>`);
         }
         for (const en of list) parts.push(entryHtml(en, reading));

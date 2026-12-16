@@ -35,7 +35,13 @@ const load = (n) => JSON.parse(fs.readFileSync(path.join(FIX, n), 'utf8'));
 
 let win;
 let lookupReply = null;          // what ipcMain.handle('lookup') returns
-let lookupDelay = 0;             // how long main takes to answer it
+let held = null;                 // a promise the answer waits for, while one is set
+/** Keep main from answering; the function returned lets it, and waits a moment. */
+function holdLookups() {
+  let release;
+  held = new Promise((done) => { release = done; });
+  return async () => { held = null; release(); await settle(); };
+}
 const ipcSeen = { interactive: [], ankiFind: [], ankiAdd: [], ankiRemove: [],
                   lookups: 0, settingsOpen: [] };
 // Set to answer anki:find / anki:add with a refusal instead ({ok:false, reason}).
@@ -298,10 +304,12 @@ async function run() {
 
   await test('a reply that lands after the layer was rebuilt is dropped', async () => {
     send('capture', A); await settle();
-    lookupDelay = 150;
+    const before = ipcSeen.lookups;
+    const answer = holdLookups();
     await openOn(X).catch(() => {});        // the reply is still in flight
-    send('capture', A); await settle(250);  // page turn while it is
-    lookupDelay = 0;
+    assert.strictEqual(ipcSeen.lookups, before + 1, 'no lookup in flight to test with');
+    send('capture', A); await settle();     // page turn while it is
+    await answer();
     assert.strictEqual(await popupShown(), false, 'a stale reply opened a popup');
     assert.strictEqual(await hitCount(), 0, 'a stale reply highlighted the new page');
   });
@@ -321,11 +329,11 @@ async function run() {
   await test('a reply that lands after a dismiss does not reopen the popup', async () => {
     send('capture', A); await settle();
     const before = ipcSeen.lookups;
-    lookupDelay = 150;
+    const answer = holdLookups();
     await openOn(X).catch(() => {});
     assert.strictEqual(ipcSeen.lookups, before + 1, 'no lookup in flight to test with');
-    send('dismiss'); await settle(250);
-    lookupDelay = 0;
+    send('dismiss'); await settle();
+    await answer();
     assert.strictEqual(await popupShown(), false, 'the dismissed popup came back');
   });
 
@@ -352,7 +360,7 @@ async function run() {
 
   await test('a payload parked during a lookup is not applied over a newer one', async () => {
     await openOn(X);                         // pinned: payloads now park
-    lookupDelay = 150;
+    const answer = holdLookups();
     lookupReply = null;                      // this lookup finds nothing
     const c = B.lines[0].chars[1];
     const [sx, sy] = await js('[window.screenX, window.screenY]');
@@ -361,8 +369,8 @@ async function run() {
     send('trigger', { type: 'click',
                       x: ox - sx + c.x + c.w / 2, y: oy - sy + c.y + c.h / 2 });
     await settle(40);
-    send('capture', moved(B)); await settle(250);   // parked; the reply unpins
-    lookupDelay = 0;
+    send('capture', moved(B)); await settle();      // parked; the reply unpins
+    await answer();
     send('capture', A); await settle();             // newer, applied directly
     send('trigger', { type: 'click', x: -1, y: -1 }); await settle(120);
     assert.strictEqual(await glyphCount(), A.lines.reduce((n, l) => n + l.chars.length, 0),
@@ -487,6 +495,45 @@ async function run() {
     send('dismiss'); await settle();
   });
 
+  await test('a word written in kana is not followed by itself as its reading', async () => {
+    const head = async (base, reading, pitch = []) => {
+      const one = { ...WAGAHAI, base, pitch, freq: [] };
+      one.entries = [{ reading, dict: 'Jitendex', glosses: ['x'] }];
+      await openOn({ ...one, groups: [one] });
+      const text = await js("[...document.querySelectorAll('#popup .hd > :not(.chips)')]"
+                            + ".map((n) => n.textContent).join(' ')");
+      const high = await js("document.querySelectorAll('#popup .term .m.hi').length");
+      send('dismiss'); await settle();
+      return { text, high };
+    };
+    assert.deepStrictEqual(await head('たか', 'たか'), { text: 'たか', high: 0 });
+    assert.deepStrictEqual(await head('ネコ', 'ねこ'), { text: 'ネコ', high: 0 });
+    // Its accent is still news: drawn on the word itself.
+    assert.deepStrictEqual(await head('たか', 'たか', [{ reading: 'たか', position: 0 }]),
+                           { text: 'たか [0]', high: 1 });
+    assert.deepStrictEqual(await head('鷹', 'たか'), { text: '鷹 たか', high: 0 });
+  });
+
+  await test('a kana look-up draws a card per word, each with its own Anki word', async () => {
+    send('view-config', { images: true, anki: { enabled: true, deck: 'Mining' } });
+    await settle();
+    const card = (base, gloss) => {
+      const entries = [{ reading: 'たか', dict: 'Jitendex', glosses: [gloss] }];
+      return { ...WAGAHAI, surface: 'たか', lemma: 'たか', base, pitch: [], freq: [], entries };
+    };
+    const groups = [card('鷹', 'hawk'), card('多寡', 'quantity')];
+    await openOn({ ...groups[0], groups });
+    const heads = await js(`[...document.querySelectorAll('#popup .hd')].map((h) =>
+      h.querySelector('.term').textContent + ' ' + h.querySelector('.pitch').textContent)`);
+    const routes = await js("document.querySelectorAll('#popup .route').length");
+    const words = await js('[0, 1].map((i) => window.popupView.noteFor(i).expression)');
+    send('dismiss'); await settle();
+    assert.deepStrictEqual(heads, ['鷹 たか', '多寡 たか']);
+    assert.strictEqual(routes, 0, 'nothing was conjugated');
+    assert.deepStrictEqual(words, ['鷹', '多寡']);
+    assert.deepStrictEqual(ipcSeen.ankiFind.at(-1), ['鷹', '多寡']);
+  });
+
   await test('the popup draws dictionaries in the order settings put them', async () => {
     const one = { ...WAGAHAI, entries: [
       { reading: 'わがはい', dict: '明鏡国語辞典', glosses: ['わが-はい【吾輩】自分をさす語。'] },
@@ -563,7 +610,7 @@ module.exports = async () => {
   ipcMain.handle('lookup', async () => {
     ipcSeen.lookups++;
     const reply = lookupReply;
-    if (lookupDelay) await new Promise((r) => setTimeout(r, lookupDelay));
+    await held;
     return reply;
   });
   ipcMain.on('set-interactive', (_e, v) => ipcSeen.interactive.push(v));

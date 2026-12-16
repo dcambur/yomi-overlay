@@ -16,13 +16,15 @@
 const { ipcMain } = require('electron');
 const { logf } = require('./log.js');
 const cfg = require('./config.js');
-const { lookup } = require('./lookup.js');
+const { lookup, MAX_CARDS } = require('./lookup.js');
 const { listWindows } = require('./window-list.js');
 const dictionaries = require('./dictionaries.js');
 const { createQueue } = require('./job-queue.js');
 const media = require('./media.js');
 const lookupModule = require('./lookup.js');
-const { openSettings, closeSettings } = require('./settings-window.js');
+const { openSettings, closeSettings, sendSettings } = require('./settings-window.js');
+const { sendSetup } = require('./setup-window.js');
+const { registerSetup } = require('./setup-ipc.js');
 
 // Lookup scans at most 12 glyphs; the renderer sends the rest of the line.
 // A cap well above that is a guard against a runaway payload, not a limit.
@@ -172,7 +174,7 @@ function register({ overlayWindow, ocrChild, eventsChild, tray, anki }) {
   ipcMain.handle('anki:status', () => anki.status());
 
   ipcMain.handle('anki:find', (_e, words) => {
-    if (!Array.isArray(words) || !words.length || words.length > 16
+    if (!Array.isArray(words) || !words.length || words.length > MAX_CARDS
         || !words.every((w) => isStr(w, 64) && w)) {
       return reject('anki:find', 'not a list of words');
     }
@@ -202,12 +204,17 @@ function register({ overlayWindow, ocrChild, eventsChild, tray, anki }) {
   // Adding or removing one changes the index the overlay reads, so every path
   // here ends the same way: rebuild, reopen, and tell the window what the
   // popup will now show.
-  const { sendSettings } = require('./settings-window.js');
   const { dialog } = require('electron');
 
   // Dictionary work is serialized: these jobs all write one index. See
   // job-queue.js for why that cannot be the settings window's job.
-  const enqueue = createQueue((p) => sendSettings('dict:progress', p));
+  // What each is doing is kept for a window opened in the middle of one.
+  const jobs = new Map();
+  const enqueue = createQueue((p) => {
+    if (p.phase === 'done') jobs.delete(p.job); else jobs.set(p.job, p);
+    sendSettings('dict:progress', p);
+    sendSetup('dict:progress', p);
+  });
 
   async function rebuildAndReopen(what, report = () => {}) {
     report({ phase: 'indexing', name: what });
@@ -246,6 +253,35 @@ function register({ overlayWindow, ocrChild, eventsChild, tray, anki }) {
     });
   });
 
+  /** Several catalogue entries as one job: one progress bar, one index build. */
+  const fetchDictionaries = (job, ids) => enqueue(job, async (report) => {
+    const mb = (id) => dictionaries.CATALOGUE.find((c) => c.id === id).mb;
+    const total = ids.reduce((sum, id) => sum + mb(id), 0);
+    let before = 0, added = false, failure = null;
+    report({ phase: 'downloading', got: 0, total });
+    try {
+      // Trying again keeps what a download that failed half-way had finished.
+      const have = new Set(dictionaries.catalogue().filter((c) => c.installed)
+        .map((c) => c.id));
+      for (const id of ids) {
+        const progress = (p) => report({
+          phase: 'downloading', total,
+          got: before + mb(id) * (p.total ? p.got / p.total : 0),
+        });
+        if (!have.has(id)) { await dictionaries.download(id, progress); added = true; }
+        before += mb(id);
+      }
+    } catch (e) { failure = e; }
+    // Index whatever did arrive, as an import does.
+    try {
+      if (added || !failure) await rebuildAndReopen(job, report);
+    } catch (e) { failure = failure || e; }
+    if (!failure) return;
+    logf(`[dict] ${job} failed: ${failure.message}`);
+    report({ phase: 'error', message: failure.message });
+  });
+  registerSetup({ anki, jobs, fetchDictionaries });
+
   ipcMain.handle('dict:import', async (_e, job) => {
     const picked = await dialog.showOpenDialog({
       title: 'Import a Yomitan dictionary',
@@ -279,7 +315,7 @@ function register({ overlayWindow, ocrChild, eventsChild, tray, anki }) {
         return { ok: added.length > 0, added, failed, error: `${names}: ${why}` };
       }
       return { ok: true, added };
-    });
+    }, { names: dictionaries.namesOf(picked.filePaths) });
   });
 
   ipcMain.handle('dict:remove', async (_e, file) => {

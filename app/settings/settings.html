@@ -23,21 +23,17 @@
   <main>
     <div class="panel on" id="p-window">
       <p class="hint">
-        Pick the app to attach the overlay to — Kindle, a browser showing
-        BOOK☆WALKER, a manga reader, anything. Clicking an app follows
-        whichever window it shows; expand a multi-window app to pin one
-        window. <span class="legend live">●</span> visible on this Space
-        &nbsp;<span class="legend away">●</span> running on another Space or
-        hidden (still targetable). The list refreshes itself.
+        Pick the app you read in, or expand it to pin one window.<br>
+        <span class="legend live">●</span> on this Space
+        &nbsp;<span class="legend away">●</span> hidden or on another Space
       </p>
       <div id="winlist"></div>
     </div>
 
     <div class="panel" id="p-trigger">
       <p class="hint">
-        How a lookup fires — <b>applies as you change it</b>. Shift matches
-        Yomitan/10ten muscle memory but collides with shift-click and some IME
-        candidate selection.
+        If Shift gets in the way of shift-click or typing Japanese, pick
+        another key.
       </p>
       <label class="row"><span>Trigger</span>
         <select id="mode">
@@ -61,19 +57,12 @@
         <input id="images" type="checkbox">
         <span class="unit">illustrations, stroke order, sense marks</span>
       </label>
-      <p class="hint gap">
-        Without Accessibility permission the key only registers while the mouse
-        is moving; hover mode works either way. Images are read from the
-        dictionary archives as they are shown — turning them off costs nothing
-        but shows nothing.
-      </p>
     </div>
 
     <div class="panel" id="p-anki">
       <p class="hint">
-        A click on a headword's card mark puts the word in Anki as a
-        <b>Lapis</b> note; a filled mark is already in the deck, and two
-        clicks take it out. <b>Applies as you change it.</b>
+        Click the card mark next to a word to add it to Anki as a
+        <b>Lapis</b> note. If the mark is filled, two clicks remove it.
       </p>
       <label class="row"><span>Anki</span>
         <input id="anki-on" type="checkbox">
@@ -97,7 +86,7 @@
         </span>
         <button id="anki-install" class="primary">Install Lapis</button>
       </div>
-      <p class="hint group-head">Deck — new notes go here</p>
+      <p class="hint group-head">Deck for new notes</p>
       <!-- Anki's deck names are paths (a::b::c). The list is drawn as that
            tree: a parent folds its subdecks away, and only the chosen deck's
            ancestors start open. -->
@@ -109,16 +98,13 @@
       </label>
       <label class="row"><span>Picture</span>
         <input id="anki-picture" type="checkbox">
-        <span class="unit">the sentence's part of the page</span>
+        <span class="unit">the part of the page with the sentence</span>
       </label>
     </div>
 
     <div class="panel" id="p-dicts">
       <p class="hint">
-        The order below is the order senses appear in the popup; uncheck to
-        hide one. <b>Changes here apply as you make them</b> — no button.
-        The listed dictionaries are freely licensed and download here; a
-        dictionary you own already is a Yomitan <code>.zip</code> you import.
+        The popup shows dictionaries in this order. Uncheck one to hide it.
       </p>
       <div id="dictlist"></div>
       <div class="row gap">

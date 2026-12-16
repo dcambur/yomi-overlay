@@ -126,7 +126,9 @@ async function refreshWindows(auto) {
   lastWinJson = j;
   windows = ws;
   renderWindows();
-  if (!auto) $('status').textContent = windows.length + ' windows';
+  if (!auto) {
+    $('status').textContent = windows.length + (windows.length === 1 ? ' window' : ' windows');
+  }
 }
 
 /**
@@ -442,7 +444,7 @@ function dictionaryDetail(entry, indexed) {
   // On disk, and the index has no rows for it. Say so: without a word for it,
   // the row simply loses its checkbox and its arrows, which reads as a
   // dictionary that failed rather than one the index has not caught up with.
-  const orphan = indexed ? '' : ' · not in the index — remove and import it again';
+  const orphan = indexed ? '' : ' · not loaded — remove it and import it again';
   return `${info.kind || 'unreadable'} · ${inMB(info.size)} MB${named}${orphan}`;
 }
 
@@ -545,8 +547,8 @@ function renderDictionaries() {
   const shown = installed.filter((r) => priority(r.label) < Number.MAX_SAFE_INTEGER)
     .map((r) => r.label);
 
-  group(host, 'Installed — asked in this order', installed, shown);
-  group(host, 'Available — freely licensed, downloaded here', available, shown);
+  group(host, 'Installed', installed, shown);
+  group(host, 'Free to download', available, shown);
   if (!installed.length) {
     const p = document.createElement('p');
     p.className = 'hint';
@@ -623,8 +625,8 @@ function renderAnkiStatus() {
 // button will put in the collection before it is clicked — a note type from
 // someone else's project is a change to the reader's own Anki — and the button
 // keeps its name through the attempt, so "Install Lapis" is what it did.
-const LAPIS_WHAT = 'From github.com/donkuri/lapis 1.7.0: fields, template, styling. '
-  + 'No deck, no notes.';
+const LAPIS_WHAT = 'Adds the card layout from github.com/donkuri/lapis (1.7.0). '
+  + 'No decks or notes.';
 let installing = false;
 let installError = '';
 

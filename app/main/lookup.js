@@ -34,7 +34,11 @@ const cfg = require('./config.js');
 
 let db = null;
 let structured = false;
-let qTerm, qKanji, qPitch, qFreq;
+let qTerm, qForms, qKanji, qPitch, qFreq;
+
+/** Yomitan's own limit: こう alone is the reading of fifty words. */
+const MAX_CARDS = 32;
+const NAMES = /^(Names|JMnedict)/;
 
 // Display order and visibility both come from settings, so the popup reflects
 // whatever the user arranged without a rebuild.
@@ -70,7 +74,7 @@ function visible(d) {
 function close() {
   if (db) { try { db.close(); } catch { /* already gone */ } }
   db = null;
-  qTerm = qKanji = qPitch = qFreq = undefined;
+  qTerm = qForms = qKanji = qPitch = qFreq = undefined;
 }
 
 /**
@@ -98,9 +102,13 @@ function open(at) {
     // returned nothing at all and reordering dictionaries had no effect.
     // The widest key in the index is 313 rows — cheap to filter in JS instead.
     qTerm = db.prepare(structured
-      ? 'SELECT t.reading, g.blob AS gloss, t.dict, t.score FROM terms t'
+      ? 'SELECT t.reading, g.blob AS gloss, t.dict, t.score, g.id FROM terms t'
         + ' JOIN glosses g ON g.id = t.gloss WHERE t.key = ?'
       : 'SELECT reading, gloss, dict, score FROM terms WHERE key = ?');
+    // The spellings behind a reading: an entry is stored under both, and the
+    // two rows share its gloss. The old schema has no gloss ids to follow.
+    qForms = structured ? db.prepare('SELECT key, score FROM terms'
+      + ' WHERE gloss = ? AND dict = ? AND reading = ? AND key <> reading') : null;
     // `dict` too, WHEN the index has it: the row itself says which dictionary
     // answered, so the fallback works for any kanji dictionary rather than one
     // named KANJIDIC. An index built by the Python builder has no such column,
@@ -166,10 +174,55 @@ function deinflect(surface) {
       .map(shortStep)
       .filter((s, i, all) => s !== all[i - 1]);
     out.push({ text: r.base, route, steps: route.length });
+    // 行く alone among the く verbs makes 行った and 行って, which jp-verbs
+    // undoes as if they came from 行う.
+    const stem = r.base.slice(0, -1);
+    const iku = `${stem}く`;
+    if (/(行|い|ゆ|逝)う$/.test(r.base) && surface.startsWith(`${stem}っ`)
+        && !seen.has(iku)) {
+      seen.add(iku);
+      out.push({ text: iku, route, steps: route.length });
+    }
   }
   // Fewest transformations first — the least tortured reading is usually right.
   out.sort((a, b) => a.steps - b.steps);
   return out;
+}
+
+/**
+ * Rows for one candidate -> the same rows under each word they are an entry
+ * for. たか is how 鷹, 高 and 多寡 are read, and Yomitan answers it with a card
+ * for each; a word the dictionary writes in kana stays under the kana.
+ * `inflected`: a form undone from the page, so only what conjugates can be
+ * meant. 夏 is read なつ, but なった is no form of it: a verb or an adjective
+ * keeps its last kana however it is written.
+ */
+function byWord(rows, cand, inflected) {
+  const words = new Map();
+  const put = (word, row) => {
+    if (!words.has(word)) words.set(word, []);
+    words.get(word).push(row);
+  };
+  const spelled = new Map();            // entry -> its spellings not yet put
+  for (const r of rows) {
+    if (!qForms || r.reading !== cand) { put(cand, r); continue; }
+    const entry = `${r.dict}|${r.id}`;
+    if (!spelled.has(entry)) {
+      const forms = qForms.all(r.id, r.dict, r.reading);
+      for (const f of forms) {
+        if (inflected && f.key.at(-1) !== cand.at(-1)) continue;
+        put(f.key, { ...r, score: f.score });
+      }
+      spelled.set(entry, forms.map((f) => f.score));
+    }
+    // Every spelling left a row here too. One with no spelling to match it is
+    // the kana itself.
+    const scores = spelled.get(entry);
+    const i = scores.indexOf(r.score);
+    if (i === -1) put(cand, r);
+    else scores.splice(i, 1);
+  }
+  return words;
 }
 
 /**
@@ -239,11 +292,15 @@ function buildEntries(rows, hint) {
  * 転生してきた shows 転生 first AND the 転/てん entries after it, exactly
  * like Yomitan's popup. Group order follows Yomitan's comparator chain
  * (translator.js _sortTermDictionaryEntries — reimplemented, not ported):
- * source-text length desc -> fewest deinflection steps -> frequency ->
- * term score desc. Deviation: Yomitan ranks a primary-reading match above
- * everything, but our furigana hint is line-level rather than word-level,
- * so it stays an entry-level tiebreak — a coarse hint must not outrank the
- * longest match.
+ * source-text length desc -> fewest deinflection steps -> the likelier
+ * dictionary form, by score and then frequency -> written as on the page ->
+ * dictionary order -> term score desc. Among spellings of one reading,
+ * frequency only breaks ties: the index keeps it per spelling, and 高 is
+ * common for こう, not for たか.
+ * Deviations: a card with only proper names goes after the words, and Yomitan
+ * ranks a primary-reading match above everything, but our furigana hint is
+ * line-level rather than word-level, so it stays an entry-level tiebreak — a
+ * coarse hint must not outrank the longest match.
  *
  * Pass an array of per-glyph strings — one entry per span in the overlay's
  * layer. `matchLength` then comes back counted in glyphs, so the caller can
@@ -270,40 +327,53 @@ function lookup(input, maxLen = 12, hint = null) {
 
     const cands = deinflect(surface);
     for (let ci = 0; ci < cands.length; ci++) {
-      const { text: cand, route } = cands[ci];
+      const { text: cand, route, steps } = cands[ci];
       if (seenTerm.has(cand)) continue;   // found via a longer source already
       const rows = qTerm.all(cand);
       if (!rows.length) continue;
-      const built = buildEntries(rows, hint);
-      if (!built) continue;
       seenTerm.add(cand);
 
-      const pitch = qPitch.all(cand).map(p => ({ reading: p.reading, position: p.position }));
-      const freq = qFreq.all(cand)
-        .map(f => ({ source: f.source, value: f.value }))
-        .filter(f => visible(f.source));
-      // Settings order first, then the rank itself. A frequency list is a
-      // dictionary like any other in the priority list, and if its position
-      // there changed nothing the arrows beside it would be a lie — the popup
-      // shows two chips, so which two is exactly what the order decides.
-      freq.sort((a, b) => rank(a.source) - rank(b.source) || a.value - b.value);
+      const cards = [];
+      for (const [word, own] of byWord(rows, cand, cand !== surface)) {
+        const built = buildEntries(own, hint);
+        if (!built) continue;
 
-      groups.push({
-        surface,
-        base: cand !== surface ? cand : null,
-        // How the surface form was reached, outermost step first.
-        route: cand !== surface ? route : [],
-        // Counted in glyphs, so the caller can highlight exactly this many spans.
-        matchLength: len,
-        entries: built.entries,
-        pitch,
-        freq,
-        // deinflect() orders candidates fewest-transformations-first, so the
-        // ordinal stands in for Yomitan's inflection-chain-length tiebreak.
-        steps: ci,
-        score: built.score,
-        minFreq: freq.length ? freq[0].value : Infinity,
-      });
+        const pitch = qPitch.all(word)
+          .map((p) => ({ reading: p.reading, position: p.position }));
+        const freq = qFreq.all(word)
+          .map((f) => ({ source: f.source, value: f.value }))
+          .filter((f) => visible(f.source));
+        // Settings order first, then the rank itself. A frequency list is a
+        // dictionary like any other in the priority list, and if its position
+        // there changed nothing the arrows beside it would be a lie — the popup
+        // shows two chips, so which two is exactly what the order decides.
+        freq.sort((x, y) => rank(x.source) - rank(y.source) || x.value - y.value);
+
+        cards.push({
+          surface,
+          base: word !== surface ? word : null,
+          // What the route leads to: the form looked up, which for a word
+          // found by its reading is the kana.
+          lemma: cand,
+          // How the surface form was reached, outermost step first.
+          route: cand !== surface ? route : [],
+          // Counted in glyphs, so the caller can highlight exactly this many spans.
+          matchLength: len,
+          entries: built.entries,
+          pitch,
+          freq,
+          steps,
+          names: built.entries.every((e) => NAMES.test(e.dict)) ? 1 : 0,
+          spelled: word === cand ? 0 : 1,
+          dictRank: Math.min(...built.entries.map((e) => rank(e.dict))),
+          score: built.score,
+          minFreq: Math.min(...freq.map((f) => f.value)),
+        });
+      }
+      // なった undoes to なう, なつ and なる alike: the likeliest word leads.
+      const best = { score: Math.max(...cards.map((c) => c.score)),
+                     freq: Math.min(...cards.map((c) => c.minFreq)) };
+      for (const c of cards) groups.push({ ...c, form: ci, best });
     }
   }
 
@@ -311,8 +381,14 @@ function lookup(input, maxLen = 12, hint = null) {
     groups.sort((a, b) =>
       b.matchLength - a.matchLength ||
       a.steps - b.steps ||
-      a.minFreq - b.minFreq ||
-      b.score - a.score);
+      (a.form === b.form ? 0
+        : b.best.score - a.best.score || a.best.freq - b.best.freq || a.form - b.form) ||
+      a.names - b.names ||
+      a.spelled - b.spelled ||
+      a.dictRank - b.dictRank ||
+      b.score - a.score ||
+      a.minFreq - b.minFreq);
+    groups.length = Math.min(groups.length, MAX_CARDS);
     // Primary fields stay at the top level so the highlight path keeps
     // reading the same shape as before; groups carries the full list.
     return { ...groups[0], groups };
@@ -348,4 +424,4 @@ function lookup(input, maxLen = 12, hint = null) {
   return null;
 }
 
-module.exports = { lookup, open, close };
+module.exports = { lookup, open, close, MAX_CARDS };
