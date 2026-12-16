@@ -141,15 +141,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
-          if [ "$SIGNED" = true ]; then
-            cat > open.md <<'EOF'
-          macOS asks once whether to open an app from the internet: click **Open**.
-          EOF
-            cat > update.md <<'EOF'
-          Permissions stay granted when you update. Coming from an unsigned version
-          (v0.6.5 or earlier), macOS asks for both one last time.
-          EOF
-          else
+          touch open.md update.md
+          if [ "$SIGNED" != true ]; then
             cat > open.md <<'EOF'
           macOS will refuse to open it the first time, because the build is not
           notarized: **System Settings → Privacy & Security → Open Anyway**, or
@@ -157,10 +150,12 @@ jobs:
           ```bash
           xattr -dr com.apple.quarantine "/Applications/Yomi Overlay.app"
           ```
+
           EOF
             cat > update.md <<'EOF'
           Because the build is unsigned, macOS sees each release as a new app,
           so both permissions have to be granted again after an update.
+
           EOF
           fi
           { cat <<'EOF'
@@ -170,15 +165,13 @@ jobs:
 
           EOF
           cat open.md; cat <<'EOF'
-
-          Then grant **Screen Recording** (required — nothing works without it)
+          Grant **Screen Recording** (required — nothing works without it)
           and **Accessibility** (optional; without it the trigger key needs a
           mouse movement to fire). The app lives in the menu bar as 読, with no
           Dock icon. Pick a target window from its Settings.
 
           EOF
           cat update.md; cat <<'EOF'
-
           ## Dictionaries
 
           None are included — the app asks for one on first run, and the
