@@ -44,10 +44,9 @@ git tag v1.0.0 && git push --tags
 
 The next merge continues from there.
 
-**Nothing** — prefix the title `docs:` or `chore:`. Worth doing on purpose: the
-released app is unsigned, so macOS treats every release as a new application and
-users re-grant Screen Recording and Accessibility each time. A README fix should
-not cost anyone that.
+**Nothing** — prefix the title `docs:` or `chore:`. Worth doing on purpose: a
+release is a download for everyone, and an unsigned one also makes users grant
+Screen Recording and Accessibility again. A README fix should not cost that.
 
 ## There is no digit rollover
 
@@ -71,6 +70,23 @@ rules rather than a prediction — the title is what counts.
 
 Actions → Release → **Run workflow**, and give a tag such as `v1.0.0`. That
 overrides the calculation entirely and releases whatever `main` currently is.
+
+## Signing
+
+With five repository secrets in place, every release is signed with a Developer
+ID and notarized by Apple: it opens without a warning, and both permissions
+survive updates. If either step fails, nothing is published. Without the secrets
+the workflow still releases, unsigned.
+
+[signing-setup.sh](../tools/signing-setup.sh) stores them, in two runs:
+
+```bash
+tools/signing-setup.sh request     # a file for the Apple account holder
+tools/signing-setup.sh publish CERT.cer AuthKey_XXXX.p8 ISSUER_ID
+```
+
+Use a notarization key of its own, with the Developer role: whatever is stored
+here should not be able to manage the rest of the Apple account.
 
 ## What gets released
 

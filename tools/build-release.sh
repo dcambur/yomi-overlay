@@ -16,7 +16,6 @@
 # nearly all of what remains.
 #
 #   tools/build-release.sh              # -> /tmp/release/Yomi Overlay.app
-#   SIGN_IDENTITY="Developer ID Application: ..." tools/build-release.sh
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -79,24 +78,9 @@ else
   echo "    WARNING: framework resources not where expected — skipped"
 fi
 
-IDENTITY="${SIGN_IDENTITY:-}"
-if [ -n "$IDENTITY" ] && security find-identity -v -p codesigning 2>/dev/null \
-     | grep -F "$IDENTITY" >/dev/null; then
-  echo "==> Signing with \"$IDENTITY\""
-  # The hardened runtime (needed for notarization) refuses V8 its JIT memory
-  # unless the signature grants it; without the entitlements the signed app
-  # would not start. Notarization also rejects a signature with no timestamp.
-  codesign --force --deep --options runtime --timestamp \
-    --entitlements "$TOOLS_DIR/entitlements.plist" --sign "$IDENTITY" "$BUILT"
-else
-  # Ad-hoc: the identity is a bare cdhash, so it changes with every build and
-  # macOS treats each release as a new app that has been granted nothing. Say
-  # so rather than letting it be discovered after an update.
-  echo "==> No SIGN_IDENTITY — signing ad-hoc."
-  echo "    Downloads will be quarantined, and Screen Recording / Accessibility"
-  echo "    must be granted again after every update."
-  codesign --force --deep --sign - "$BUILT"
-fi
+# Ad-hoc: enough to run, but macOS treats every such build as a new app.
+# The release workflow signs over this with tools/sign-release.sh.
+codesign --force --deep --sign - "$BUILT"
 
 SIZE="$(du -sh "$BUILT" | cut -f1)"
 echo
