@@ -12,9 +12,10 @@
 #      bundle at all. Ordinary changes need an app restart, nothing more.
 #
 # TCC attributes Screen Recording to the *responsible app* (Yomi Overlay),
-# not to the yomi child it spawns — so a rebuilt yomi keeps the grant. It is not free, though: its first capture is refused
-# once, and its first read takes up to a minute while Vision compiles its
-# model (docs/FOUND-BUGS.md 2). The app's restart and its menu cover both.
+# not to the yomi child it spawns — so a rebuilt yomi keeps the grant. It is
+# not free, though: its first capture is refused once, and its first read takes
+# up to a minute while Vision compiles its model (docs/FOUND-BUGS.md 2). The
+# app's restart and its menu cover both.
 #
 # Expect up to two password/confirmation dialogs on the first run (trusting the
 # new certificate, letting codesign use its key). That is the once.

@@ -5,9 +5,9 @@
 
 :root {
   color-scheme: dark;
-  /* Settings' palette, and the popup's (overlay.css) for the card on the page. */
+  /* Settings' palette, and the popup's (popup.css) for the card on the page. */
   --bg: #1b1a1f; --bg-low: #211f27;
-  --ink: #e8e4dc; --ink-2: #b9b2a1; --ink-3: #8d8778;
+  --ink: #e8e4dc; --ink-2: #b9b2a1;
   --line: #33313a;
   --frost: #2d2a34; --frost-hi: #3d3a45; --frost-line: #3d3a45;
   --raise: #26242c;
@@ -18,10 +18,12 @@
   --warn: #d88a8a; --done: #8fb98a;
   --page: oklch(89% 0.032 82); --page-ink: oklch(26% 0.03 60); --page-ruby: oklch(46% 0.035 60);
   --shade: linear-gradient(rgba(27, 26, 31, 0.92), rgba(38, 36, 44, 0.86));
-  --hit: rgba(255, 214, 0, 0.3); --hit-edge: rgba(255, 190, 0, 0.55); --box: oklch(62% 0.12 65 / 0.6);
+  --hit: rgba(255, 214, 0, 0.3); --hit-edge: rgba(255, 190, 0, 0.55);
+  --box: oklch(62% 0.12 65 / 0.6);
   --pop-bar: rgba(255, 255, 255, 0.11);
   --key: oklch(96% 0.012 85); --key-ink: oklch(30% 0.03 60); --key-edge: oklch(62% 0.04 70);
-  --sans: -apple-system, system-ui, sans-serif; --jp: "Hiragino Mincho ProN", "Noto Serif JP", serif;
+  --sans: -apple-system, system-ui, sans-serif;
+  --jp: "Hiragino Mincho ProN", "Noto Serif JP", serif;
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
   --pop-shadow: 0 10px 34px rgba(0, 0, 0, 0.5);
 }
@@ -35,7 +37,6 @@ body {
 button, select, input { font: inherit; color: inherit; }
 :focus { outline: none; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-[hidden] { display: none !important; }
 
 /* The strip the window buttons sit on, and the window is dragged by. */
 .strip { height: 28px; -webkit-app-region: drag; }
@@ -57,7 +58,11 @@ button, select, input { font: inherit; color: inherit; }
 }
 .page p { margin: 0; text-indent: 1em; }
 .page rt { color: var(--page-ruby); font-size: 0.48em; letter-spacing: 0; }
-.g.hit { border-radius: 2px; background: var(--hit); box-shadow: inset 0 0 0 1px var(--hit-edge); }
+.g.hit {
+  border-radius: 2px;
+  background: var(--hit);
+  box-shadow: inset 0 0 0 1px var(--hit-edge);
+}
 .shade {
   position: absolute; inset: 0; background: var(--shade);
   transition: opacity 900ms var(--ease); pointer-events: none;
@@ -70,7 +75,11 @@ button, select, input { font: inherit; color: inherit; }
   pointer-events: none;
 }
 .stage[data-ring="yes"] .ring { opacity: 1; }
-@keyframes found { 0% { box-shadow: inset 0 0 0 1px transparent; } 30% { box-shadow: inset 0 0 0 1px var(--box); } 100% { box-shadow: inset 0 0 0 1px transparent; } }
+@keyframes found {
+  0% { box-shadow: inset 0 0 0 1px transparent; }
+  30% { box-shadow: inset 0 0 0 1px var(--box); }
+  100% { box-shadow: inset 0 0 0 1px transparent; }
+}
 .stage.scan .g {
   animation: found 1100ms ease-out both; animation-delay: calc(var(--i) * 14ms);
 }
@@ -80,7 +89,8 @@ button, select, input { font: inherit; color: inherit; }
   width: 84px; height: 42px; border-radius: 8px; background: var(--key);
   color: var(--key-ink); box-shadow: 0 3px 0 var(--key-edge); font-size: 13px; opacity: 0;
   transform: translateY(6px);
-  transition: opacity 420ms var(--ease), transform 160ms var(--ease), box-shadow 160ms var(--ease), background-color 160ms;
+  transition: opacity 420ms var(--ease), transform 160ms var(--ease),
+    box-shadow 160ms var(--ease), background-color 160ms;
 }
 .stage[data-key="yes"] .key { opacity: 1; transform: none; }
 .stage[data-key="yes"] .key.down {
@@ -90,13 +100,25 @@ button, select, input { font: inherit; color: inherit; }
 /* The overlay's popup, as tall as the page has room for over the drawn key. */
 #popup { width: 290px; height: 400px; }
 #popup .anki { pointer-events: none; }
-.blank { display: block; height: 9px; margin: 12px 12px 0; border-radius: 3px; background: var(--pop-bar); }
+.blank {
+  display: block;
+  height: 9px;
+  margin: 12px 12px 0;
+  border-radius: 3px;
+  background: var(--pop-bar);
+}
 .blank:nth-child(1) { width: 46%; height: 16px; }
 .blank:nth-child(2) { width: 78%; margin-top: 18px; }
 .blank:nth-child(3) { width: 58%; }
 
 /* Right: one thing to do */
-.step { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 28px 40px 28px; }
+.step {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 28px 40px 28px;
+}
 .dots { display: flex; gap: 6px; margin: 0 0 40px; padding: 0; list-style: none; }
 .dots li {
   width: 28px; height: 3px; border-radius: 2px; background: var(--frost-hi);
@@ -210,7 +232,8 @@ select::picker-icon {
   border: solid var(--ink-2); border-width: 0 1.5px 1.5px 0; rotate: 45deg;
 }
 ::picker(select) {
-  min-width: anchor-size(width); max-width: 320px; max-height: 206px; margin: 6px 0; padding: 5px;
+  min-width: anchor-size(width); max-width: 320px; max-height: 206px; margin: 6px 0;
+  padding: 5px;
   border: 1px solid var(--frost-line); border-radius: 12px; background: var(--raise);
   box-shadow: var(--pop-shadow); position-area: block-end span-inline-start;
   position-try-order: normal;
@@ -226,4 +249,10 @@ option:hover, option:focus-visible { background: var(--frost-hi); }
 .in > * { animation: rise 420ms var(--ease) both; }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
 
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 1ms !important; animation-delay: 0ms !important; transition-duration: 1ms !important; } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+    transition-duration: 1ms !important;
+  }
+}

@@ -15,8 +15,8 @@ const { listApps } = require('./window-list.js');
  * `jobs` is what the dictionary queue is doing, by job; `fetchDictionaries(job,
  * ids)` queues downloads that share one index build.
  */
-function registerSetup({ anki, jobs, fetchDictionaries, ankiApp }) {
-  const desktop = ankiApp || createAnkiApp({
+function registerSetup({ anki, jobs, fetchDictionaries }) {
+  const desktop = createAnkiApp({
     helper: OCR_BIN, report: (p) => sendSetup('setup:anki-progress', p),
   });
 
