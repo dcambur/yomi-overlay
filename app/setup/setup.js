@@ -29,6 +29,7 @@
     note: '',                    // why an import did not work
     target: null,                // the app picked
     ankiBusy: '', ankiError: '', ankiGo: false, ankiUntil: 0, ankiFirst: false,
+    ankiMissing: false,          // it is Anki itself that ankiError is about
     deck: null,
     tried: false,                // a word was looked up
   };
@@ -219,7 +220,7 @@
                          row('Lapis cards', 'The card layout', anki.answers ? now : '')),
                     ui.ankiBusy === 'Adding…' ? wait : skip);
       }
-      if (ui.ankiError) {
+      if (ui.ankiError && !ui.ankiMissing) {
         const again = btn('anki-setup', 'Try again', { primary: true });
         return view(anki.answers
           ? rows(app, connect(CONNECT, tick('connect')),
@@ -373,9 +374,11 @@
   // --- Anki -----------------------------------------------------------------------
 
   async function lookAtAnki() {
+    const opened = !anki;
     anki = await api.anki();
-    // Setup was closed and opened again while Anki was on its way.
-    if (anki.getting && !ui.ankiBusy) { ui.ankiGo = true; opening(true); }
+    // Setup was closed and opened again while Anki was on its way: asked for
+    // again, the main process answers with how the one under way ends.
+    if (opened && anki.getting) ACT['anki-setup']();
     const adding = ui.ankiBusy === 'Adding…';
     if (anki.answers && ui.ankiGo && !anki.model && !ui.ankiError && !adding) await addLapis();
     if (anki.answers) {
@@ -456,16 +459,18 @@
     },
     'anki-get'() { api.ankiGet(); },
     async 'anki-setup'() {
-      Object.assign(ui, { ankiGo: true, ankiError: '', ankiBusy: 'Adding…' });
+      Object.assign(ui, { ankiGo: true, ankiError: '', ankiMissing: false,
+                          ankiBusy: 'Adding…' });
       if (anki.answers) { await addLapis(); return; }
-      if (!anki.installed) anki.getting = { phase: 'downloading' };
+      if (!anki.installed) anki.getting = anki.getting || { phase: 'downloading' };
       draw();
       const r = await api.ankiPrepare();
+      anki = await api.anki();
       ui.ankiBusy = '';
+      ui.ankiMissing = !anki.installed;
       if (r.cancelled) ui.ankiGo = false;
       else if (!r.ok) ui.ankiError = 'Couldn’t download it';
       else if (!r.restart) opening(r.first);
-      anki = await api.anki();
     },
     'anki-cancel'() { api.ankiCancel(); },
     async 'anki-restart'() {

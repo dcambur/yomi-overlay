@@ -4,6 +4,7 @@
 
 const { test, before, after } = require('node:test');
 const assert = require('node:assert');
+const { spawn } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
 const http = require('http');
@@ -237,4 +238,29 @@ test('cancelled while it downloads: nothing installed, and it can go again', asy
   gone = true;
   assert.deepStrictEqual(await anki.prepare(), { ok: true, first: true });
   b.close();
+});
+
+test('the app quit while it downloads: the download does not stay', async () => {
+  const site = http.createServer((req, res) => {
+    const url = `http://127.0.0.1:${site.address().port}/dmg`;
+    if (req.url === '/dmg') { res.write('some of it'); return; }
+    res.end(JSON.stringify({ assets: ['apple', 'intel'].map((cpu) => (
+      { name: `anki-26.11-mac-${cpu}.dmg`, size: 99, digest: 'sha256:' + '0'.repeat(64),
+        browser_download_url: url })) }));
+  });
+  await new Promise((r) => site.listen(0, '127.0.0.1', r));
+  const temp = fs.mkdtempSync(path.join(BOX, 'temp'));
+  const file = path.join(ROOT, 'app', 'main', 'anki-download.js');
+  const code = `
+    const { installAnki } = require(${JSON.stringify(file)});
+    const report = (p) => { if (p.got) process.exit(0); };
+    installAnki({ run: null, apps: ['/nowhere/Anki.app'], report,
+                  url: 'http://127.0.0.1:${site.address().port}/latest' });`;
+  const env = { ...process.env, TMPDIR: temp };
+  const child = spawn(process.execPath, ['-e', code], { env });
+  const exit = await new Promise((r) => child.on('exit', r));
+  site.closeAllConnections();
+  site.close();
+  assert.strictEqual(exit, 0);
+  assert.deepStrictEqual(fs.readdirSync(temp), []);
 });

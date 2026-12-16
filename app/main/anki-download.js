@@ -91,9 +91,13 @@ async function installAnki({
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'yomi-anki-'));
   const mount = path.join(tmp, 'image');
   let mounted = false;
+  // Quitting the app skips the `finally` below.
+  const sweep = () => fs.rmSync(tmp, { recursive: true, force: true });
+  process.on('exit', sweep);
   try {
     const image = path.join(tmp, 'anki.dmg');
     await fetchTo(image, await newest(url, arch, signal), report, signal);
+    process.off('exit', sweep);
     report({ phase: 'installing' });
     fs.mkdirSync(mount);
     await tool('open the disk image', '/usr/bin/hdiutil', 'attach', '-nobrowse', '-readonly',
@@ -113,11 +117,10 @@ async function installAnki({
     } finally { fs.rmSync(next, { recursive: true, force: true }); }
     return to;
   } finally {
+    process.off('exit', sweep);
     if (mounted) await run('/usr/bin/hdiutil', ['detach', '-force', mount], TOOL_TIMEOUT_MS);
     // Not while it is still mounted: the removal would walk into the image.
-    if (!fs.existsSync(path.join(mount, 'Anki.app'))) {
-      fs.rmSync(tmp, { recursive: true, force: true });
-    }
+    if (!fs.existsSync(path.join(mount, 'Anki.app'))) sweep();
   }
 }
 

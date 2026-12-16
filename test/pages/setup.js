@@ -512,6 +512,35 @@ async function run() {
     assert.ok(await p.enabled('Try again') && await p.enabled('Skip'));
   });
 
+  await test('opened again while Anki is coming: how it ends is still said', async () => {
+    let finish;
+    ipcMain.removeHandler('setup:anki-prepare');
+    ipcMain.handle('setup:anki-prepare', () => {
+      asked.prepare++;
+      return new Promise((r) => { finish = r; });
+    });
+    const getting = { phase: 'downloading', got: 55, total: 220 };
+    const p = await toAnki({ installed: false, getting });
+    await waitFor('the download', async () => /Downloading…/.test(await p.text()));
+    assert.strictEqual(await p.bar(), '0.250');
+    world.anki.getting = null;
+    if (finish) finish({ ok: false, error: 'gone' });
+    await waitFor('the reason', async () => /Couldn’t install it/.test(await p.text()));
+    assert.strictEqual(asked.prepare, 1);
+  });
+
+  await test('Anki got by hand after a failure: its add-on is not blamed', async () => {
+    const p = await toAnki({ installed: false }, { prepare: { ok: false } });
+    ipcMain.removeHandler('setup:anki-prepare');
+    ipcMain.handle('setup:anki-prepare', () => world.prepare);
+    await p.click('Set up');
+    await waitFor('the reason', async () => /Couldn’t install it/.test(await p.text()));
+    world.anki.installed = true;
+    await waitFor('Anki', async () => !/Couldn’t install it/.test(await p.text()));
+    assert.ok(!/Couldn’t/.test(await p.text()), await p.text());
+    assert.ok(await p.enabled('Set up'));
+  });
+
   await test('a slow Anki is asked one question at a time', async () => {
     const p = await toAnki({ running: true, addon: true });
     let now = 0, most = 0;
