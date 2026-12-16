@@ -1,6 +1,6 @@
 // The candidate windows the settings picker offers.
 
-const { app } = require('electron');
+const { nativeImage } = require('electron');
 const { execFile } = require('child_process');
 const { OCR_BIN: YOMI_BIN } = require('../paths.js');
 
@@ -33,8 +33,10 @@ const icons = new Map();          // app path -> its icon as a data: URL
 async function iconOf(path) {
   if (!path) return '';
   if (!icons.has(path)) {
-    const image = await app.getFileIcon(path, { size: 'normal' }).catch(() => null);
-    icons.set(path, image ? image.toDataURL({ scaleFactor: 2 }) : '');
+    // Not app.getFileIcon: it goes by extension, so every .app gets the same one.
+    const image = await nativeImage.createThumbnailFromPath(path, { width: 72, height: 72 })
+      .catch(() => null);
+    icons.set(path, image ? image.toDataURL() : '');
   }
   return icons.get(path);
 }

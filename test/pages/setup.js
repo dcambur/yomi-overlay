@@ -33,7 +33,7 @@ const li = (content) => ({ tag: 'li', content });
 const GLOSS = { type: 'structured-content', content: [
   { tag: 'ul', data: { content: 'glossary' },
     content: [li('to be born'), li('to <b>appear</b>'), li('third')] }] };
-const ENTRY = { surface: '生れた', base: '生れる', matchLength: 3,
+const ENTRY = { surface: '生まれた', base: '生まれる', matchLength: 4,
                 entries: [{ reading: 'うまれる', dict: 'Jitendex', glosses: [GLOSS] }] };
 const APPS = [
   { bundle: 'com.example.reader', app: 'Reader', title: '吾輩は猫である', icon: '' },

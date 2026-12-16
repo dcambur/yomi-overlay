@@ -105,10 +105,13 @@ async function appCases(D, A) {
     const zip = path.join(scratch(), 'mine.zip');
     mk.termDictionary(zip, { title: 'Mine', shape: 'jmdict', words: STAGE_WORDS });
     const reader = { id: A.id, bundle: 'com.example.reader', app: 'Reader', title: '猫',
-                     path: '',
+                     path: '/System/Applications/Books.app',
                      x: 0, y: 0, width: 900, height: 700, onScreen: true };
+    const other = { ...reader, id: A.id + 100000, bundle: 'com.example.other', app: 'Other',
+                    path: '/System/Applications/Preview.app' };
     const app = await firstLaunch(D, A, 'switch', { denied: true, env: {
-      YOMI_TEST_PICK: JSON.stringify([zip]), YOMI_FAKE_APPS: JSON.stringify([reader]) } });
+      YOMI_TEST_PICK: JSON.stringify([zip]),
+      YOMI_FAKE_APPS: JSON.stringify([reader, other]) } });
     try {
       const page = await app.page('/setup/setup.html');
       const step = (title) => waitFor(`"${title}"`, () =>
@@ -130,6 +133,11 @@ async function appCases(D, A) {
       await waitFor('the dictionary', () =>
         page.eval("document.getElementById('step').innerText.includes('Mine')"));
       await press('Continue');
+      await step('Choose a window');
+      const icons = await waitFor('the apps', () => page.eval(
+        "(() => { const s = [...document.querySelectorAll('#step img')].map((i) => i.src);"
+        + ' return s.length === 2 && s; })()'));
+      check(icons[0] !== icons[1], 'two apps share one icon');
       await press('Reader');
       await press('Continue');
       await step('Save words to Anki');
