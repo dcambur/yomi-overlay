@@ -1,11 +1,13 @@
-// The left side of setup: a printed page that can be read once the app can read
-// one. Draws what it is told and looks words up; which step that belongs to is
-// setup.js's business.
+// The left side of setup: a page to look words up on, in the real dictionaries and
+// the overlay's own popup (renderer/popup.js). When it may is setup.js's business.
 (() => {
   const $ = (id) => document.getElementById(id);
-  const stage = $('stage'), pop = $('pop'), key = $('key');
-  const esc = (s) => String(s).replace(/[&<>"]/g, (c) =>
-    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const stage = $('stage'), popup = $('popup'), key = $('key'), mark = $('mark');
+  const { popupView } = window;
+  // How far the mouse goes from a popup before it closes (renderer.js).
+  const DISMISS_PX = 90;
+  // Kept clear under a popup for the drawn key.
+  const KEY_ROOM = 76;
 
   // One span per glyph, as the overlay lays them, so the light can pass over
   // the page in reading order. Furigana are not text (renderer.js).
@@ -25,84 +27,59 @@
     }
   })($('page'));
 
-  const glyphsOf = (word) => [...word.querySelectorAll('.g')].map((g) => g.textContent);
+  let shown = null;              // the glyph the open popup answers for
+  let own = false;               // it was asked for with the mouse, not by a step
+  let seq = 0;                   // drops an answer that something newer overtook
 
-  /** The text of a gloss: a string, or Yomitan's structured content. */
-  function textOf(node) {
-    if (node == null) return '';
-    if (Array.isArray(node)) return node.map(textOf).join('');
-    if (typeof node !== 'object') return String(node);
-    if (node.tag === 'rt' || node.tag === 'rp') return '';
-    return node.type === 'text' ? String(node.text ?? '') : textOf(node.content);
+  function unmark() {
+    for (const g of stage.querySelectorAll('.g.hit')) g.classList.remove('hit');
   }
-
-  /** The list items a structured gloss marks as its meanings, in order. */
-  function meanings(node, out = []) {
-    if (Array.isArray(node)) node.forEach((c) => meanings(c, out));
-    else if (node && typeof node === 'object') {
-      if (node.data && node.data.content === 'glossary') {
-        for (const li of [].concat(node.content)) out.push(textOf(li));
-      } else meanings(node.content, out);
-    }
-    return out;
-  }
-
-  /** A card of the popup's, cut to the first two meanings of one dictionary. */
-  function card(result, anki) {
-    const word = (result.groups || [result])[0];
-    const entry = word.entries[0];
-    const found = meanings(entry.glosses);
-    const glosses = (found.length ? found : entry.glosses.map(textOf))
-      .map((g) => g.trim()).filter(Boolean).slice(0, 2);
-    const reading = entry.reading && entry.reading !== word.surface ? entry.reading : '';
-    return '<div class="card"><div class="hd">'
-      + `<span class="term" lang="ja">${esc(word.base || word.surface)}</span>`
-      + (reading ? `<span class="read" lang="ja">${esc(reading)}</span>` : '')
-      + (anki ? '<span class="mark in"><i></i>in Anki</span>' : '')
-      + `</div><span class="src">${esc(entry.dict)}</span><ul class="gl">`
-      + glosses.map((g) => `<li>${esc(g)}</li>`).join('') + '</ul></div>';
-  }
-  const BLANK = '<div class="card"><span class="bar"></span><span class="bar"></span>'
-    + '<span class="bar"></span></div>';
-
-  let lit = null;
-  let seq = 0;
 
   function hide() {
     seq++;
-    if (lit) lit.classList.remove('on');
-    lit = null;
-    pop.classList.remove('show');
+    shown = null;
+    unmark();
+    popupView.hide();
   }
 
-  function show(word, html) {
-    if (lit && lit !== word) lit.classList.remove('on');
-    lit = word;
-    word.classList.add('on');
-    pop.innerHTML = html;
-    // Beside the word, left first, as popup.js places it; under or over it in
-    // the middle of the page, where neither side has the room.
-    const a = stage.getBoundingClientRect(), r = word.getClientRects()[0];
-    const w = pop.offsetWidth, h = pop.offsetHeight;
+  // Beside the glyphs it answers for, left first as popup.js has it, but inside the
+  // page: under or over them where neither side has the room.
+  function place(hit) {
+    const a = stage.getBoundingClientRect(), r = hit[0].getBoundingClientRect();
+    // Only as far down as this column: a match can run on into the next.
+    const bottom = Math.max(...hit.map((g) => g.getBoundingClientRect())
+      .filter((b) => Math.abs(b.left - r.left) < r.width / 2).map((b) => b.bottom));
+    const w = popup.offsetWidth, h = popup.offsetHeight;
     const left = r.left - a.left - w - 10, right = r.right - a.left + 10;
-    const low = a.height - h - 76;
+    const low = a.height - h - KEY_ROOM;
     let x = left, y = r.top - a.top;
     if (left < 8 && right + w <= a.width - 8) x = right;
     else if (left < 8) {
       x = Math.min(Math.max(8, r.left - a.left - w / 2), a.width - w - 8);
-      y = r.bottom - a.top + 8 <= low ? r.bottom - a.top + 8 : y - h - 8;
+      y = bottom - a.top + 8 <= low ? bottom - a.top + 8 : y - h - 8;
     }
-    y = Math.max(12, Math.min(y, low));
-    pop.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
-    pop.classList.add('show');
+    popup.style.left = `${Math.round(x)}px`;
+    popup.style.top = `${Math.round(Math.max(12, Math.min(y, low)))}px`;
   }
 
-  /** Look `word` up and show what came back; false if nothing did. */
-  async function open(word, anki) {
+  /** Look up what starts at glyph `g`; false if no dictionary has it. */
+  async function open(g, anki = null) {
     const mine = ++seq;
-    const result = await window.setup.lookup(glyphsOf(word));
-    if (mine !== seq || !result) return false;
-    show(word, card(result, anki));
+    const text = g.closest('p');
+    const all = [...text.querySelectorAll('.g')];
+    const tail = all.slice(all.indexOf(g));
+    const ruby = [...text.querySelectorAll('rt')].map((rt) => rt.textContent).join('');
+    shown = g;
+    const result = await window.setup.lookup(tail.map((t) => t.textContent), ruby);
+    if (mine !== seq) return false;
+    unmark();
+    if (!result) { popupView.hide(); return false; }
+    window.viewOptions = { ...window.viewOptions, anki };
+    const hit = tail.slice(0, result.matchLength);
+    for (const t of hit) t.classList.add('hit');
+    popupView.render(result, g.getBoundingClientRect(), true);
+    if (anki) popupView.setAnkiState(0, 'present', '');
+    place(hit);
     return true;
   }
 
@@ -122,15 +99,39 @@
       if (caption) key.textContent = caption;
     },
     press(down) { key.classList.toggle('down', down); },
-    blank() { seq++; show($('mark'), BLANK); },
-    sample: (anki) => open($('mark'), anki),
-    open,
-    hide,
-    /** The word at a point of the window, if one is there. */
-    wordAt(x, y) {
-      const el = document.elementFromPoint(x, y);
-      return el && stage.contains(el) ? el.closest('.w') : null;
+    /** Whether the popup draws a dictionary's pictures. */
+    images(on) { window.viewOptions = { ...window.viewOptions, images: on }; },
+    /** The popup with nothing to say yet. */
+    blank() {
+      hide();
+      own = false;
+      const word = [...mark.querySelectorAll('.g')];
+      for (const g of word) g.classList.add('hit');
+      popup.innerHTML = '<span class="blank"></span>'.repeat(3);
+      popup.style.display = 'block';
+      place(word);
     },
-    shown: () => lit,
+    /** The word a step shows by itself; `deck` draws it as a card already in Anki. */
+    sample(deck) {
+      own = false;
+      return open(mark.querySelector('.g'), deck ? { enabled: true, deck } : null);
+    },
+    /** Look up the glyph at a point of the window; false if nothing new opened. */
+    async lookAt(x, y) {
+      const el = document.elementFromPoint(x, y);
+      const g = el && el.closest('.g');
+      if (!g || g === shown) return false;
+      own = true;
+      return open(g);
+    },
+    /** The mouse is here, with no key held: a popup left well behind closes. */
+    leave(x, y) {
+      if (!own || !popupView.visible()) return;
+      const r = popupView.bounds();
+      const dx = Math.max(r.left - x, 0, x - r.right);
+      const dy = Math.max(r.top - y, 0, y - r.bottom);
+      if (Math.hypot(dx, dy) > DISMISS_PX) hide();
+    },
+    hide,
   };
 })();

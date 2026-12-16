@@ -312,6 +312,7 @@
     const [sign, name] = KEYS[main.trigger.modifier];
     const ok = main.screenRecording;
     page.light(ok);
+    page.images(main.images);
     page.key(ok && main.trigger.mode === 'hold' ? `${sign} ${name.toLowerCase()}` : null);
     page.ring(at === 'window' && !!ui.target);
     // The card beside the page: what the step is about to make possible.
@@ -321,7 +322,7 @@
     if (want === stageNow) return;
     stageNow = want;
     if (card === 'none') page.hide(); else if (card === 'blank') page.blank();
-    else page.sample(card === 'anki');
+    else page.sample(card === 'anki' ? ui.deck : null);
   }
 
   // --- moving ---------------------------------------------------------------------
@@ -496,16 +497,27 @@
   // --- trying it --------------------------------------------------------------------
 
   let pointer = null;
-  const held = (e) => main && (main.trigger.mode === 'hover' || e[FLAG[main.trigger.modifier]]);
 
-  async function tryWord(e) {
-    page.press(main && main.trigger.mode === 'hold' && held(e));
-    if (!main || !main.screenRecording || !haveAny() || !held(e) || !pointer) return;
-    const word = page.wordAt(pointer.x, pointer.y);
-    if (!word || word === page.shown()) return;
-    if (!await page.open(word) || at !== 'finish' || ui.tried) return;
+  let dwell = null;
+
+  async function lookUp() {
+    if (!main || !main.screenRecording || !haveAny() || !pointer) return;
+    if (!await page.lookAt(pointer.x, pointer.y) || at !== 'finish' || ui.tried) return;
     // Long enough to see it open before the step moves on.
     setTimeout(() => { if (at === 'finish') { ui.tried = true; draw(); } }, 900);
+  }
+
+  /** The mouse moved, or a key went down or up: what the overlay would do about it. */
+  function tryWord(e) {
+    if (!main) return;
+    const hover = main.trigger.mode === 'hover';
+    const down = !!e[FLAG[main.trigger.modifier]];
+    clearTimeout(dwell);
+    page.press(!hover && down);
+    if (down && !hover) { lookUp(); return; }
+    if (e.type !== 'pointermove') return;
+    page.leave(pointer.x, pointer.y);
+    if (hover) dwell = setTimeout(lookUp, main.trigger.hoverDelayMs);
   }
   window.addEventListener('pointermove', (e) => {
     pointer = { x: e.clientX, y: e.clientY };

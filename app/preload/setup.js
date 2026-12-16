@@ -29,6 +29,7 @@ contextBridge.exposeInMainWorld('setup', {
   ankiInstall: () => ipcRenderer.invoke('anki:install'),
   saveAnki: (next) => ipcRenderer.invoke('cfg:anki', next),
 
-  lookup: (glyphs) => ipcRenderer.invoke('lookup', glyphs, null),
+  // As the overlay asks: one string per glyph, and the furigana printed beside them.
+  lookup: (glyphs, hint) => ipcRenderer.invoke('lookup', glyphs, hint || null),
   close: () => ipcRenderer.send('setup:close'),
 });

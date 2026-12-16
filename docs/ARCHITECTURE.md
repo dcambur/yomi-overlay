@@ -48,7 +48,7 @@ test/                 run.sh: logic · pages · screen · firstrun · idle · sp
 | [app/main/ipc.js](../app/main/ipc.js) | every channel the renderer can use, and the validation on it |
 | [app/main/lookup.js](../app/main/lookup.js) | multi-length lookup + jp-verbs deinflection (main process: `node:sqlite` is sync) |
 | [app/renderer/glyph-layer.js](../app/renderer/glyph-layer.js) | one span per glyph, and the rebuild gate (§5) |
-| [app/renderer/popup.js](../app/renderer/popup.js) | how a result looks — markup, pitch graphs, placement |
+| [app/renderer/popup.js](../app/renderer/popup.js) | how a result looks — markup, pitch graphs, placement; setup's sample page shows it too |
 | [app/shell/bootstrap.js](../app/shell/bootstrap.js) | the *entire* app bundle; loads the real code from this directory (§6) |
 | [app/main/index-builder.js](../app/main/index-builder.js) | Yomitan zips → `index.db` + `dictionaries.json`, in the app (§8, §13) |
 | [app/main/dictionaries.js](../app/main/dictionaries.js) | downloading and importing dictionaries (§13) |

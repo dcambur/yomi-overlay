@@ -32,6 +32,7 @@ function registerSetup({ anki, jobs, fetchDictionaries, ankiApp }) {
       catalogue: dictionaries.CATALOGUE.map(({ id, label, mb }) => ({ id, label, mb })),
       jobs: Object.fromEntries(jobs),
       anki: { enabled: conf.anki.enabled, deck: conf.anki.deck },
+      images: conf.images,
     };
   });
   ipcMain.on('setup:allow', () => permissions.requestScreenRecording());

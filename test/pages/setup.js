@@ -52,9 +52,12 @@ function fresh(over = {}) {
             ...(over.anki || {}) },
     prepare: over.prepare || { ok: true },
     imported: over.imported || { ok: true, added: [{}] },
+    // Every word of the page is one the dictionary has; its punctuation is not.
+    answer: (text) => (/^[。、]/.test(text) ? null
+      : { ...ENTRY, matchLength: /^生まれた/.test(text) ? 4 : 1 }),
   };
   asked = { allow: 0, reopen: 0, close: 0, download: [], target: null, anki: null, get: 0,
-            prepare: 0, restart: 0, lapis: 0, later: 0, cancel: 0 };
+            prepare: 0, restart: 0, lapis: 0, later: 0, cancel: 0, lookup: null };
 }
 
 function channels() {
@@ -88,7 +91,10 @@ async function open(over, size = {}) {
   });
   // Lookups and Lapis are the overlay's and Settings' channels, answered here for
   // this window alone: the other suites answer them for theirs.
-  win.webContents.ipc.handle('lookup', (_e, g) => ({ ...ENTRY, surface: g.join('') }));
+  win.webContents.ipc.handle('lookup', (_e, glyphs, hint) => {
+    asked.lookup = { text: glyphs.join(''), hint };
+    return world.answer(glyphs.join(''));
+  });
   win.webContents.ipc.handle('cfg:save', (_e, next) => { asked.target = next.target; });
   win.webContents.ipc.handle('cfg:anki', (_e, next) => { asked.anki = next; });
   win.webContents.ipc.handle('dict:import', () => world.imported);
@@ -102,7 +108,8 @@ async function open(over, size = {}) {
     h: () => js("document.querySelector('h1')?.textContent || ''"),
     text: () => js("document.getElementById('step').innerText"),
     lit: (k) => js(`document.getElementById('stage').dataset.${k}`),
-    pop: () => js("document.querySelector('.pop.show')?.innerText || ''"),
+    pop: () => js(`window.popupView.visible()
+      ? document.getElementById('popup').innerText : ''`),
     at: (title) => waitFor(`"${title}"`, async () => (await page.h()) === title),
     /** Click the button that says `text`. */
     async click(text) {
@@ -120,12 +127,16 @@ async function open(over, size = {}) {
     marks: () => js(`[...document.querySelectorAll('.dots li')]
       .map((e) => e.className[0] || '-').join('')`),
     bar: () => js("document.querySelector('.prog').style.getPropertyValue('--p')"),
-    /** The mouse over the first word of the page that says `text`, the key up. */
+    /** The glyphs the open popup answers for. */
+    hit: () => js(`[...document.querySelectorAll('.g.hit')]
+      .map((g) => g.textContent).join('')`),
+    /** The mouse over the glyph where `text` starts on the page. */
     async pointAt(text) {
       const [x, y] = await js(`(() => {
-        const w = [...document.querySelectorAll('.w')].find((e) => ${JSON.stringify(text)}
-          === [...e.querySelectorAll('.g')].map((g) => g.textContent).join(''));
-        const r = w.querySelector('.g').getBoundingClientRect();
+        const all = [...document.querySelectorAll('.g')];
+        const i = all.map((g) => g.textContent).join('')
+          .indexOf(${JSON.stringify(text)});
+        const r = all[i].getBoundingClientRect();
         return [r.left + r.width / 2, r.top + r.height / 2].map(Math.round); })()`);
       win.webContents.sendInputEvent({ type: 'mouseMove', x, y });
       await settle(150);
@@ -213,9 +224,10 @@ async function run() {
     world.state.dictionaries = ['Jitendex'];
     p.push({ job: 'Jitendex', phase: 'done' });
     await waitFor('the entry', async () => /うまれる/.test(await p.pop()));
-    assert.ok(!/<b>/.test(await p.js("document.querySelector('.pop').innerHTML")),
+    assert.strictEqual(await p.hit(), '生まれた');
+    assert.ok(!/<b>/.test(await p.js("document.getElementById('popup').innerHTML")),
               'a gloss became markup');
-    assert.ok(!/third/.test(await p.pop()), 'more than two meanings');
+    assert.match(await p.pop(), /third/, 'a meaning is missing');
   });
 
   await test('no internet: it says so, and trying again asks again', async () => {
@@ -262,15 +274,16 @@ async function run() {
     const p = await open({ state: ON });
     await p.pointAt('吾輩');
     await p.hold();
-    assert.ok(!/吾輩/.test(await p.pop()), 'a word with no dictionary to look in');
+    assert.strictEqual(asked.lookup, null, 'a word with no dictionary to look in');
     world.state.dictionaries = ['Jitendex'];
     p.push({ job: 'Jitendex', phase: 'done' });
-    const shown = () => p.js("window.page.shown()?.textContent || ''");
     for (const step of ['Add a dictionary', 'Choose a window', 'Save words to Anki']) {
       await p.at(step);
       await p.pointAt('猫');
       await p.hold();
-      await waitFor(`a card at "${step}"`, async () => /^猫/.test(await shown()));
+      await waitFor(`a card at "${step}"`, async () => await p.hit() === '猫');
+      assert.match(asked.lookup.text, /^猫である。名前/, 'not the text from there on');
+      assert.strictEqual(asked.lookup.hint, 'わがはい', 'the furigana was not passed on');
       assert.strictEqual(await p.h(), step, 'a look-up moved the step on');
       if (step !== 'Save words to Anki') {
         await p.click(step === 'Choose a window' ? 'Skip' : 'Continue');
@@ -329,12 +342,8 @@ async function run() {
     await waitFor('what Anki has', async () => /AnkiConnect/.test(await p.text()));
     await p.click('Skip');
     await p.at('Hold Shift and point at a word');
-    const [x, y] = await p.js(`(() => {
-      const r = document.querySelector('.w .g').getBoundingClientRect();
-      return [r.left + r.width / 2, r.top + r.height / 2].map(Math.round); })()`);
-    p.win.webContents.sendInputEvent({ type: 'mouseMove', x, y });
-    p.win.webContents.sendInputEvent(
-      { type: 'keyDown', keyCode: 'Shift', modifiers: ['shift'] });
+    await p.pointAt('猫');
+    await p.hold();
     await p.at('One thing left');
     assert.match(await p.text(), /Choose a window under 読/);
     assert.ok(!await p.enabled('Start reading'));
@@ -468,14 +477,9 @@ async function run() {
   await test('holding the key over a word finishes it, with the mouse still', async () => {
     const p = await toAnki({ installed: false });
     await p.click('Skip');
-    const [x, y] = await p.js(`(() => {
-      const r = document.querySelector('.w .g').getBoundingClientRect();
-      return [r.left + r.width / 2, r.top + r.height / 2].map(Math.round); })()`);
-    p.win.webContents.sendInputEvent({ type: 'mouseMove', x, y });
-    await settle(150);
+    await p.pointAt('猫');
     assert.strictEqual(await p.pop(), '', 'a card without the key');
-    p.win.webContents.sendInputEvent(
-      { type: 'keyDown', keyCode: 'Shift', modifiers: ['shift'] });
+    await p.hold();
     await waitFor('the card', async () => /Jitendex/.test(await p.pop()));
     await p.at('You’re ready');
     assert.strictEqual(await p.marks(), 'ddddd');
@@ -483,22 +487,46 @@ async function run() {
     assert.strictEqual(asked.close, 1);
   });
 
-  await test('every word on the page has its card beside it, not over it', async () => {
+  await test('every glyph has its popup inside the page, and not over it', async () => {
     const p = await toAnki({ installed: false });
     await p.click('Skip');
-    const over = await p.js(`(async () => { const bad = [];
-      for (const w of document.querySelectorAll('.w')) {
-        await window.page.open(w);
-        const pop = document.getElementById('pop');
-        const a = w.getClientRects()[0], b = pop.getBoundingClientRect();
-        const s = document.getElementById('stage').getBoundingClientRect();
-        const t = pop.style.transform.match(/[-\\d.]+(?=px)/g).map(Number);
-        const x = s.left + t[0], y = s.top + t[1];
-        if (a.left < x + b.width && a.right > x && a.top < y + b.height && a.bottom > y) {
-          bad.push(w.textContent);
+    world.answer = (text) => ({ ...ENTRY, matchLength: Math.min(4, text.length) });
+    const bad = await p.js(`(async () => { const out = [];
+      const s = document.getElementById('stage').getBoundingClientRect();
+      for (const g of document.querySelectorAll('.g')) {
+        const a = g.getBoundingClientRect();
+        await window.page.lookAt(a.left + a.width / 2, a.top + a.height / 2);
+        const b = window.popupView.bounds();
+        if (b.left < s.left || b.right > s.right || b.top < s.top || b.bottom > s.bottom) {
+          out.push(g.textContent + ' outside');
         }
-      } return bad; })()`);
-    assert.deepStrictEqual(over, []);
+        if (a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) {
+          out.push(g.textContent + ' covered');
+        }
+        window.page.hide();
+      } return out; })()`);
+    assert.deepStrictEqual(bad, []);
+  });
+
+  await test('the popup stays to be read, and closes once the mouse has left', async () => {
+    const p = await toAnki({ installed: false });
+    await p.click('Skip');
+    await p.pointAt('猫');
+    await p.hold();
+    await p.at('You’re ready');
+    const to = async (x, y) => {
+      p.win.webContents.sendInputEvent({ type: 'mouseMove', x, y });
+      await settle(150);
+    };
+    const r = await p.js('(({ left, top }) => ({ left, top }))(window.popupView.bounds())');
+    await to(Math.round(r.left) + 40, Math.round(r.top) + 60);
+    assert.match(await p.pop(), /うまれる/, 'it closed under the mouse');
+    await to(860, 570);
+    assert.strictEqual(await p.pop(), '', 'it is still open');
+    assert.strictEqual(await p.hit(), '');
+    await p.pointAt('。');
+    await p.hold();
+    assert.strictEqual(await p.pop(), '', 'a popup for a full stop');
   });
 
   await test('another key, or no key, is what the last step asks for', async () => {

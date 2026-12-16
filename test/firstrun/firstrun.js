@@ -146,11 +146,11 @@ async function appCases(D, A) {
       await press('Skip');
       await step('Hold Shift and point at a word');
       const at = await page.eval(`(() => {
-        const r = [...document.querySelectorAll('.w')].find((w) => w.textContent === '猫')
+        const r = [...document.querySelectorAll('.g')].find((g) => g.textContent === '猫')
           .getBoundingClientRect(); return { x: r.left + 8, y: r.top + 8 }; })()`);
       await page.mouse('mouseMoved', at.x, at.y, { modifiers: 8 });
       await step('You’re ready');
-      const card = await page.eval("document.getElementById('pop').innerText");
+      const card = await page.eval("document.getElementById('popup').innerText");
       check(/ねこ/.test(card), `the card says ${card}`);
       await press('Start reading');
       page.close();
