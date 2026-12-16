@@ -185,13 +185,13 @@
       const connect = (sub, end, o) => row('AnkiConnect', sub, end, o);
       if (!anki) return view('', skip);
       if (ankiReady()) {
-        const deck = ui.deck;
+        const option = (d) =>
+          `<option${d === ui.deck ? ' selected' : ''}>${esc(d)}</option>`;
+        const choice = anki.decks.length < 2 ? ''
+          : '<li><label class="row"><span class="txt"><b>Deck</b></span><select data-deck>'
+            + `${anki.decks.map(option).join('')}</select></label></li>`;
         return view(rows(connect('', tick('connect')), row('Lapis cards', '', tick('lapis')),
-                         '<li><label class="row"><span class="txt"><b>Deck</b></span>'
-          + '<select data-deck>'
-          + anki.decks.map((d) =>
-            `<option${d === deck ? ' selected' : ''}>${esc(d)}</option>`).join('')
-          + '</select></label></li>'), btn('next', 'Continue', { primary: true }));
+                         choice), btn('next', 'Continue', { primary: true }));
       }
       if (!anki.installed && !anki.answers) {
         const rest = [connect(CONNECT), LAPIS];

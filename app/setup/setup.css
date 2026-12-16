@@ -229,10 +229,32 @@ label.row:hover b { color: var(--amber); }
   position: absolute; inset: 0; border-radius: inherit; background: var(--amber-hi);
   transform-origin: left; transform: scaleX(var(--p, 0)); transition: transform 200ms linear;
 }
+/* The app's own list, under the control: macOS puts its menu on top of it. */
+select, ::picker(select) { appearance: base-select; }
 select {
-  min-height: 36px; max-width: 190px; padding: 0 10px; border: 1px solid var(--frost-line);
-  border-radius: 8px; background: var(--frost);
+  display: flex; align-items: center; gap: 10px; min-height: 36px; max-width: 220px;
+  padding: 0 12px 0 14px; border: 1px solid var(--frost-line); border-radius: 10px;
+  background: var(--frost); font-size: 14px; white-space: nowrap;
+  transition: background-color 160ms;
 }
+select:hover, select:open { background: var(--frost-hi); }
+select::picker-icon {
+  content: ''; flex: 0 0 auto; width: 6px; height: 6px; margin: -3px 2px 0 auto;
+  border: solid var(--ink-2); border-width: 0 1.5px 1.5px 0; rotate: 45deg;
+}
+::picker(select) {
+  min-width: anchor-size(width); max-width: 320px; max-height: 206px; margin: 6px 0; padding: 5px;
+  border: 1px solid var(--frost-line); border-radius: 12px; background: var(--raise);
+  box-shadow: var(--pop-shadow); position-area: block-end span-inline-start;
+  position-try-order: normal;
+}
+option {
+  align-items: center; min-height: 34px; padding: 0 12px; border-radius: 8px;
+  outline: none; font-size: 14px;
+}
+option::checkmark { display: none; }
+option:checked { color: var(--amber-hi); }
+option:hover, option:focus-visible { background: var(--frost-hi); }
 
 .in > * { animation: rise 420ms var(--ease) both; }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }

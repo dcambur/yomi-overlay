@@ -413,8 +413,11 @@ async function run() {
     await waitFor('the language', async () => /Choose a language/.test(await p.text()));
     assert.ok(await p.enabled('Skip'), 'no way past an Anki waiting for its user');
     Object.assign(world.anki, { answers: true, model: false, decks: ['Default'] });
-    await waitFor('the deck', async () => /Deck/.test(await p.text()));
+    await waitFor('the cards', () => p.enabled('Continue'));
     assert.strictEqual(asked.lapis, 1);
+    assert.ok(!/Deck/.test(await p.text()), 'one deck, and it asks which');
+    await p.click('Continue');
+    assert.deepStrictEqual(asked.anki, { enabled: true, deck: 'Default' });
   });
 
   await test('a cancelled Anki leaves the step as it was', async () => {
