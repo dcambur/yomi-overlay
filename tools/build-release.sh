@@ -5,9 +5,8 @@
 # app/shell/ and leaves the bundle a loader pointed at your working copy — the
 # arrangement ARCHITECTURE §6 exists to protect, because it keeps the bundle's
 # hash (and therefore its TCC grants) stable while you edit code. This one adds
-# a copy of the app and the capture helper INSIDE the bundle, which
-# bootstrap.js looks for last. A developer's pointer file still wins, so
-# installing a release build does not disturb a development one.
+# a copy of the app and the capture helper INSIDE the bundle, and bootstrap.js
+# then runs that copy only.
 #
 # NO DICTIONARY SHIPS. The app downloads or imports one from its settings
 # window on first run, which is a stronger position than checking what is

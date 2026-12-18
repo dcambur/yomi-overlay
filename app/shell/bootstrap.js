@@ -19,36 +19,32 @@
 //
 // Repackage only when this file, extend.plist, or the Electron version changes.
 //
-// A RELEASE bundle additionally carries a copy of the app, the helper and a
-// freely-licensed index in Contents/Resources, so it runs on a machine with no
-// checkout (tools/build-release.sh). That copy is the LAST place looked, so a
-// developer's pointer file still wins and nothing above changes for them.
+// A RELEASE bundle also carries a copy of the app and the helper in
+// Contents/Resources (tools/build-release.sh), and runs only that copy.
 
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const FALLBACK = '/Users/dcambur/Desktop/kindle_stuff/reader/app';
 // A pointer file means moving the project needs no rebuild either — just edit
 // this one line of text.
 const POINTER = path.join(
   os.homedir(), 'Library', 'Application Support', 'Yomi Overlay', 'project-path');
 
+const BUNDLED = process.resourcesPath
+  ? path.join(process.resourcesPath, 'app')
+  : null;
+
 function resolveProjectDir() {
+  // A signed release never runs code from outside its own bundle.
+  if (BUNDLED && fs.existsSync(path.join(BUNDLED, 'main.js'))) return BUNDLED;
+
   const candidates = [];
   if (process.env.YOMI_OVERLAY_DIR) candidates.push(process.env.YOMI_OVERLAY_DIR);
   try {
     const p = fs.readFileSync(POINTER, 'utf8').trim();
     if (p) candidates.push(p);
   } catch { /* no pointer file — normal */ }
-  candidates.push(FALLBACK);
-  // A release build carries its own copy. LAST on purpose: a developer's
-  // pointer file must still win, so the same bundle keeps loading a checkout
-  // and "restart, don't rebuild" survives. Only an install that has no
-  // checkout to find falls through to here.
-  if (process.resourcesPath) {
-    candidates.push(path.join(process.resourcesPath, 'app'));
-  }
 
   for (const dir of candidates) {
     if (fs.existsSync(path.join(dir, 'main.js'))) return dir;
@@ -66,9 +62,7 @@ if (!dir) {
   const detail =
     'Looked for main.js in:\n' +
     `  $YOMI_OVERLAY_DIR  (${process.env.YOMI_OVERLAY_DIR || 'unset'})\n` +
-    `  ${POINTER}\n` +
-    `  ${FALLBACK}\n` +
-    `  ${process.resourcesPath ? path.join(process.resourcesPath, 'app') : '(no bundle)'}\n\n` +
+    `  ${POINTER}\n\n` +
     'The app bundle intentionally contains only a loader; the code lives with ' +
     'index.db and dicts/. Point it at the project by writing the path into the ' +
     'file above, or set YOMI_OVERLAY_DIR.';
