@@ -219,10 +219,9 @@ a real repackage keeps the grants.
 
 A **release** bundle ([tools/build-release.sh](../tools/build-release.sh)) also
 carries a copy of the app and `yomi` in `Contents/Resources`, so it runs on a
-machine with no checkout. No dictionary is bundled — see section 9. That copy is the
-**last** candidate `bootstrap.js` tries, after `$YOMI_OVERLAY_DIR` and the
-pointer file — so a developer's bundle still loads their working copy and
-everything above holds unchanged. `paths.js` notices which happened (`BUNDLED`)
+machine with no checkout. No dictionary is bundled — see section 9. When that
+copy is there, `bootstrap.js` runs it and nothing else: `$YOMI_OVERLAY_DIR` and
+the pointer file apply only to a development bundle, which has no copy. `paths.js` notices which happened (`BUNDLED`)
 and splits what was one `data/` into two ideas: read-only material inside the
 signed bundle, and the user's own config and index under Application Support.
 In a checkout both resolve to `data/`, which is why nothing about development
