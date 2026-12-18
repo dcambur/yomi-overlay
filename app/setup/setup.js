@@ -24,6 +24,7 @@
   const ui = {
     asked: false,                // Screen Recording was asked for
     base: true, extra: false,    // what is ticked
+    picked: false,               // they changed a tick themselves
     note: '',                    // why an import did not work
     target: null,                // the app picked
     ankiBusy: '', ankiError: '', ankiGo: false, ankiUntil: 0, ankiFirst: false,
@@ -488,16 +489,20 @@
     draw();
   });
   step.addEventListener('change', (e) => {
-    if (e.target.dataset.check) ui[e.target.dataset.check] = e.target.checked;
+    if (e.target.dataset.check) {
+      ui[e.target.dataset.check] = e.target.checked;
+      ui.picked = true;
+    }
     else if ('deck' in e.target.dataset) ui.deck = e.target.value;
     draw();
   });
 
   api.onProgress(async (p) => {
     if (!main) return;
-    // After an import, Jitendex is no longer pre-ticked.
+    // Their own is enough to go on with, unless they chose the ticks themselves.
     const fresh = (job(p.job) || {}).phase !== p.phase;
-    if (p.job === 'import' && p.phase === 'indexing' && fresh) ui.base = false;
+    const imported = p.job === 'import' && p.phase === 'indexing' && fresh;
+    if (imported && !ui.picked) ui.base = false;
     main.jobs[p.job] = p;
     if (p.phase === 'done') main = await api.state();
     draw();
