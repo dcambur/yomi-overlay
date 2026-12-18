@@ -21,16 +21,14 @@ window server is actually compositing, or what the captured pixels actually show
 overlay hide — never adopt a plausible-looking substitute. A silent wrong answer
 (the overlay tracking an invisible window) costs far more than a visible gap.
 
-**Comments explain *why*, and cite the measurement.** The codebase is full of
-non-obvious constraints that look like mistakes to a reader who doesn't know the
-history. Every one of them carries the reason and, where it exists, the number:
+**Comments are short and explain *why*.** One or two lines, kept for
+constraints that would otherwise look like mistakes. Give the number when it is
+the reason:
 
-> `// Measured: a fullscreen Chrome returned 1440x900 from screencapture -l
-> // while SCWindow.frame insisted on 1440x778 at y=122.`
+> `// Fullscreen Chrome reports a frame 122pt too short; trust the capture size.`
 
-Do not remove these. Do not add comments that restate the code, and do not add
-archaeology either — "this used to be six variables in main.js" belongs in the
-commit message, not the file.
+Don't restate the code, and leave history ("this used to be…", how a bug was
+found) to the commit message.
 
 **Tests assert against ground truth, not against ourselves.** Truth comes from
 the live DOM (`Range.getBoundingClientRect()` of real text on a real page), from

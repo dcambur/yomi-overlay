@@ -1,7 +1,7 @@
 // A trigger press made while the overlay was hidden, kept until it is back.
 
-// The overlay is back up to a second after the target (measured). Twice that
-// and no longer: a missed release must not open a popup much later.
+// The overlay returns within ~1s of the target; longer, and a missed release
+// could open a popup much later.
 const HELD_PRESS_MS = 2000;
 
 function createHeldPress(now = Date.now) {

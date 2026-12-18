@@ -1,18 +1,6 @@
 #!/bin/bash
-# Build a .app that runs on a machine with no checkout: the release build.
-#
-# The difference from build-app.sh is one directory. That script packages
-# app/shell/ and leaves the bundle a loader pointed at your working copy — the
-# arrangement ARCHITECTURE §6 exists to protect, because it keeps the bundle's
-# hash (and therefore its TCC grants) stable while you edit code. This one adds
-# a copy of the app and the capture helper INSIDE the bundle, and bootstrap.js
-# then runs that copy only.
-#
-# NO DICTIONARY SHIPS. The app downloads or imports one from its settings
-# window on first run, which is a stronger position than checking what is
-# about to be published: there is nothing licensed in the bundle to get wrong.
-# It also takes the download from ~465 MB to ~275 MB, of which Electron is
-# nearly all of what remains.
+# Build a .app that runs with no checkout: the app and capture helper go inside the bundle.
+# No dictionary ships; the app downloads or imports one on first run.
 #
 #   tools/build-release.sh              # -> /tmp/release/Yomi Overlay.app
 set -euo pipefail
@@ -31,9 +19,7 @@ echo "==> Building the Swift capture helper"
 
 echo "==> Packaging the loader shell (Electron $ELECTRON_VERSION)"
 rm -rf "$OUT"
-# The release tag, minus its v, so Finder's Get Info and the About panel say
-# which build this is. Permissions have to be re-granted after an unsigned
-# update, so "which build am I running" is a question users will actually ask.
+# The release tag minus its v, shown in Get Info and the About panel.
 APP_VERSION="${APP_VERSION:-0.0.0-dev}"
 "$APP_DIR/node_modules/.bin/electron-packager" "$SHELL_DIR" "$APP_NAME" \
   --platform=darwin --arch=arm64 \
@@ -46,8 +32,7 @@ APP_VERSION="${APP_VERSION:-0.0.0-dev}"
 cp "$TOOLS_DIR/icon.icns" "$RES/electron.icns"
 
 echo "==> Copying the app into the bundle"
-# Everything paths.js resolves off APP_DIR, and nothing else. node_modules is
-# devDependencies only (electron itself) — the app requires nothing at runtime.
+# What paths.js resolves off APP_DIR. node_modules is skipped: it holds dev dependencies only.
 mkdir -p "$RES/app"
 for part in main.js paths.js main renderer settings setup preload assets vendor package.json; do
   [ -e "$APP_DIR/$part" ] && cp -R "$APP_DIR/$part" "$RES/app/"
@@ -58,15 +43,8 @@ echo "==> Copying the helper"
 mkdir -p "$RES/bin"
 cp "$OCR_BIN" "$RES/bin/yomi"
 
-# Electron ships Chromium's UI strings for 60-odd languages. This app renders
-# its own interface and never shows one of them, so they are 46 MB of a 276 MB
-# bundle nobody reads — measured 276 -> 230 MB on disk, 114 -> 102 MB zipped.
-#
-# Two things make this easy to get wrong. The path must be the REAL one inside
-# Versions/A: a framework's top-level Resources is a symlink, and `find` does
-# not follow symlinks, so the obvious version deletes nothing and reports a
-# saving of zero. And it must happen BEFORE signing, or the signature covers
-# files that are no longer there.
+# Chromium's UI strings are unused here (~46 MB). Use the real Versions/A path, since `find`
+# does not follow the top-level symlink, and do it before signing.
 echo "==> Removing unused Chromium locales"
 FW_RES="$BUILT/Contents/Frameworks/Electron Framework.framework/Versions/A/Resources"
 if [ -d "$FW_RES" ]; then

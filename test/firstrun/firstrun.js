@@ -1,18 +1,7 @@
-// The first run: someone who has just cloned the project, run setup.sh, and
-// launched the app — with nothing chosen, no dictionary, and permissions that
-// may or may not be there.
+// The first run after clone + setup.sh: nothing chosen, no dictionary, maybe no
+// permissions. Each case runs a fresh copy of the tracked files with a fake helper.
 //
-// Each case starts from a fresh copy of this checkout's tracked files (what a
-// clone would hold: no bin/, no data/), with the app's node_modules linked in
-// as setup.sh would have installed them. bin/yomi is fake-yomi.sh, the real
-// helper aimed at a window on the invisible display. The app runs through
-// stage/in-app.js, so what it would show — Settings, message boxes, System
-// Settings links, the menu-bar item — is recorded rather than shown, and the
-// user's screen stays out of it (stage/user-screen.js checks).
-//
-// Permissions cannot be taken away from a running test without the user, and
-// must not be: TCC grants belong to them. What the app does without one is
-// what it does when the helper says so, and that is what the fake says.
+// TCC grants belong to the user, so missing permissions are faked by the helper.
 //
 //   test/run.sh firstrun
 
@@ -293,8 +282,7 @@ async function appCases(D, A) {
         const two = await cat();
         return one && two && one.x === two.x && one.y === two.y && two;
       }, 10000);
-      // The user's own mouse can reach the page, and moving off closes the popup
-      // before a poll sees it: a failure says whether either happened.
+      // On failure, say whether the user's mouse reached the page or closed the popup.
       await cdp.eval(`window.moves = 0; window.opened = 0;
         addEventListener('mousemove', () => window.moves++);
         new MutationObserver(() => window.opened++)
@@ -384,10 +372,8 @@ else echo 'designated => identifier "local.yomioverlay" and certificate leaf = H
 };
 
 /**
- * A fresh copy whose setup.sh runs without reaching the machine: the shims
- * first on PATH, HOME in the sandbox, dictionaries already there. The
- * codesign shim reports the installed app ad-hoc while `installed-adhoc`
- * exists in the sandbox.
+ * A fresh copy whose setup.sh runs against shims and a sandboxed HOME. The codesign
+ * shim reports the installed app ad-hoc while `installed-adhoc` exists.
  */
 function setupSandbox() {
   const root = freshCopy({ helper: false });
@@ -439,7 +425,7 @@ async function setupCases() {
   await test("a failed first setup.sh still clears an old ad-hoc build's grants", async () => {
     const { root, box, run } = setupSandbox();
     // An old ad-hoc build is installed, and the first run fails at step 5,
-    // after making the identity — npm, a download or the build can.
+    // after making the identity.
     fs.writeFileSync(path.join(box, 'installed-adhoc'), '');
     fs.writeFileSync(path.join(root, 'tools', 'build-app.sh'), `#!/bin/bash
 echo "build-app.sh" >> "$SHIM_LOG"

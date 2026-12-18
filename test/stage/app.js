@@ -1,6 +1,5 @@
-// The real app under test: started with a profile and user directory of its
-// own, reached through the DevTools protocol, and — started through
-// in-app.js — through its main process too.
+// The real app under test, with its own profile and user directory, reached by
+// DevTools and (when started via in-app.js) through its main process.
 
 const { spawn, execFileSync } = require('child_process');
 const fs = require('fs');
@@ -83,9 +82,8 @@ const POPUP = `(() => {
                         x: r.left + r.width / 2, y: r.top + r.height / 2 } };
 })()`;
 /**
- * The app, launched. Its own Electron profile (so its own single-instance
- * lock and DevTools port file) and its own YOMI_USER_DIR (config, index, log),
- * so it runs beside an installed Yomi Overlay without touching it.
+ * The app, launched with its own Electron profile and YOMI_USER_DIR, so it runs
+ * beside an installed Yomi Overlay.
  *
  *   root     the checkout to run (a fresh clone, for the first-run lane)
  *   dir      its user directory; a new temp one if omitted
@@ -173,10 +171,7 @@ function stageDictionary(dir) {
   build(path.join(dir, 'dicts'), path.join(dir, 'index.db'));
 }
 
-/**
- * The app over `target`, a window on the stage, with a dictionary of the stage
- * page's words: what a lane that is not about the first run starts from.
- */
+/** The app over `target` on the stage, with a dictionary of the stage page's words. */
 function appOnStage(target, o = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'yomi-app-'));
   stageDictionary(dir);
@@ -196,11 +191,8 @@ function watchPid(app, mode = '--json --watch') {
 }
 
 /**
- * Shift over `word` on the overlay page, as a reader would, and the popup it
- * opens; `cdp` is the overlay page. Pressed again each second, as a reader
- * would: a layer rebuilt while the lookup was in flight drops its answer on
- * purpose, and right after a (re)start the helper re-reads the page a few
- * times (engine and orientation probes, votes).
+ * Shift over `word` on the overlay page `cdp`, and return the popup. Pressed every
+ * second: a layer rebuilt mid-lookup drops its answer, and a fresh helper re-reads.
  */
 async function lookUp(cdp, word) {
   return waitFor(`the popup for ${word}`, async () => {

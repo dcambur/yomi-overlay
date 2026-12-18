@@ -22,10 +22,7 @@ import sqlite3
 import sys
 import zipfile
 
-# MANIFEST lists the dictionaries actually indexed, in priority order. The
-# overlay's settings window reads it: without it a dropped-in dictionary lands
-# in the database but never appears in the UI, so it can be neither hidden nor
-# reordered.
+# MANIFEST lists the indexed dictionaries in priority order, for the settings window.
 from paths import DICTS, MANIFEST, INDEX_DB as OUT
 
 # Dictionaries contributing definitions, in priority order.
@@ -41,8 +38,7 @@ TERM_SOURCES = [
 ]
 PITCH_SOURCES = ["pitch-nhk.zip"]  # NHK 2016
 
-# Display label per dictionary. Order of TERM_SOURCES is also the priority
-# order used when ranking senses in the popup.
+# Display label per dictionary.
 DICT_LABELS = {
     "jitendex-yomitan.zip": "Jitendex",
     "JMnedict.zip": "Names",
@@ -53,8 +49,7 @@ DICT_LABELS = {
     "gram-dojg.zip": "DOJG",
     "gram-donna.zip": "どんなとき",
     "kty-ja-ja.zip": "Wiktionary",
-    # lookup.js gates the single-kanji fallback on the label "KANJIDIC", so this
-    # name must survive into dictionaries.json unchanged.
+    # lookup.js gates the single-kanji fallback on this exact label.
     "KANJIDIC_english.zip": "KANJIDIC",
 }
 FREQ_SOURCES = [
@@ -66,12 +61,7 @@ KANJI_SOURCES = ["KANJIDIC_english.zip"]
 
 
 def read_json(z, name):
-    """Read a bank, tolerating bad CRC-32.
-
-    Some redistributed dictionary archives (NHK 2016 pitch) fail CRC validation
-    while containing perfectly valid JSON — repacking artifacts. Refusing them
-    would drop a working dictionary for a checksum that no longer matches.
-    """
+    """Read a bank, ignoring bad CRC-32 (some repacked archives have valid JSON but wrong CRCs)."""
     f = z.open(name)
     f._expected_crc = None
     return json.loads(f.read())
@@ -96,10 +86,7 @@ def _text_of(node):
     return ""
 
 
-# Subtrees that are never definition text.
-# JMdict/Jitendex marks them with data.content; 三省堂-style monolinguals with
-# data.name. Examples, cross-references and attribution links belong to a full
-# structured-content renderer, not a three-line popup.
+# Subtrees that are never definition text: data.content in Jitendex, data.name in 三省堂.
 JM_SKIP = {"extra-info", "attribution", "forms", "part-of-speech-info"}
 MONO_SKIP = {"見出部", "用例G", "アクセント", "品詞G", "歴史的仮名遣い", "補説G"}
 # Trailing link junk some grammar dictionaries append as plain text lines.
@@ -117,15 +104,14 @@ def _split_plain(text):
     lines = [ln for ln in lines if ln and not any(h in ln for h in _URL_HINTS)]
     if lines and ("【" in lines[0] or "読み方：" in lines[0]):
         lines = lines[1:]
-    # Bare part-of-speech marker as the leading line (明鏡's 〘名〙) — noise.
+    # Bare part-of-speech marker as the leading line (明鏡's 〘名〙).
     if lines and lines[0].startswith("〘") and lines[0].endswith("〙"):
         lines = lines[1:]
 
     out = []
     pending_label = ""
     for ln in lines:
-        # 明鏡 puts each usage example on its own line (「━政治」); attach it to
-        # the sense it illustrates rather than presenting it as a sense.
+        # 明鏡 puts each example on its own line (「━政治」); attach it to its sense.
         if out and ln.startswith("「") and ln.endswith("」"):
             out[-1] += " " + ln
             continue
@@ -298,8 +284,7 @@ def load_terms(zpath, db, source_name):
                 if not glosses:
                     continue
                 gjson = json.dumps(glosses, ensure_ascii=False)
-                # Index under both surface form and reading so kana-only text
-                # and kanji text both resolve.
+                # Index under both forms so kana-only text also resolves.
                 for key in {expr, reading}:
                     if key:
                         rows.append((key, reading or "", gjson,
@@ -373,12 +358,7 @@ def load_freq(zpath, freq):
 
 
 def classify(zpath):
-    """Work out what kind of Yomitan dictionary a zip is, and its title.
-
-    The named source lists below are only a *priority* order. Anything else the
-    user drops into dicts/ is identified here by the banks it contains, so a
-    third-party dictionary is indexed rather than silently ignored.
-    """
+    """Kind and title of a dictionary zip, judged by the banks it contains."""
     try:
         with zipfile.ZipFile(zpath) as z:
             names = z.namelist()
@@ -392,8 +372,7 @@ def classify(zpath):
                 return "kanji", title
             if any(n.startswith("term_bank") for n in names):
                 return "term", title
-            # freq and pitch banks are indistinguishable by filename; the tag
-            # sits in the second element of each record.
+            # freq and pitch banks share a filename; the tag is each record's second element.
             metas = [n for n in names if n.startswith("term_meta_bank")]
             for bank in metas[:1]:
                 kinds = {e[1] for e in read_json(z, bank)[:500]
@@ -433,13 +412,7 @@ def discover():
 
 
 def create_schema(db):
-    """The shape of an index built by this script.
-
-    A function rather than a literal inside main() so a test can build a small
-    index in this shape without reproducing it — lookup.js still reads indexes
-    built here, and a hand-copied CREATE TABLE in a test would drift from the
-    thing it claims to describe the moment either side changed.
-    """
+    """Schema of an index built here; tests reuse it to build legacy indexes."""
     db.executescript("""
         PRAGMA journal_mode = OFF;
         PRAGMA synchronous = OFF;
@@ -461,8 +434,7 @@ def main():
     db = sqlite3.connect(OUT)
     create_schema(db)
 
-    # Labels in the order they are loaded — the popup's default sense priority
-    # and the order shown in the settings window.
+    # Load order is the default sense priority.
     labels = []
 
     for name in sources["term"]:
@@ -491,7 +463,7 @@ def main():
         db.commit()
         print(f"  {name:<34} {len(freq):>7} frequency records")
 
-    # Index last — far faster than maintaining it during bulk insert.
+    # Index after the bulk insert; it is much faster.
     print("\nbuilding index…")
     db.execute("CREATE INDEX idx_terms_key ON terms(key)")
     db.execute("CREATE INDEX idx_freq_term ON freq(term)")

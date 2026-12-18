@@ -1,17 +1,5 @@
-/* The settings window.
- *
- * Split out of settings.html so the markup reads as markup, and so the page
- * can carry the same strict CSP the overlay does: with nothing inline,
- * style-src and script-src are both 'self' and neither needs 'unsafe-inline'.
- *
- * Every colour is a token in the palette below and nothing further down names
- * one directly. The palette was seven hex values repeated across thirty rules,
- * which is how a theme ends up with four almost-identical greys — the tokens
- * are named for the ROLE so a new rule reaches for the meaning, not a shade.
- *
- * Sections follow the window top to bottom: chrome, then one per tab, then the
- * controls they share.
- */
+/* The settings window. Kept out of the HTML so the CSP needs no 'unsafe-inline'.
+ * Colours come only from the role-named palette below. */
 
 /* --- palette --------------------------------------------------------------- */
 
@@ -118,11 +106,8 @@ footer .grow { flex: 1 1 auto; }
 .panel { display: none; }
 .panel.on { display: block; }
 
-/* Whatever does not apply to the current choice. A class rather than
-   element.style.display, so the page keeps no inline styles at runtime
-   either. Important, because it must beat the display the element's own rule
-   gives it: `.row` comes later at the same weight and drew #row-mod anyway,
-   and `#anki-install-row .prog` outranks a bare class wherever it sits. */
+/* !important: it must beat `.row` and `#anki-install-row .prog`. A class keeps
+   the page free of inline styles. */
 .hidden { display: none !important; }
 
 /* --- explanatory text ------------------------------------------------------ */
@@ -133,8 +118,6 @@ footer .grow { flex: 1 1 auto; }
   font-size: 11.5px;
 }
 
-/* For a hint or a row that needs air above it. One value, where the markup
-   used to carry style="margin-top:10px" in one place and 8px in another. */
 .gap { margin-top: 10px; }
 
 /* The two coloured bullets in the window-picker hint. */
@@ -198,13 +181,11 @@ footer .grow { flex: 1 1 auto; }
 }
 
 .dot.live { background: var(--live); }
-/* Running but not on the active Space (fullscreen on another desktop, hidden,
-   minimized) — still a perfectly good target. */
+/* Running, but not on the active Space. */
 .dot.away { background: var(--away); }
 
 /* --- dictionaries ---------------------------------------------------------- */
 
-/* The heading above each group: what we can fetch, what you imported. */
 .group-head { margin: 12px 0 6px; }
 
 .dict {
@@ -221,9 +202,6 @@ footer .grow { flex: 1 1 auto; }
 /* Installed but unchecked: still listed, not consulted. */
 .dict.off { opacity: .45; }
 
-/* Reorder on the left, what it is in the middle, the one action on the right —
-   so the eye lands on the name and the buttons stay in a column however long
-   the titles get. */
 .dict .move {
   display: flex;
   flex-direction: column;
@@ -251,8 +229,7 @@ footer .grow { flex: 1 1 auto; }
   font-size: 11px;
 }
 
-/* Progress sits with the button that started it, so it is obvious WHICH
-   dictionary is working when a list of them is on screen. */
+/* Progress sits by the button that started it. */
 .dict .prog,
 #anki-install-row .prog {
   display: flex;
@@ -284,8 +261,7 @@ footer .grow { flex: 1 1 auto; }
   transition: width .15s linear;
 }
 
-/* A step whose size is not knowable in advance — an unmeasured download, a
-   step that reports no total. It moves without claiming a percentage. */
+/* A step with no known total. */
 .dict .prog .fill.indeterminate,
 #anki-install-row .prog .fill.indeterminate {
   width: 35%;
@@ -310,8 +286,7 @@ footer .grow { flex: 1 1 auto; }
   min-width: 0;
 }
 
-/* The deck list is one surface, not a card per deck: it is a tree, and a tree
-   is read by its indentation, which a stack of separate cards would hide. */
+/* One surface for the deck tree, so indentation reads clearly. */
 .tree {
   overflow: hidden;
   border: 1px solid var(--line);
@@ -337,8 +312,7 @@ footer .grow { flex: 1 1 auto; }
 
 .deck:hover { background: var(--surface-tab); }
 
-/* The chosen deck: an accent bar at the left, so it reads as chosen at any
-   depth, where a border round the row would fight the indentation. */
+/* The chosen deck: a left accent bar, which works at any depth. */
 .deck.sel {
   background: var(--surface-selected);
   box-shadow: inset 3px 0 0 var(--accent);
@@ -347,8 +321,7 @@ footer .grow { flex: 1 1 auto; }
 /* A closed parent with the chosen deck folded inside it. */
 .deck.holds-sel .name { color: var(--accent); }
 
-/* One level deeper per nesting. Beyond four the rows stop stepping in and
-   the folds still work; Anki lets a deck nest as far as anyone types. */
+/* Indent stops after three levels; deeper folds still work. */
 .deck-kids .deck { padding-left: 27px; }
 .deck-kids .deck-kids .deck { padding-left: 45px; }
 .deck-kids .deck-kids .deck-kids .deck { padding-left: 63px; }
@@ -367,8 +340,7 @@ footer .grow { flex: 1 1 auto; }
   font-size: 11px;
 }
 
-/* The fold: a triangle, pointing right when closed and down when open. It is
-   drawn on a leaf too, blank, so names line up down a level. */
+/* The fold triangle. Leaves get a blank one so names line up. */
 .fold {
   display: flex;
   flex: 0 0 auto;
@@ -441,7 +413,6 @@ button {
   color: var(--text-button);
   font: inherit;
   font-size: 11px;
-  /* A label is one line: beside a long status the button folded in two. */
   white-space: nowrap;
   cursor: pointer;
 }
@@ -502,8 +473,6 @@ input[type=text] { width: 200px; }
 
 input[type=checkbox] { accent-color: var(--accent); }
 
-/* An archive that is on disk and not in the index. Its row has no checkbox and
-   no priority, because there is nothing to enable or to order — without a word
-   for it that reads as a bug rather than a state. */
+/* An archive on disk but not in the index. */
 .dict.orphan { border-color: rgba(200,167,106,0.35); }
 .dict.orphan .title { color: var(--accent); }

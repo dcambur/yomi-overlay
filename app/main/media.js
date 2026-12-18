@@ -1,24 +1,5 @@
-// Images that live inside a dictionary archive, served straight out of it.
-//
-// The monolinguals draw a lot of their meaning: 三省堂 ships its sense markers
-// and part-of-speech logos as SVG, 旺文社 its stroke-order diagrams as PNG,
-// Jitendex its kanji illustrations as AVIF. 3,541 files across the installed
-// set, and only about a third carry a title to fall back on — so without them
-// two thirds of the images in a monolingual entry are simply missing.
-//
-// *** Nothing is extracted to disk. ***
-//
-// The obvious design is to unpack the media at import: it is also 137 MB on
-// top of a 549 MB index, a second copy to keep in step with the archive, and
-// another thing to delete when a dictionary is removed. zip.js reads one
-// entry without reading the rest (that is why it was made lazy), so an image
-// request is a seek and an inflate — and the media cannot go stale, because
-// there is only ever one copy of it.
-//
-// What that costs is an open archive per dictionary being read from. The
-// handles are cached and bounded, and dropped whenever the dictionaries
-// change; a leaked one is not academic, since running out of descriptors stops
-// the app opening a dictionary or spawning the capture helper.
+// Serves dictionary images straight from the archive; nothing is extracted to disk.
+// Archive handles are cached and bounded so file descriptors don't leak.
 
 const path = require('path');
 const zip = require('./zip.js');
@@ -31,9 +12,7 @@ const TYPES = {
   '.avif': 'image/avif', '.bmp': 'image/bmp',
 };
 
-// A popup shows images from one dictionary at a time, occasionally two; three
-// is enough to keep a scroll through several dictionaries from reopening an
-// archive per image, and small enough to be obviously bounded.
+// Enough for a scroll through a few dictionaries without reopening archives.
 const MAX_OPEN = 3;
 const open = new Map();   // label -> archive handle, most recent last
 
@@ -67,18 +46,10 @@ function forget() {
   open.clear();
 }
 
-/**
- * Answer one yomi-media:// request.
- *
- * The URL is the one structured.js builds: yomi-media://media/<dictionary>/<path
- * inside the archive>. The path is never used to touch the filesystem — it is
- * looked up in the archive's own directory, so a name like ../../etc/passwd
- * simply is not an entry and the request 404s.
- */
+// Answer one yomi-media://media/<dictionary>/<path> request. The path is only
+// looked up in the archive's directory, never on the filesystem.
 function serve(url, dictionaries) {
-  // Split first, then decode each piece: structured.js encodes the label and
-  // every path segment separately, so a dictionary whose title holds a slash
-  // arrives as one %2F segment and must come back as one label.
+  // Split before decoding: a label containing a slash arrives as one %2F segment.
   const parts = new URL(url).pathname.split('/').filter(Boolean).map(decodeURIComponent);
   const label = parts.shift();
   const name = parts.join('/');
@@ -90,8 +61,7 @@ function serve(url, dictionaries) {
   try {
     bytes = z.read(name);
   } catch {
-    // Missing entry, or a compression method we do not read. Either way the
-    // popup gets nothing rather than a broken-image box.
+    // Missing entry or unsupported compression.
     return new Response('no such image', { status: 404 });
   }
   return new Response(bytes, {

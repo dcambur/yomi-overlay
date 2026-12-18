@@ -1,24 +1,17 @@
-// The real app, started through this file instead of its own package.json, so
-// a lane can see what the app shows the user without the user seeing it. Test
-// code, never shipped; the app's own code is unchanged.
+// Starts the real app so a lane can record what it would show the user (tray,
+// message boxes, links, focus) without the user seeing it. Test code, never shipped.
 //
 //   electron test/stage/in-app.js      (stage/app.js launchApp starts it)
 //
-// What the app would put in front of the user is recorded and answered here:
-// the menu-bar item (a Tray that draws nothing), message boxes, links it opens
-// (System Settings panes), focus it would steal, the global shortcut it would
-// take. Windows other than the overlay panel open inactive on the invisible
-// display. Electron's exports are non-configurable getters (measured), so the
-// app's modules get a proxy of the module instead, through Module._load.
+// Electron's exports are non-configurable getters, so app modules get a proxy
+// through Module._load. Non-overlay windows open inactive on the invisible display.
 //
 // fd 3 carries JSON lines: {id, code} in, {id, ok, value | error} out. The
 // code runs in the main process with `require`, `rec` (what was recorded),
 // `clock` and `menuClick(label)` in scope.
 //
-// With YOMI_TEST_CLOCK=1 the main process's timers and Date run on a clock a
-// lane can move: advance(ms) is time passing — every timer due by then fires
-// — and jump(ms) moves every clock the app can read but no timer, as a machine
-// waking from sleep does: macOS's monotonic clock counts the time asleep too.
+// YOMI_TEST_CLOCK=1: advance(ms) moves the clocks and fires due timers; jump(ms)
+// moves only the clocks, as waking from sleep does.
 
 const Module = require('module');
 const net = require('net');
@@ -139,8 +132,7 @@ class BrowserWindow extends electron.BrowserWindow {
       ? { x: STAGE.x + 40 + rec.windows.length * 30, y: STAGE.y + 40 } : {};
     super({ ...o, ...placed, show: panel ? o.show : false });
     rec.windows.push({ title: o.title || null, panel });
-    // Shown, but not brought forward: the app would take focus from whatever
-    // the user is doing.
+    // Shown, but not brought forward, so the user's focus is not taken.
     if (!panel && wanted) this.showInactive();
   }
   focus() { rec.focus++; }
@@ -186,9 +178,8 @@ const overrides = {
   }),
 };
 
-// An accessory from the start, as the packaged app is (LSUIElement): the dev
-// Electron binary launches as a regular app until main hides its Dock tile,
-// and the guard caught that launch taking focus.
+// An accessory from the start, as the packaged app is (LSUIElement); the dev
+// Electron binary would otherwise launch as a regular app and take focus.
 electron.app.setActivationPolicy('accessory');
 
 // app.focus and app.dock: the app itself, so patched in place.

@@ -4,30 +4,16 @@
 import CoreGraphics
 import Foundation
 
-/// Which recognizer reads the pixels. `auto` prefers Live Text and degrades to
-/// Vision when the private classes are missing or misbehave; `vision` is the
-/// one-line revert (INTEGRATION.md Phase 1).
+/// Which recognizer reads the pixels. `auto` prefers Live Text and falls back
+/// to Vision when the private classes are missing or misbehave.
 enum EngineMode: String { case auto, vision, livetext }
 
-/// Which way the page's text runs. Sticky across passes: probing both
-/// orientations costs a second Vision pass, which is the expensive step.
-/// `verticalNative` is a vertical page Live Text reads directly, columns as
-/// lines — no reflow (measured better than reflow: 99%/89% vs 94%/66%).
+/// Which way the page's text runs. Sticky across passes, since probing costs a
+/// second read. `verticalNative`: Live Text reads the columns directly, no reflow.
 enum Orientation { case unknown, horizontal, vertical, verticalNative }
 
-/// Set by recognize() when a flat Live Text read came back as native vertical
-/// columns; recognizeAuto turns it into orientation + the payload flag.
-
-/// A "horizontal" read that is really a vertical page misread across its
-/// columns. The committed-horizontal escape used to be weight < 5 — but a
-/// large-font tategaki page read horizontally yields plenty of accidental
-/// cross-column runs (measured: 7–11 "lines", 80–96 glyphs on a vertical
-/// kakuyomu page, so orientation stayed committed horizontal forever and the
-/// furigana strip mutilated the columns every pass). The measurable
-/// difference: real CJK text lines are dense (inter-char gap ≈ 0), while a
-/// cross-column run places one char per column — median gap ≥ the column
-/// pitch minus a glyph, well over half an em. Letter-spaced ruby text
-/// (別天神) measures under ~0.5 em, so 0.6 keeps a margin to both.
+/// A "horizontal" read that is really a vertical page read across its columns.
+/// Real CJK lines are dense; a cross-column run has a median gap over ~0.6em.
 func looksPicketFence(_ lines: [Line]) -> Bool {
     var considered = 0
     var picket = 0
@@ -42,27 +28,12 @@ func looksPicketFence(_ lines: [Line]) -> Bool {
         let medGap = gaps.sorted()[gaps.count / 2]
         if em > 0, medGap > 0.6 * em { picket += 1 }
     }
-    // Majority of multi-char lines, and at least three of them — one spread
-    // heading must not condemn a whole page.
+    // At least three lines, so one spread heading does not condemn a page.
     return picket >= 3 && picket * 5 > considered * 3
 }
 
-/// Mixed-content merge note, one stderr line per distinct message — every
-/// committed-horizontal pass on a manga page would otherwise repeat it.
-
-/// Columnar Live Text lines for text a committed-horizontal Vision read
-/// cannot see. Vision reads no vertical Japanese at all (measured: 618 vs 6
-/// chars), so manga dialogue and vertical ad banners on a page committed
-/// horizontal simply vanish — a bookwalker manga page read 11 lines /
-/// 105 glyphs of browser chrome and sound effects, zero dialogue.
-///
-/// Deliberately NOT gated on how much of the page the horizontal read
-/// explains: one vertical banner on an otherwise fully-horizontal page must
-/// be readable too. The only filters are correctness filters — a kept line
-/// must be genuinely columnar (its own char quads stack taller than wide)
-/// and must not overlap a recognised horizontal line (Vision's per-char
-/// boxes are the better horizontal geometry; measured, the reason committed
-/// horizontal uses Vision at all).
+/// Columnar Live Text lines that a committed-horizontal Vision read cannot see,
+/// since Vision reads no vertical Japanese. Skips lines overlapping horizontal ones.
 func verticalRemainder(
     _ subject: CGImage,
     horizontal: [RecognizedLine]
@@ -91,26 +62,12 @@ func verticalRemainder(
     return out
 }
 
-/// Smallest patch of unexplained ink worth a second engine, in ink-mask cells.
-///
-/// A cell is `step` (8) pixels square. A vertical banner narrow enough to be
-/// worth recovering — 30x200 px, two or three glyphs — covers ~100 cells of
-/// which roughly a third carry ink, so 24 clears it with margin while a stray
-/// caret, a scrollbar or an anti-aliased border does not.
+/// Smallest patch of unexplained ink worth a second engine, in 8px mask cells.
+/// A small vertical banner clears it; a caret or scrollbar does not.
 let verticalReadInkFloor = 24
 
-/// Is there anything on this page a horizontal read did NOT account for?
-///
-/// The mixed-content merge is unconditional by design in the sense that it
-/// must not be gated on how much of the page the horizontal read explains —
-/// one vertical banner on an otherwise horizontal page has to stay readable.
-/// It is gated here on whether there is any unexplained ink AT ALL, which is
-/// a different question and a measured one: on a page where Vision accounted
-/// for every mark, there is by construction nothing for Live Text to add, and
-/// the pass costs 1.35 s.
-///
-/// Degrades toward doing the work: an unreadable mask (no pixel data, an
-/// image too small to sample) answers yes, exactly as before this gate.
+/// Whether a horizontal read left any ink unexplained, so the slow Live Text pass
+/// is worth running. Answers yes when the mask cannot be read.
 func worthAVerticalRead(
     _ subject: CGImage, explainedBy lines: [RecognizedLine],
     session: RecognitionSession
@@ -124,14 +81,8 @@ func worthAVerticalRead(
     return verdict
 }
 
-/// Recognise, deciding orientation by trying it.
-///
-/// Detection is empirical because the failure is total: Vision returns *nothing*
-/// for tategaki rather than something misordered, so "which orientation yields
-/// more text" is a reliable and cheap discriminator. The answer is cached and
-/// only re-probed when the chosen orientation stops producing text — a page
-/// turn from a vertical novel into a horizontal afterword should switch over
-/// without the reader touching anything.
+/// Recognise, deciding orientation by trying both: Vision returns nothing for
+/// tategaki. The answer is cached and re-probed when it stops producing text.
 func recognizeAuto(
     _ image: CGImage, geometry: Geometry?, forced: Bool,
     session: RecognitionSession
@@ -155,14 +106,8 @@ func recognizeAuto(
             session.orientation = .verticalNative  // page turned into a vertical one
             return (h, true)
         }
-        // Merged-vertical dominance: when the mixed-content merge's vertical
-        // lines outweigh the horizontal read 2:1, this is a vertical page
-        // wrongly committed, not a mixed page — and it must go through the
-        // probe, because the committed path strips furigana bands from what
-        // are actually columns and never marks ruby (measured on the
-        // vertical furigana suite: 0.5% -> 37% CER when it stayed
-        // committed). A genuinely mixed manga page stays: its horizontal
-        // chrome and sound effects outweigh the dialogue columns.
+        // Vertical lines outweighing horizontal 2:1 mean a wrongly committed
+        // vertical page, which must re-probe; a mixed manga page stays.
         let vW = h.filter(\.vertical).reduce(0) { $0 + $1.text.count }
         let hW = h.filter { !$0.vertical }.reduce(0) { $0 + $1.text.count }
         if weight(h) >= 5, !looksPicketFence(h), vW <= 2 * hW {
@@ -183,28 +128,23 @@ func recognizeAuto(
         if session.flatReadNativeVertical && weight(h) >= 5 { return (h, true) }
         session.orientation = .unknown
     case .vertical, .unknown:
-        // Vertical is probed again each time: a horizontal page gives text that way
-        // too, one line of 232 characters for its 290 (measured), and never left it.
+        // Always re-probe: a horizontal page also yields some text read vertically.
         break
     }
 
     let h = try await run(false)
-    // A native vertical read needs no second probe: it already carries true
-    // page geometry, and the reflow alternative measures worse (89% vs 66%).
+    // A native vertical read needs no second probe: it already has page geometry.
     if session.flatReadNativeVertical && weight(h) >= 5 {
         session.orientation = .verticalNative
         FileHandle.standardError.write(
             "orientation: vertical (native Live Text read)\n".data(using: .utf8)!)
         return (h, true)
     }
-    // A picket-fence "horizontal" read is column garbage, not evidence — at
-    // face value its weight beats the reflow's and re-commits horizontal on
-    // the very page that just escaped it.
+    // A picket-fence read is column garbage, so it must not outweigh the reflow.
     let hw = looksPicketFence(h) ? 0 : weight(h)
     let v = try await run(true)
-    // Ties and near-ties go to horizontal: rotating a horizontal page still
-    // recognises a little stray text (page furniture, single glyphs), and
-    // treating that as a vertical page would scramble reading order.
+    // Near-ties go to horizontal: a horizontal page still yields stray text
+    // read vertically.
     let vertical = weight(v) > hw * 2 && weight(v) >= 5
     if hw >= 5 || weight(v) >= 5 {
         let found: Orientation = vertical ? .vertical : .horizontal
@@ -215,10 +155,8 @@ func recognizeAuto(
         }
         session.orientation = found
     }
-    // The probe ran with the furigana strip OFF (it must — stripping a
-    // vertical page's h-probe mutilates columns). Now that the page is
-    // committed horizontal, one re-read applies the strip if there is
-    // anything to strip.
+    // The probe ran without the furigana strip; once committed horizontal,
+    // re-read once with it.
     if !vertical, session.orientation == .horizontal, !detectRubyBands(image).isEmpty {
         return (try await run(false), false)
     }

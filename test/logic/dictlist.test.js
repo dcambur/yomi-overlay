@@ -1,15 +1,5 @@
-// The dictionary list in the settings window.
-//
-// It used to be three lists — priority, downloadable, installed — and a
-// dictionary could appear in two of them at once. Removing one left it behind
-// in the priority list, still reorderable, answering nothing. It is now one row
-// per dictionary under one of two headings, split by STATE: installed (in
-// priority order) and available to download. These check the properties that
-// made the old arrangement wrong, and the one that a provenance split broke —
-// that the order you see is the order that is saved.
-//
-// settings.js is a classic script that expects a browser, so it is evaluated
-// against the smallest fake document that lets it build rows.
+// The settings window's dictionary list: one row per dictionary, installed (in
+// priority order) or available. settings.js runs against a tiny fake document.
 
 const test = require('node:test');
 const assert = require('node:assert');
@@ -23,9 +13,8 @@ function fakeElement(tag) {
   const el = {
     tag, children: [], className: '', textContent: '', _html: '',
     style: {}, dataset: {}, disabled: false, type: '', checked: false,
-    // A real element drops its children when innerHTML is assigned. Without
-    // that, a re-render appended to the previous one and every "did the rows
-    // move" assertion saw both renders at once.
+    // A real element drops its children on innerHTML; without that, re-renders
+    // would pile up and every "did the rows move" check would see both.
     get innerHTML() { return this._html; },
     set innerHTML(v) { this._html = v; if (!v) this.children = []; },
     // Backed by className, like the real one: the script reads both.
@@ -61,20 +50,14 @@ function fakeElement(tag) {
 }
 
 /**
- * Load the settings script with just enough browser to run the list.
- *
- * The catalogue and the installed set are module-level state the script fills
- * from the bridge, so the harness assigns them directly rather than pretending
- * to be an async bridge; same for the busy row, which is what decides whether a
- * progress bar is drawn.
+ * Load the settings script with just enough browser to run the list. The
+ * catalogue, installed set and busy row are assigned directly, not via a bridge.
  */
 function load(config) {
   let onProgress = () => {};
   const host = fakeElement('div');
-  // One element per id, rather than the same one for everything: the script
-  // now sets state on elements OTHER than the list — the import button's
-  // disabled flag, the footer button's visibility — and a shared stub cannot
-  // tell those apart.
+  // One element per id: the script sets state on several elements (import
+  // button, footer button) and a shared stub cannot tell them apart.
   const elements = new Map([['dictlist', host]]);
   const byId = (id) => {
     if (!elements.has(id)) elements.set(id, fakeElement('div'));
@@ -85,10 +68,8 @@ function load(config) {
     getElementById: byId,
     querySelectorAll: () => [],
   };
-  // `config` is a top-level binding in the script, so it cannot also be a
-  // parameter; assign it after the declarations have run.
-  // setInterval is stubbed out too: the script starts a 2s window-list poll at
-  // load, and a live timer keeps the test runner alive for ever.
+  // `config` is a top-level binding in the script, so assign it after it runs.
+  // setInterval is stubbed: the 2 s window-list poll would keep the runner alive.
   const make = new Function('document', 'window', '__config',
                             'const setInterval = () => 0, setTimeout = () => 0;\n'
     + SRC + '\n;config = __config;\n'
@@ -98,15 +79,13 @@ function load(config) {
     + '   for (const [k, v] of jobs) dictJobs.set(k, v);\n'
     + '   renderDictionaries(); },\n'
     + '  jobs: () => dictJobs };');
-  // The script calls init() at load, which awaits the bridge. Give it shapes
-  // it can use rather than undefined, or the failure surfaces long after the
-  // test that caused it.
+  // init() awaits the bridge at load: give it usable shapes, or failures surface
+  // far from the test that caused them.
   const saved = [];
   const imported = [];
   const settings = {
     getConfig: async () => config,
-    // Priority and on/off apply immediately; the harness records the calls so
-    // a test can assert that they DID.
+    // Priority and on/off apply at once; recorded so a test can assert they did.
     saveDictionaries: (list) => { saved.push(list.map((d) => d.name)); },
     listWindows: async () => [],
     dictCatalogue: async () => [],
@@ -120,9 +99,7 @@ function load(config) {
   const { URLSearchParams } = require('url');
   const page = { settings, location: { search: '' }, URLSearchParams };
   const api = make(document, page, config);
-  // The script's own progress listener, callable from out here: the harness
-  // records it when the script registers it, and the wrapper cannot reach a
-  // binding in this scope.
+  // The script's progress listener, recorded so tests can call it from here.
   api.progress = (p) => onProgress(p);
   return { api, host, saved, imported, el: byId };
 }
@@ -181,7 +158,7 @@ test('an installed dictionary offers Remove, an uninstalled one Download', () =>
     const isInstalled = /Jitendex|明鏡/.test(row.text);
     assert.ok(labels.includes(isInstalled ? 'Remove' : 'Download'),
               `${row.text.slice(0, 20)} offers the right action (${labels.join(',')})`);
-    // Never both — that was possible when the same dictionary sat in two lists.
+    // Never both.
     assert.ok(!(labels.includes('Remove') && labels.includes('Download')));
   }
 });
@@ -201,9 +178,8 @@ test('a row reads on/off, priority, name, action', () => {
 });
 
 test('an archive the index does not know says so', () => {
-  // What the window drew when the index was rebuilt underneath it and the
-  // labels changed: a row with no checkbox and no arrows, which reads as a
-  // dictionary that failed rather than a config that is behind.
+  // A label no longer in the index after a rebuild: a row with no checkbox and
+  // no arrows reads as a broken dictionary rather than a stale config.
   const { api, host } = load({ dictionaries: [{ name: 'Jitendex', enabled: true }] });
   api.render(CATALOGUE, INSTALLED);
   const row = rowFor(host, '明鏡');
@@ -216,8 +192,7 @@ test('an archive the index does not know says so', () => {
 });
 
 test('a removed dictionary becomes downloadable again', () => {
-  // What the app reports after a removal: gone from the config (config.js now
-  // bounds the saved list by the manifest) and gone from installed.
+  // After a removal: gone from the config and from installed.
   const { api, host } = load({ dictionaries: [{ name: '明鏡', enabled: false }] });
   api.render(CATALOGUE, [INSTALLED[1]]);
   const jit = rowFor(host, 'Jitendex');
@@ -232,8 +207,7 @@ test('anything installed can be reordered, catalogue or not', () => {
   const { api, host } = load(fresh());
   api.render(CATALOGUE, INSTALLED);
   const arrows = (row) => row.buttons().filter((b) => /[▲▼]/.test(b.textContent));
-  // The point of the rewrite: priority is a property of every dictionary the
-  // index holds, not of the ones we happen to ship a download for.
+  // Priority covers every dictionary the index holds, not only the downloadable ones.
   assert.strictEqual(arrows(rowFor(host, '明鏡')).length, 2,
                      'an imported dictionary can be moved too');
   assert.strictEqual(arrows(rowFor(host, 'Jitendex')).length, 2,
@@ -304,8 +278,7 @@ test('progress is drawn on the busy row, and only there', () => {
 });
 
 test('a step that has just started reads zero, not done', () => {
-  // The bar drew "indexing 100%" the moment an install began: the builder
-  // reports how many units have FINISHED, and this added one to it.
+  // The builder reports units FINISHED, so the bar must not add one.
   const { api, host } = load(fresh());
   api.render(CATALOGUE, INSTALLED, [['Jitendex', { phase: 'indexing', done: 0, total: 4 }]]);
   const bar = rowFor(host, 'Jitendex').withClass('prog')[0];
@@ -322,9 +295,8 @@ test('an unmeasurable step still shows what it is doing', () => {
 });
 
 test('a row with work outstanding is inert; the others are not', () => {
-  // The whole list used to freeze while anything ran, which is why "Import a
-  // .zip you own…" looked clickable and did nothing. Work is queued in the
-  // main process now, so only the row already waiting is out of action.
+  // Work is queued in the main process, so only the row already waiting is
+  // out of action; the rest of the list stays usable.
   const { api, host } = load(fresh());
   api.render(CATALOGUE, INSTALLED, [['明鏡', { phase: 'pruning' }]]);
   const busyRow = rowFor(host, '明鏡');
@@ -345,8 +317,7 @@ test('queued work says so on its own row', () => {
 });
 
 test('imports queue behind each other and behind everything else', () => {
-  // Nothing blocks an import. It used to block after the first: every import
-  // shared one job key, so the second looked like the first still running.
+  // Nothing blocks an import: each import has its own job key.
   const { api, el, imported } = load(fresh());
   api.render(CATALOGUE, INSTALLED, [['Jitendex', { phase: 'downloading' }]]);
   assert.strictEqual(el('import').disabled, false, 'live while a download runs');
@@ -364,13 +335,8 @@ test('an import reports beside the button, having no row of its own', () => {
 });
 
 test('a progress update is written into the bar, not a new one', () => {
-  // The bug this pins: the list was rebuilt on every progress event, so the
-  // bar was a NEW element each time — and a CSS animation restarts from the
-  // beginning when its element is replaced. A download reports many times a
-  // second, so the row queued behind it sat frozen at the left edge instead of
-  // sliding. Same trick as the renderer suite: tag the live element, and see
-  // whether it survived. (ARCHITECTURE §5 — do not rebuild what you can write
-  // into.)
+  // Progress must update the bar in place: a replaced element restarts its CSS
+  // animation, so a fast-reporting download would freeze the queued row's bar.
   const { api, host } = load(fresh());
   api.render(CATALOGUE, INSTALLED);
   api.progress({ job: 'Jitendex', phase: 'downloading', got: 1, total: 10 });

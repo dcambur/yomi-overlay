@@ -1,26 +1,18 @@
-/* What popup.js draws. Its own file because two pages draw it: the overlay, and
-   the page setup shows (app/setup/page.js). */
+/* Styles for what popup.js draws; shared by the overlay and setup's page. */
   #popup {
     position: absolute; display: none;
     font-family: "Hiragino Sans", -apple-system, system-ui, sans-serif;
-    /* Stable geometry, scaled to the window rather than fixed pixels: the
-       overlay matches the target window, so vw/vh track the reader's size.
-       Clamped so it stays readable on a small window and never dominates a
-       large one. Content scrolls inside instead of resizing the box. */
+    /* Sized to the target window (the overlay matches it); content scrolls. */
     width: clamp(250px, 26vw, 410px);
     height: clamp(160px, 32vh, 380px);
     overflow-y: auto; overflow-x: hidden;
     overscroll-behavior: contain;
-    /* Darker base than the cards, so the cards read as the content surface
-       and the popup itself as the tray holding them. */
     background: rgba(16, 15, 20, 0.97);
     color: #e9e6df;
     border: 1px solid rgba(255,255,255,0.12);
     border-radius: 9px;
     padding: 6px;
-    /* 13px gothic. Mincho's thin strokes are genuinely hard to read at 11px,
-       and gloss text is the thing you actually read — Mincho is reserved for
-       the headword, where the size carries it. */
+    /* Gothic for glosses; Mincho is too thin at small sizes, so headword only. */
     font-size: 14px; line-height: 1.55;
     box-shadow: 0 10px 34px rgba(0,0,0,0.5);
     z-index: 10;
@@ -29,19 +21,8 @@
   #popup::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.18); border-radius: 3px; }
 
   /* --- the card ---------------------------------------------------------
-     One card per headword group. Every group is equal rank — same headword
-     size, same surface; priority is carried by order alone (longest match
-     first), so the eye separates groups by card edges, not by type scale.
-
-     Three tiers of attention, and they are carried by SIZE and BRIGHTNESS
-     only, never by another box:
-
-       1  headword, reading, pitch, first gloss   18/14px, #f2efe8 / #e9e6df
-       2  definitions, deinflection, frequency    13px,    #c6c1b4
-       3  examples, tags, cross-references, names 11-12px, #8d8778 / #6f6857
-
-     Eleven dictionaries answer at once. Everything below is about making that
-     legible rather than a wall. */
+     One card per headword group, all equal rank. Emphasis comes from size and
+     brightness, not extra boxes. */
   #popup .card {
     background: rgba(255,255,255,0.05);
     border: 1px solid rgba(255,255,255,0.07);
@@ -50,10 +31,8 @@
   }
   #popup .card + .card { margin-top: 6px; }
 
-  /* The headword line: word, reading with its accent, how common — one row.
-     Frequency answers a yes/no question and does not deserve a row of its own.
-     Sticky, because in a 380px tray scrolled deep into 三省堂 the reader
-     otherwise loses which word and which reading they are inside. */
+  /* Headword line: word, reading, pitch, frequency. Sticky so a long scroll
+     keeps the word in view. */
   #popup .hd {
     position: sticky; top: -1px; z-index: 1;
     display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px;
@@ -68,9 +47,7 @@
   }
   #popup .hd .chips { margin-left: auto; }
 
-  /* Pitch accent, Yomitan-style: one span per mora, high morae carry an
-     overline, and the mora before the downstep also carries a falling right
-     edge. Heiban gets a rising left edge on mora 2 and no fall. */
+  /* Pitch accent: one span per mora, high morae overlined. */
   .pitch { font-size: 15px; color: #d3b072; }
   #popup .term .pitch { font-size: inherit; color: inherit; }
   .pitch .m {
@@ -78,9 +55,7 @@
     border-top: 1.5px solid transparent;
   }
   .pitch .m.hi { border-top-color: #d3b072; }
-  /* The downstep is the END of the overline, drawn as a short drop off its
-     right edge — not a full-height rule between two characters, which at this
-     size read as a text cursor sitting inside the word. */
+  /* The downstep is a short tick; a full-height rule looked like a text cursor. */
   .pitch .m.fall {
     position: relative; margin-right: 2px;
   }
@@ -90,8 +65,7 @@
   }
   .pitch-num { color: #8d8778; font-size: 10.5px; }
 
-  /* How the form on the page reaches the form in the dictionary. One line,
-     always: it is confirmation, not content. */
+  /* Deinflection route, one dim line. */
   #popup .route {
     font-size: 11.5px; color: #8d8778; margin: 2px 0 0;
     font-family: -apple-system, system-ui, sans-serif;
@@ -101,9 +75,7 @@
   #popup .route .steps { color: #6f6857; margin-left: 5px; }
 
   /* --- chips ------------------------------------------------------------
-     Borderless. The 神 card carries thirty-odd labels; bordered, they read as
-     a rash of tiny boxes and compete with the definitions. Colour alone is
-     enough to tell a source from a part of speech. */
+     Borderless: a card can carry thirty labels; colour tells them apart. */
   #popup .chips { display: flex; gap: 4px; flex-wrap: wrap; }
   .chip, .src {
     display: inline-block; font-size: 9.5px; letter-spacing: .03em;
@@ -119,12 +91,8 @@
   .src.kanji { color: #d8a889; }
 
   /* --- the Anki mark ------------------------------------------------------
-     The only control on a card, at the right end of the headword line beside
-     the frequency chips. A card outline that FILLS when the word is in the
-     chosen deck: the fill is the whole state vocabulary — no second icon, no
-     second colour — so the eye reads it without the label, and the label
-     says what a click will do. Chip-sized and chip-coloured until pointed
-     at, so a popup with Anki on is not a popup with a button on it. */
+     A card outline that fills when the word is in the deck. Chip-styled until
+     hovered. */
   #popup .anki {
     display: inline-flex; align-items: center; gap: 5px;
     padding: 0 5px 0 4px; border: 0; border-radius: 3px;
@@ -142,20 +110,15 @@
   #popup .anki[data-state="unknown"] { opacity: .5; }
   #popup .anki[data-state="present"] { color: #d3b072; }
   #popup .anki[data-state="present"] .anki-card { background: currentColor; }
-  /* Waiting on Anki: the outline breathes rather than the text changing size. */
   #popup .anki[data-state="adding"] .anki-card,
   #popup .anki[data-state="removing"] .anki-card {
     animation: anki-wait .9s ease-in-out infinite;
   }
-  /* The second click deletes a note and its review history: the mark says so
-     by turning to the one warm colour the popup otherwise never uses. */
+  /* Red only for errors and the remove confirm, which deletes review history. */
   #popup .anki[data-state="confirm"], #popup .anki[data-state="error"] { color: #d88a8a; }
   #popup .anki[data-state="confirm"] .anki-card { border-style: dashed; }
-  /* Nothing can be made until something outside the popup changes (Anki
-     opened, Lapis installed, a deck chosen): the same outline, struck
-     through once. Chip-coloured, not the warm red — nothing is wrong with
-     this word, and red here means a note is about to go. The label names
-     the cause; the click goes where it is fixed. */
+  /* Blocked outside the popup (Anki closed, no Lapis, no deck): struck through,
+     not red, since nothing is wrong with the word. */
   #popup .anki[data-state="offline"] .anki-card,
   #popup .anki[data-state="nolapis"] .anki-card,
   #popup .anki[data-state="nodeck"] .anki-card {
@@ -174,10 +137,7 @@
   }
 
   /* --- one dictionary's answer -------------------------------------------
-     A 2px spine in the kind's colour, instead of a rule between every pair of
-     entries. Scrolling past eleven dictionaries, the spine says which stratum
-     you are in without reading a chip; four hairlines in a row said nothing
-     and looked like a venetian blind. */
+     A left spine in the kind's colour instead of rules between entries. */
   #popup .ent {
     margin-top: 6px; padding-left: 7px;
     border-left: 2px solid rgba(255,255,255,0.12);
@@ -187,23 +147,18 @@
   #popup .ent.gram  { border-left-color: rgba(180,140,210,0.45); }
   #popup .ent.kanji { border-left-color: rgba(220,150,110,0.45); }
   #popup .ent.name  { border-left-color: rgba(255,255,255,0.10); }
-  /* Same dictionary kind, next entry: no rule, just the gap. */
   #popup .ent-hd { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
   #popup .ent .rd { color: #d3b072; font-size: 12px; }
 
-  /* The reading a run of entries belongs to. Inside a card the reading is the
-     real divider — 神 is かみ and しん and じん, and every dictionary answers
-     for each — so it heads the run rather than being repeated per entry. */
+  /* Reading heading a run of entries; a card is divided by reading. */
   #popup .rgroup {
     margin: 8px 0 1px; color: #d3b072; font-size: 13px;
     border-top: 1px solid rgba(255,255,255,0.07); padding-top: 6px;
   }
-  /* The first group follows the card's header (or its deinflection route);
-     :first-of-type never matched, because every card opens with div.hd. */
+  /* No rule on the first group (:first-of-type fails; cards open with .hd). */
   #popup .card > :is(.hd, .route) + .rgroup { border-top: none; margin-top: 5px; }
 
-  /* Proper names: a reference list, not a definition. One dim line at the
-     foot, whatever the reader looked up. */
+  /* Proper names: one dim line at the foot. */
   #popup .names {
     margin-top: 7px; font-size: 11.5px; color: #8d8778;
     display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
@@ -215,59 +170,47 @@
   }
 
   /* --- glossaries --------------------------------------------------------
-     Bilingual senses: bulleted English list, markers dimmed so the text
-     carries the row. Full brightness — this is the fastest confirmation of
-     what a word means, even for a reader who wants the Japanese definition. */
+     Bilingual senses: a bulleted list at full brightness. */
   #popup .gl { margin: 3px 0 0 0; padding-left: 15px; color: #e9e6df; }
   #popup .gl li { margin: 2px 0; }
   #popup .gl li::marker { color: #6f6857; }
-  /* A gloss that is structured content brings its OWN senses and numbering, so
-     the outer bullet is a second marker for the same thing. */
+  /* Structured glosses number themselves, so no outer bullet. */
   #popup .gl.sc { list-style: none; padding-left: 0; }
-  /* Monolingual and grammar bodies: one step down in size and brightness.
-     Present, skippable, and no longer competing with the English gloss. */
+  /* Monolingual and grammar bodies: one step smaller and dimmer. */
   #popup .ent.mono .gl, #popup .ent.gram .gl { font-size: 13px; color: #c6c1b4; }
   #popup .gl.plain { list-style: none; padding-left: 2px; }
   #popup .gl.plain li { margin: 2.5px 0; }
-  /* Usage examples quoted inside a sense line (「━政治」) render dimmer. */
+  /* Quoted usage examples inside a sense line (「━政治」). */
   #popup .ex { color: #97907f; }
 
   /* --- prose dictionaries, read line by line -----------------------------
-     Same vocabulary as the structured ones, recovered from the shape of each
-     line: a bracketed heading, a quotation, a numbered sense, a ｜-separated
-     table row, a 「label：」 prefix. See plainLines() in popup.js. */
+     Line kinds from plainLines() in popup.js. */
   #popup .ln { margin: 2px 0; }
-  /* A section heading — 日本語文法辞典's [解説] [意味] [例文] [接続], which
-     used to be body text indistinguishable from the paragraph under it. */
+  /* A section heading such as [解説] or [例文]. */
   #popup .ln.head {
     margin: 7px 0 2px; color: #d8b46a; font-size: 11px; font-weight: 600;
     letter-spacing: .04em; font-family: -apple-system, system-ui, sans-serif;
   }
   #popup .ln:first-child.head { margin-top: 1px; }
-  /* A sense marker earns the hanging indent; unmarked prose does not, and
-     giving it one pushed every wrapped line in and pulled the first one out. */
+  /* Only numbered senses get a hanging indent. */
   #popup .ln.numbered { padding-left: 15px; text-indent: -15px; }
-  /* A ｜-separated row. The grammar dictionary's 接続 tables were a wall of
-     pipes; two columns is what they are. */
+  /* A ｜-separated table row. */
   #popup .ln.row {
     display: grid; grid-template-columns: minmax(0, 1fr);
     gap: 0 8px; font-size: 12px; color: #8d8778;
     padding: 2px 0 2px 7px; border-left: 1px solid rgba(255,255,255,0.08);
   }
-  /* The pattern leads, its explanation follows underneath and dimmer. Two
-     columns is the honest shape of the data and the wrong shape for a 430px
-     tray: every English cell wrapped to four lines beside a two-word pattern. */
+  /* Cells stack, pattern first: two columns wrap badly at this width. */
   #popup .ln.row span:first-child { color: #d8d3c8; font-size: 12.5px; }
   #popup .ln.row + .ln.row {
     margin-top: 0; border-top: 1px solid rgba(255,255,255,0.05);
   }
-  /* 「読み方：」 and friends: a label introducing the rest of its line. */
+  /* A 「読み方：」-style label. */
   #popup .ln-label {
     color: #6f6857; font-size: 9.5px; letter-spacing: .04em; margin-right: 5px;
     font-family: -apple-system, system-ui, sans-serif;
   }
 
-  /* Kanji readings: labelled 音 / 訓 rows. */
   #popup .kv { margin-top: 3px; }
   #popup .kv b {
     color: #d8a889; font-weight: 500; font-size: 10.5px;
@@ -275,26 +218,15 @@
     padding: 0 4px; margin-right: 5px;
   }
   #popup .ja { font-family: "Hiragino Mincho ProN", serif; }
-  /* Japanese dictionaries put their senses on separate LINES inside one
-     string, and structured content carries those newlines in text nodes.
-     pre-line keeps them and still collapses the incidental spaces that
-     pre-wrap would have turned into ragged indents. */
+  /* Senses arrive as newlines in one string; pre-line keeps them but collapses
+     stray spaces. */
   #popup .gl li, #popup [data-role] { white-space: pre-line; }
 
-  /* --- structured content, in ONE vocabulary -----------------------------
-     The index keeps each glossary's structure (ARCHITECTURE §8), and
-     structured.js translates every dictionary's own node names into the
-     `data-role` values below — Jitendex's `content="sense"`, 三省堂's
-     `name="語釈"` and 明鏡's `meikyo` all arrive here as the same thing.
+  /* --- structured content -----------------------------------------------
+     structured.js maps each dictionary's node names to `data-role` values.
+     Style roles here, never one dictionary's names. */
 
-     The first version of this section was written against Jitendex's names
-     alone, so every rule in it fired for one dictionary out of eleven and the
-     monolinguals rendered as undifferentiated prose: examples, notes and
-     cross-references all looking exactly like definitions. Style ROLES, never
-     one dictionary's spelling of a role. */
-
-  /* Sense numbering, wherever it comes from: a marker set by the dictionary
-     as list-style-type, or a number node it ships inline. */
+  /* Sense numbering, from list-style-type or an inline number node. */
   #popup [data-role] ul, #popup [data-role] ol,
   #popup ul[data-role], #popup ol[data-role] { margin: 0; padding-left: 1.5em; }
   #popup [data-role] li::marker { color: #6f6857; }
@@ -302,48 +234,31 @@
   #popup [data-role="sense-num"] { color: #b9b2a1; margin-right: .3em; }
   #popup [data-role="sense-group"] { list-style: none; padding-left: 0; }
 
-  /* A top-level division (三省堂's 一 二 三) is the biggest boundary inside an
-     entry and used to render as the smallest, dimmest thing on it.
-     The colour goes on its MARKER, not on the division: 大語義 wraps the senses
-     it divides, so colouring the container turned every sense under it gold —
-     one dictionary's definitions in a different colour from its neighbours'. */
+  /* A top-level division (三省堂's 一 二 三). Colour only its marker: the division
+     wraps its senses, so colouring it would tint them all. */
   #popup [data-role="division"] { display: block; margin: 6px 0 1px; }
   #popup [data-role="division"] > .sc-label:first-child,
   #popup [data-role="division"] > :first-child > .sc-label:first-child {
     color: #d8b46a; font-size: 12px; font-weight: 600; margin-right: 5px;
   }
 
-  /* One sense's translations read as one line — "spirit; psyche" — not a
-     column of squares. Yomitan's compact layout, with a semicolon because that
-     is how the dictionaries themselves punctuate a sense. */
+  /* A sense's translations on one line: "spirit; psyche". */
   #popup ul[data-role="glossary"] { display: inline; padding-left: 0; }
   #popup [data-role="glossary"] > li { display: inline; }
   #popup [data-role="glossary"] > li:not(:first-child)::before {
     content: "; "; color: #8d8778;
   }
 
-  /* An example and its translation, in their own tray: what the word looks
-     like in a sentence is the second thing a reader wants, and it must not be
-     mistaken for the definition — which is exactly what happened in every
-     monolingual, where 用例 was styled identically to 語釈. */
-  /* An example, from a dictionary that marked one up and from a dictionary
-     that only quoted one on its own line. Same rule for both, deliberately:
-     the reader is looking at eleven dictionaries and they must not each have
-     their own idea of what an example looks like. */
+  /* Examples, structured or a quoted plain line, look the same everywhere. */
   #popup [data-role="example"], #popup .ln.ex {
     margin: 2px 0 2px .2em; padding-left: .6em;
     border-left: 2px solid rgba(200,167,106,0.22);
     font-size: 12.5px; color: #b9b2a1;
   }
   #popup .ln.ex .ex { color: inherit; }
-  /* A run of example lines is ONE example block, not a stack of bordered
-     strips: a dictionary that writes the Japanese and its translation on
-     consecutive lines means them to be read together. */
+  /* Consecutive example lines form one block. */
   #popup .ln.ex + .ln.ex { margin-top: 0; padding-top: 1px; }
-  /* A tray is for an example that carries its TRANSLATION — two lines that
-     belong together, and worth a surface of their own. A monolingual puts one
-     「…」 under every sense; boxing each of those turned an entry into a
-     column of grey rectangles. */
+  /* Only an example with a translation gets a tray; boxing every 「…」 is noisy. */
   #popup [data-role="example"]:has([data-role="example-en"]) {
     margin: 4px 0 3px; padding: 3px 7px; border-radius: 3px;
     background: rgba(255,255,255,0.045);
@@ -352,15 +267,13 @@
   #popup [data-role="example-en"] { font-size: 11.5px; color: #8d8778; }
   #popup [data-role="keyword"] { color: #e2c98d; }
 
-  /* Part of speech, register, field of use. */
   #popup [data-role="tag"] {
     display: inline-block; font-size: 10px; line-height: 1.6;
     color: #9d9484; background: rgba(255,255,255,0.06);
     border-radius: 3px; padding: 0 4px; margin: 1px 4px 1px 0;
   }
 
-  /* A note about the sense, and its label. The label used to take a whole line
-     to say "Note" at the same weight as the definition under it. */
+  /* A sense note, with a small inline label. */
   #popup [data-role="note"], #popup [data-role="note-label"] {
     font-size: 12px; color: #9d9484;
   }
@@ -369,9 +282,7 @@
     margin-right: 5px; font-family: -apple-system, sans-serif;
   }
 
-  /* A cross-reference points AWAY from this word. It is reference material,
-     and its glossary is another word's — rendered at full weight it produced
-     a second ① inside an entry that already had one. */
+  /* Cross-references are another word's gloss, so they stay small and dim. */
   #popup [data-role="xref"] { font-size: 11.5px; color: #8d8778; }
   #popup [data-role="xref-label"] {
     color: #6f6857; font-size: 10px; margin-right: 4px;
@@ -381,56 +292,39 @@
     content: ", ";
   }
 
-  /* Furigana: the monolinguals ship it as a superscript span rather than real
-     ruby, and it broke across lines away from the word it reads for. */
+  /* Furigana shipped as a span, not ruby; nowrap keeps it by its word. */
   #popup [data-role="furigana"] {
     font-size: .72em; color: #b9b2a1;
     vertical-align: baseline; white-space: nowrap;
   }
   #popup ruby rt { font-size: 0.5em; color: #b9b2a1; }
-  /* A word-division hint, which the dictionary draws as a hairline image. */
+  /* A word-division hint (a hairline image in the source). */
   #popup [data-role="wordsep"]::before { content: "\2009"; }
 
-  /* 三省堂 ranks its core vocabulary with ＊ and ＊＊. Meaningful, but glued to
-     the headword it read as stray markdown. */
+  /* 三省堂's ＊/＊＊ core-vocabulary marks. */
   #popup [data-role="core"] {
     color: #d3b072; font-size: 9px; vertical-align: super;
     margin-right: 3px; letter-spacing: -1px;
   }
 
-  /* Spelling-variant tables, licence footers and the captions of images we do
-     not show: about the ENTRY, not about the word. The old index dropped them
-     too (build-index.py's JM_SKIP), and a tray this size is the wrong place to
-     bring them back — the variants table renders as a grid of empty cells,
-     since its priority marks are images. */
+  /* Variant tables, licence footers, captions: about the entry, not the word. */
   #popup [data-role="meta"] { display: none; }
 
-  /* One example per sense. A dictionary app can afford twenty; に carries that
-     many, and in a tray this size they bury the senses they illustrate. */
+  /* One example per sense; more would bury the senses in this small tray. */
   #popup [data-role="example"] ~ [data-role="example"] { display: none; }
 
-  /* A marker whose image we cannot draw, rendered as its own label. */
+  /* An image marker drawn as its label. */
   #popup .sc-label { color: #9d9484; font-size: 11px; margin-right: 3px; }
 
   /* --- images a dictionary ships -----------------------------------------
-     Served straight out of the archive (main/media.js), sized in em by the
-     dictionary itself so an inline marker scales with the text around it. */
+     Served from the archive (main/media.js), sized in em by the dictionary. */
   #popup .sc-img {
     vertical-align: -0.15em;
-    /* A dictionary sizes its inline marks itself, in em, and those stay as
-       they are. What needs a ceiling is the full-page kind — 旺文社's
-       stroke-order diagrams are 300px tall and would take the whole tray,
-       which is 380px at its largest. */
+    /* Cap large diagrams: 旺文社's stroke-order images are ~300px tall. */
     max-width: 100%; max-height: 130px;
   }
-  /* A diagram is usually black on white, which is a slab of white on a dark
-     panel. Rounding it and easing it back reads as an inset illustration
-     rather than a hole. */
+  /* Soften black-on-white diagrams on the dark panel. */
   #popup .sc-img:not(.sc-mono) { border-radius: 3px; opacity: .92; }
-  /* `appearance: "monochrome"` is line art meant to take the surrounding text
-     colour, drawn black on transparent — invisible on this panel as it is.
-     A CSS mask would tint it properly and needs the image URL a second time,
-     which img-src does not cover and default-src 'none' refuses; inverting
-     costs nothing and is allowed. Named marks never reach here at all: they
-     are set as text (structured.js), which is what they are. */
+  /* Monochrome line art is black on transparent. Invert it: a CSS mask would
+     need the URL again, which the CSP refuses. */
   #popup .sc-img.sc-mono { filter: invert(1); opacity: .85; }

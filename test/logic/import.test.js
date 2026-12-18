@@ -1,14 +1,5 @@
-// Importing several archives at once — what the file picker allows.
-//
-// The dialog is opened with multiSelections, so "three dictionaries" is one
-// import: three copies and ONE index rebuild, which is the point of doing it
-// in a single job. What this pins is the part that is easy to get wrong — what
-// happens when one of the three is not a dictionary, which is exactly the case
-// a multi-select makes likely (a whole downloads folder, selected at once).
-//
-// importFiles() is the real one — ipc.js hands it exactly what the dialog
-// returned. Only the dialog itself is missing, because a test cannot answer
-// one.
+// Importing several archives at once (the picker allows multiSelections): one job,
+// one index rebuild. importFiles() is the real one; only the dialog is missing.
 
 const { test, after } = require('node:test');
 const assert = require('node:assert');
@@ -41,8 +32,7 @@ const labelsIn = (db) => {
   return rows.map((r) => r.dict).sort();
 };
 
-// Once, at the end: the tests below share the imported state on purpose, each
-// one carrying on from where the last left off.
+// Once, at the end: the tests below share the imported state on purpose.
 after(() => {
   fs.rmSync(process.env.YOMI_USER_DIR, { recursive: true, force: true });
   fs.rmSync(SRC, { recursive: true, force: true });
@@ -63,10 +53,8 @@ test('three at once become three dictionaries and one rebuild', async () => {
 });
 
 test('one bad archive does not strand the good ones', async () => {
-  // The case a multi-select makes likely: a folder selected wholesale, with
-  // something in it that is not a dictionary. Aborting the loop would leave
-  // the archives already copied sitting on disk and OUT of the index — present
-  // in the list, answering nothing, with no way to fix it from the window.
+  // A whole folder selected with a non-dictionary in it: the others must still
+  // be indexed, not left on disk and out of the index.
   const picked = ['one.zip', 'junk.zip', 'two.zip'].map((n) => path.join(SRC, n));
   const r = dictionaries.importFiles(picked);
   assert.deepStrictEqual(r.failed.map((f) => f.file), ['junk.zip'],
@@ -82,9 +70,8 @@ test('one bad archive does not strand the good ones', async () => {
 });
 
 test('every archive on disk is one the index knows about', () => {
-  // The invariant that makes the settings list truthful: a row is drawn per
-  // archive, so an archive the index never took is a row with a Remove button
-  // and no senses behind it.
+  // A row is drawn per archive, so an archive the index never took would be a
+  // row with nothing behind it.
   const onDisk = dictionaries.installed().map((d) => d.label).sort();
   assert.deepStrictEqual(onDisk, labelsIn(dictionaries.INDEX_PATH),
                          'no archive is present but unindexed');

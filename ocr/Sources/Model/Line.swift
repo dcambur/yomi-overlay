@@ -7,28 +7,20 @@ struct Line {
     var text: String
     var box: CGRect  // normalized, origin bottom-left
     var chars: [CharBox] = []
-    // Furigana (ruby) line: excluded from lookups and text output, kept in
-    // the payload as a reading hint for its base line (Phase 4).
+    // Furigana line: kept in the payload as a reading hint, not looked up.
     var ruby = false
-    // This line reads top-to-bottom. Per-LINE, not per-page: a native Live
-    // Text read of a vertical page returns the page's horizontal furniture
-    // (site headers, titles) in the same pass as the columns, and the popup
-    // must place against the orientation of the line actually hit, not the
-    // page majority. The payload-level `vertical` stays as the page-majority
-    // fallback.
+    // Per line, not per page: a vertical page can include horizontal headers,
+    // and the popup follows the line hit. Payload `vertical` is the page majority.
     var vertical = false
     // Concatenated ruby text of the furigana lines attached to this line.
     var hint: String? = nil
 }
 
-/// One character with its on-screen rectangle, in window points with the
-/// origin at the window's top-left — directly usable as CSS left/top/width/height.
+/// One character's rect in window points, origin top-left (CSS-ready).
 struct CharBox {
     var ch: String
     var x: Double, y: Double, w: Double, h: Double
-    // Cross-pass agreement fraction from temporal voting (nil = single pass).
-    // No engine here supplies real per-character confidence — Live Text
-    // exposes none at all — so agreement across re-reads of a static page is
-    // the confidence signal every downstream lever gates on.
+    // Agreement across voted re-reads (nil = single pass). No engine gives real
+    // per-character confidence, so this is the signal.
     var conf: Double? = nil
 }

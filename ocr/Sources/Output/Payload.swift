@@ -1,17 +1,10 @@
-// The NDJSON contract with the overlay. stdout is data; stderr is
-// diagnostics.
+// The NDJSON contract with the overlay. stdout is data; stderr is diagnostics.
 
 import CoreGraphics
 import Foundation
 
-/// True when a string can go into JSON exactly as it is.
-///
-/// Nearly every string here is one CJK glyph or one line of Japanese, and none
-/// of those need escaping — so the common case should not allocate. It used to
-/// build a fresh String scalar by scalar for every one of the ~2,200 glyphs on
-/// a page, which is most of the payload-building cost the recogniser pays
-/// after it has already done the reading (measured: 1.05s to recognise a
-/// 1,050-glyph page and emit it, 0.83s to recognise it and not).
+/// True when a string needs no JSON escaping, so the common case (plain
+/// Japanese) skips allocating a copy.
 private func jsonClean(_ s: String) -> Bool {
     for u in s.unicodeScalars {
         if u == "\"" || u == "\\" || u.value < 0x20 { return false }
@@ -41,12 +34,8 @@ func jsonEscape(_ s: String) -> String {
     return out
 }
 
-/// The parts of `f` another window is currently drawn over, expressed in the
-/// same frame-local points as the glyph boxes.
-///
-/// Shipped with every payload AND every heartbeat: a window can be covered or
-/// uncovered without one pixel of the target changing, and the consumer must
-/// stop hit-testing glyphs the user cannot see the moment that happens.
+/// Covered parts of `f` in frame-local points. Sent with every heartbeat too:
+/// cover can change while the target's pixels don't.
 func coversJSON(_ covers: [CGRect], frame f: CGRect) -> String {
     let items = covers.compactMap { r -> String? in
         let hit = r.intersection(f)
@@ -60,17 +49,15 @@ func coversJSON(_ covers: [CGRect], frame f: CGRect) -> String {
     return "[\(items.joined(separator: ","))]"
 }
 
-/// "The target has no window I can see." Not silence: the consumer needs to
-/// tell this apart from a wedged watcher, and it is what tells the overlay to
-/// get off the screen.
+/// Tells the consumer the target is not visible, as opposed to a wedged watcher.
 func emitIdle(json: Bool) {
     guard json else { return }
     print("{\"idle\":true}")
     fflush(stdout)
 }
 
-/// The every-pass "still here, nothing new" line. Carries the frame origin and
-/// the cover regions, because both move while the recognised text does not.
+/// The "nothing new" line. Carries frame and covers, which can move while the
+/// text does not.
 func heartbeatJSON(frame f: CGRect, covers: [CGRect]) -> String {
     let frameJson =
         "{\"x\":\(Int(f.origin.x)),\"y\":\(Int(f.origin.y)),"
@@ -79,15 +66,13 @@ func heartbeatJSON(frame f: CGRect, covers: [CGRect]) -> String {
     return "{\"frame\":\(frameJson),\"covers\":\(coversJson),\"unchanged\":true}"
 }
 
-/// The watch payload. `vote` counts the passes behind this text (1 = single
-/// read); the renderer uses it to update voted corrections in place. `f` per
-/// char is the voting confidence, present only after a vote.
+/// The watch payload. `vote` is the number of passes behind the text; per-char
+/// `f` is the voting confidence, present only after a vote.
 func buildPayload(
     _ lines: [Line], frame f: CGRect, window w: CGRect, covers: [CGRect],
     vertical: Bool, vote: Int, engine: String
 ) -> String {
-    // Long interpolations split into locals: the type-checker has timed out
-    // on big concatenations twice before.
+    // Split into locals: big concatenations have timed out the type-checker.
     let frameJson =
         "{\"x\":\(Int(f.origin.x)),\"y\":\(Int(f.origin.y)),"
         + "\"width\":\(Int(f.width)),\"height\":\(Int(f.height))}"
@@ -99,10 +84,7 @@ func buildPayload(
         + "\"window\":\(windowJson),"
     let meta = "\"vertical\":\(vertical),\"engine\":\"\(engine)\",\"vote\":\(vote),"
 
-    // One string, grown once, instead of a String per character joined into a
-    // String per line joined into the payload. A full page is ~2,200 glyphs
-    // and ~90 KB, and the old shape allocated several times that in
-    // intermediates on a path the reader waits behind.
+    // Built into one pre-sized string: a page is ~2,200 glyphs.
     var out = head + meta + "\"lines\":["
     out.reserveCapacity(64 * lines.reduce(0) { $0 + $1.chars.count } + 256)
     var firstLine = true
@@ -126,8 +108,7 @@ func buildPayload(
     return out + "]}"
 }
 
-/// `String(format: "%.2f", x)` for x in [0, 1], without NSString formatting —
-/// which is per-character cost on a voted payload.
+/// `String(format: "%.2f", x)` for x in [0, 1], without per-call NSString formatting.
 func twoDecimals(_ x: Double) -> String {
     let n = max(0, min(100, Int((x * 100).rounded())))
     return "\(n / 100).\(n % 100 < 10 ? "0" : "")\(n % 100)"

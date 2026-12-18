@@ -1,35 +1,17 @@
 #!/bin/bash
-# Golden-master harness for the refactor (REFACTOR-INTEGRATION.md step 0).
-#
-# Runs yomi over a fixed image corpus and stores one NDJSON payload plus
-# one stderr transcript per image. A STRUCTURAL change must not move a single
-# byte of either. Behaviour changes are expected to move bytes — that is the
-# point: this harness is what makes "move code, or change code, never both"
-# checkable rather than aspirational.
+# Golden-master harness: runs yomi --image over a fixed corpus and stores stdout and stderr
+# per image. A structural change must not move a single byte.
 #
 #   test/golden.sh record baseline    # capture the reference
 #   test/golden.sh check  baseline    # diff current output against it
 #
-# Why --image and not a capture: this path opens no ScreenCaptureKit session
-# and needs no Screen Recording grant, so it runs headlessly AND while the
-# overlay is up. Measured: a full run with the overlay running succeeds, where
-# a one-shot --dump capture would stall on the concurrent SCK session.
-#
-# stderr is captured as well as stdout because the engine/orientation/furigana
-# diagnostics are the only visible signal for policy decisions that do not
-# change the payload — an orientation probe that silently starts committing
-# horizontal would otherwise pass a stdout-only diff.
-#
-# The corpus is a fixed list (test/golden-corpus.txt), not a find(1) walk:
-# test/gt/ holds ~3800 rendered pages, and a full pass costs ~90 minutes.
-# The list takes every image from the small hand-built categories and every
-# 100th epub page, which covers all four orientations, furigana, and the
-# vertical/mixed paths in ~2 minutes.
+# --image needs no Screen Recording and runs while the overlay is up. stderr is kept because
+# orientation and furigana diagnostics can change without changing the payload.
+# test/golden-corpus.txt samples test/gt/ so a pass takes ~2 minutes, not ~90.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# Where yomi lives is not this harness's business — ask the one file that
-# knows the layout. YOMI_BIN still overrides, for A/B-ing two builds.
+# YOMI_BIN overrides, for comparing two builds.
 . "$HERE/../tools/paths.sh"
 OCR="${YOMI_BIN:-$OCR_BIN}"
 CORPUS="$HERE/golden-corpus.txt"
@@ -46,7 +28,6 @@ run_corpus() {
   while IFS= read -r rel; do
     [ -n "$rel" ] || continue
     local img="$HERE/gt/$rel"
-    # Flat, filesystem-safe key so a diff of two directories reads cleanly.
     local key="${rel//\//_}"
     key="${key%.png}"
     if [ ! -f "$img" ]; then
@@ -54,8 +35,7 @@ run_corpus() {
       echo "missing image: $rel" > "$dest/$key.err"
       continue
     fi
-    # Never abort the run on one bad image: a non-zero exit is itself part of
-    # the recorded behaviour, so record it instead of losing the whole pass.
+    # A non-zero exit is recorded as behaviour, not treated as a failure.
     set +e
     "$OCR" --image "$img" --json > "$dest/$key.json" 2> "$dest/$key.err"
     echo "exit=$?" >> "$dest/$key.err"
@@ -67,13 +47,8 @@ run_corpus() {
   assert_recognised "$dest"
 }
 
-# A harness that passes when nothing was recognised is a broken harness
-# (CONVENTIONS.md). `check` already catches total failure — an all-empty run
-# cannot match a populated baseline — but `record` would happily freeze one in,
-# and every later check would then compare two identical piles of nothing.
-# Measured floor at the time of writing: 66 payloads, 197 lines, 5116 glyphs,
-# zero empty. The floor is deliberately slack (it guards against catastrophe,
-# not drift); byte-exactness is what guards against drift.
+# Stops `record` from saving an empty baseline. The floor is slack on purpose
+# (corpus had 66 payloads, 5116 glyphs); byte-exact checks catch drift.
 assert_recognised() {
   python3 - "$1" <<'PY'
 import json, pathlib, sys

@@ -1,15 +1,5 @@
-// The settings window, loaded the way the app loads it.
-//
-// dictlist.test.js evaluates settings.js against a fake document, which is fast
-// and knows nothing about the page it belongs to. It cannot see the two things
-// that hold the window together: that the markup, the stylesheet and the script
-// are three files that still find each other, and that the page runs under a
-// Content-Security-Policy with no 'unsafe-inline' in it. A CSP violation is not
-// an exception — the browser drops the resource and logs — so it is invisible
-// to anything but a real page load.
-//
-// Hidden window, real preload, real IPC channel names, the same shape as
-// renderer.js. Nothing appears on screen and nothing is captured.
+// The settings window in a real hidden page: markup, stylesheet and script still
+// find each other, and nothing breaks the CSP (violations only show in a real load).
 //
 //   test/run.sh pages
 
@@ -84,8 +74,7 @@ async function run() {
     assert.strictEqual(sheets, 1, 'exactly one stylesheet, and it loaded');
     const bg = await js('getComputedStyle(document.body).backgroundColor');
     assert.strictEqual(bg, 'rgb(27, 26, 31)', 'body has the palette background');
-    // A class that only exists because an inline style attribute was moved into
-    // the stylesheet: if the move were wrong, this would inherit .hint's grey.
+    // Moved out of an inline style: if wrong, it would inherit .hint's grey.
     const live = await js(
       "getComputedStyle(document.querySelector('.legend.live')).color");
     assert.strictEqual(live, 'rgb(76, 175, 80)', 'the live bullet is green');
@@ -97,10 +86,8 @@ async function run() {
     assert.strictEqual(
       await js('[...document.querySelectorAll("script")].filter((s) => !s.src).length'), 0,
       'no inline <script>');
-    // Runtime too, not just the source: hiding a row sets a class rather than
-    // element.style, so nothing acquires a style attribute after load either.
-    // (check-conventions.sh makes the same check against the FILES, which is
-    // where a hand-written style="" would appear.)
+    // At runtime too: hiding a row sets a class, never element.style.
+    // (check-conventions.sh checks the files for style="".)
     assert.strictEqual(await js('document.querySelectorAll("[style]").length'), 0,
                        'nothing carries a style attribute');
   });
@@ -165,8 +152,7 @@ async function run() {
   });
 
   await test('each trigger mode shows its own row and hides the other', async () => {
-    // By the computed style, not the class: a row can carry .hidden and still
-    // be drawn, if a later rule of the same weight sets its display.
+    // By computed style: a row can carry .hidden and still be drawn.
     const display = (id) => js(`getComputedStyle(document.getElementById('${id}')).display`);
     const rows = { hold: ['row-mod', 'row-delay'], hover: ['row-delay', 'row-mod'] };
     for (const mode of ['hold', 'hover']) {
@@ -226,8 +212,7 @@ async function run() {
     await settle();
     assert.strictEqual(saved.anki && saved.anki.deck, 'Novels::Hoshi::Vol 1');
     assert.strictEqual(await js("document.querySelectorAll('#decklist .deck.sel').length"), 1);
-    // Fold the grandparent: the choice is out of sight, and the row that hides
-    // it says so.
+    // Fold the grandparent: the choice is hidden, and the row that hides it says so.
     await js(`${deck('Novels')}.querySelector('.fold').click()`);
     await settle();
     assert.deepStrictEqual(await js(shown), ['Default', 'Mining', 'Novels']);
@@ -354,8 +339,7 @@ async function run() {
     await settle(2200);      // the poll runs every 2s
     assert.strictEqual(windowListCalls, before, 'yomi --list-all ran for a hidden list');
     await js("document.querySelector('[data-tab=\"window\"]').click()");
-    // Shown again, it catches up on the next tick — no need to sit out a
-    // whole period to see that.
+    // Shown again, it catches up on the next tick, not a whole period later.
     for (let t = 0; t < 25 && windowListCalls === before; t++) await settle(100);
     assert.ok(windowListCalls > before, 'the shown list stopped tracking the windows');
   });
@@ -396,8 +380,7 @@ module.exports = async () => {
   win = new BrowserWindow({
     show: false, width: 560, height: 520,
     webPreferences: {
-      // The REAL preload and the real isolation settings, exactly as
-      // settings-window.js creates it.
+      // The real preload and isolation settings, as settings-window.js creates it.
       preload: path.join(ROOT, 'app', 'preload', 'settings.js'),
       contextIsolation: true,
       nodeIntegration: false,
@@ -414,10 +397,8 @@ module.exports = async () => {
   return failed;
 };
 
-// Run through pages.js, the accessory app with a time limit. Run directly this
-// file only exports a function, and Electron waits for a window that never
-// comes: one run left a Dock tile up for 20 hours. By argv, not require.main,
-// which under Electron is its own loader (measured).
+// Run through pages.js. Run directly, Electron would wait for a window that never
+// comes. Checked by argv: under Electron, require.main is its own loader.
 if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
   console.error('run the page suites with: test/run.sh pages');
   process.exit(2);

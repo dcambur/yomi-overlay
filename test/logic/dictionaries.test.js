@@ -1,10 +1,5 @@
-// Getting dictionaries in: the catalogue, importing a file, removing one.
-//
-// The download path is checked in two halves. Resolving where a dictionary
-// lives needs the network and is therefore its own test that skips when
-// offline; everything that decides what lands on disk — validation, naming,
-// refusing something that is not a dictionary — is checked without it, because
-// that is the part that can quietly corrupt a working setup.
+// Getting dictionaries in: the catalogue, importing a file, removing one. The
+// network-bound resolve test skips offline; what lands on disk is checked without it.
 
 const test = require('node:test');
 const assert = require('node:assert');
@@ -19,14 +14,12 @@ const SAMPLE = 'sample.zip';
 const SRC = fs.mkdtempSync(path.join(os.tmpdir(), 'yomi-src-'));
 mk.termDictionary(path.join(SRC, SAMPLE), { title: 'Sample', entries: 12 });
 
-// USER_DIR is `data/` in a checkout, and this suite removes dictionaries and
-// rebuilds indexes. Setting $HOME does NOT redirect it — that mistake deleted a
-// real dictionary — so aim it explicitly, before the module is loaded.
+// USER_DIR is data/ in a checkout and this suite deletes dictionaries. $HOME
+// does not redirect it, so aim it explicitly before the module loads.
 process.env.YOMI_USER_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'yomi-user-'));
 const dictionaries = require(path.join(ROOT, 'app/main/dictionaries.js'));
 
-// Belt and braces: refuse to run at all if anything destructive would land in
-// the checkout. An assertion is cheaper than another lost file.
+// Refuse to run if anything destructive would land in the checkout.
 const SCRATCH = process.env.YOMI_USER_DIR;
 assert.ok(dictionaries.DICTS_DIR.startsWith(SCRATCH),
           `refusing to run: dictionaries dir is ${dictionaries.DICTS_DIR}`);
@@ -64,8 +57,7 @@ test('importing', async (t) => {
   });
 
   await t.test('the catalogue notices what is installed', () => {
-    // DOJG is not in the catalogue, so nothing should flip; this asserts the
-    // marking is by file name rather than by count.
+    // DOJG is not in the catalogue: marking is by file name, not by count.
     assert.ok(dictionaries.catalogue().every((c) => !c.installed));
   });
 
@@ -95,9 +87,8 @@ test('importing', async (t) => {
   });
 
   await t.test('the same dictionary imported twice stays one dictionary', () => {
-    // Under the same name it simply overwrites. Under a DIFFERENT name it used
-    // to install alongside itself: two archives, two labels in the popup, and
-    // every sense shown twice.
+    // Under a different name it must replace itself, not install alongside
+    // and show every sense twice.
     const copy = path.join(os.tmpdir(), 'copy-' + Date.now() + '.zip');
     fs.copyFileSync(path.join(SRC, SAMPLE), copy);
     const r = dictionaries.importFile(copy);
@@ -113,8 +104,7 @@ test('importing', async (t) => {
   });
 
   await t.test('a dictionary with no title of its own is left alone', () => {
-    // dropDuplicates matches on the archive's own name; with nothing to match
-    // on it must not delete something at random.
+    // With no archive name to match on, dropDuplicates must delete nothing.
     const before = dictionaries.installed().map((d) => d.file);
     assert.deepStrictEqual(dictionaries.dropDuplicates('', 'whatever.zip'), []);
     assert.deepStrictEqual(dictionaries.installed().map((d) => d.file), before);

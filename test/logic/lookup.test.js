@@ -1,18 +1,7 @@
-// Dictionary lookup: deinflection, prefix scanning, ranking, kanji fallback.
-//
-// This is the hot path behind every popup, and it is pure and already
-// importable, so it needs no harness — just node.
+// Dictionary lookup: deinflection, prefix scanning, ranking, kanji fallback, against
+// generated dictionaries. Asserts shape and order, not gloss text.
 //
 //   test/run.sh logic           (node:sqlite prints an experimental warning)
-//
-// It used to run against whatever index.db this machine had, which meant it
-// tested nothing anywhere else and stopped testing anything here the moment
-// those dictionaries were removed. The index is now built from dictionaries
-// generated for the purpose, so the words it looks for are words it put there.
-//
-// Assertions are about SHAPE and ORDER, not gloss text: 見つけた must resolve to
-// 見つける, the longest match must win, and matchLength must be counted in
-// glyphs so it indexes spans directly.
 
 const { test, before, after } = require('node:test');
 const assert = require('node:assert');
@@ -20,9 +9,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-// Before anything reads it: lookup shows only what settings has enabled, so it
-// needs a config that has heard of these dictionaries. paths.js resolves this
-// when it is first required.
+// Before anything reads it: lookup shows only enabled dictionaries, so it needs
+// a config that knows these ones.
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'yomi-home-'));
 process.env.YOMI_USER_DIR = HOME;
 
@@ -34,15 +22,9 @@ const { lookup, open, close } =
 const glyphs = (s) => Array.from(s);
 
 // 見つける conjugates, 日本 is a prefix of 日本語, and 人 has a codepoint twin.
-// lookup.js gates the single-kanji fallback on the label "KANJIDIC", so the
-// kanji fixture must carry that title.
-// 神 carries two readings whose bank order and score order DISAGREE: the
-// common one is written second. A Yomitan term bank's score is its popularity
-// marker, and ignoring it is what put しん above かみ in the popup.
+// 神's common reading is written second: bank score (popularity) must beat bank order.
 const COMMON_SCORE = 200;
-// 高い is an i-adjective, which the deinflector reaches by a different family
-// of rules than a verb; 信じる takes three chained steps to reach from
-// 信じられている, which is the case a single-step rule table cannot answer.
+// 高い deinflects as an i-adjective; 信じられている takes three chained steps.
 const WORDS = [['見つける', 'みつける'], ['言葉', 'ことば'],
                ['人', 'ひと'], ['日本', 'にほん'], ['日本語', 'にほんご'],
                ['行く', 'いく'], ['行う', 'おこなう'], ['連れて行く', 'つれていく'],
@@ -169,9 +151,8 @@ test('respects maxLen, so the caller can bound the scan', () => {
 });
 
 test('the route from the page form to the dictionary form is kept', () => {
-  // How a word was deinflected is the thing a learner is trying to see, and
-  // the transformer is the only place that knows it. It used to be counted and
-  // thrown away.
+  // The deinflection steps are what a learner wants to see, and only the
+  // transformer knows them.
   const r = lookup(glyphs('見つけた'));
   assert.ok(r);
   const g = r.groups[0];
@@ -198,9 +179,7 @@ test('行く, whose past and te-form no other verb shares, is found from them', 
 });
 
 test('deinflects an i-adjective, not just a verb', () => {
-  // Adjectives conjugate too, and a reader meets 高くなかった as often as
-  // 見つけた. The popup answered nothing here until the deinflector was
-  // taught to treat an adjective as a finished form.
+  // Adjectives conjugate too: 高くなかった is as common as 見つけた.
   for (const form of ['高くない', '高かった', '高くなかった', '高ければ']) {
     const r = lookup(glyphs(form));
     assert.ok(r, `no result for ${form}`);
@@ -209,8 +188,7 @@ test('deinflects an i-adjective, not just a verb', () => {
 });
 
 test('follows a chain of transformations, not just one step', () => {
-  // 信じる -> 信じられる -> 信じられて -> 信じられている. One rule application
-  // reaches none of it; this is the whole reason for a recursive table.
+  // 信じる -> 信じられる -> 信じられて -> 信じられている: needs a recursive table.
   const r = lookup(glyphs('信じられている'));
   assert.ok(r, 'no result for 信じられている');
   assert.strictEqual(r.base, '信じる');

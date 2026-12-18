@@ -8,10 +8,8 @@ const { OCR_BIN } = require(path.join(ROOT, 'app', 'paths.js'));
 const { track, lines, waitFor } = require('./harness.js');
 
 /**
- * One capture: the first payload `yomi --json` prints, or null. 1-3 s as a
- * rule; the first read after `ocr/build.sh` can take ~30 s while Vision
- * compiles its model for the new binary (measured), which fails here — loudly,
- * and once.
+ * One capture: the first payload `yomi --json` prints, or null. 1-3 s usually;
+ * ~30 s once after `ocr/build.sh` while Vision compiles its model.
  */
 function capture(args, timeout = 15000) {
   return new Promise((resolve) => {

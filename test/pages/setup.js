@@ -1,6 +1,5 @@
-// The setup window, loaded the way the app loads it: real page, real preload,
-// real channel names, and a main process that answers what a test tells it to.
-// Hidden, beside the other two suites (pages.js).
+// The setup window in a real hidden page, with a main process that answers what
+// each test tells it to. Runs beside the other page suites (pages.js).
 //
 //   test/run.sh pages
 

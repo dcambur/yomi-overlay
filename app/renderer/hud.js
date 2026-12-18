@@ -1,5 +1,4 @@
-// The transient status line. Rides the same transform as the glyph layer, so
-// it appears over the target window rather than in a corner of the display.
+// The transient status line; placement.js moves it with the glyph layer.
 (() => {
   const hud = document.getElementById('hud');
 

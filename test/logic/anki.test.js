@@ -1,11 +1,5 @@
-// The AnkiConnect client and the Lapis note it builds (app/main/anki.js).
-//
-// The note builder is checked against words whose furigana is known — the
-// language is the ground truth, not the builder. The client is run against a
-// local HTTP double that answers the way AnkiConnect's plugin/__init__.py
-// does (same actions, same error strings), because what it has to get right
-// is the protocol: version 6 on every call, `multi` unwrapped, a duplicate
-// answered with the note that exists, a picture read off disk and removed.
+// The AnkiConnect client and the Lapis note it builds (app/main/anki.js), against
+// a local double that answers like AnkiConnect's plugin/__init__.py.
 
 const { test, before, after } = require('node:test');
 const assert = require('node:assert');

@@ -1,7 +1,5 @@
-/* The setup window: on the left a page that comes alive as the app can do more,
- * on the right one thing to do. Nothing is inline in setup.html, so the page
- * runs under the overlay's policy; every colour is a token named for its role.
- */
+/* The setup window: a practice page on the left, one step on the right.
+ * Colours come only from the role-named tokens below. */
 
 :root {
   color-scheme: dark;

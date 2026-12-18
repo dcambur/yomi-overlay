@@ -1,12 +1,5 @@
-// Long idleness, without the wait: the app's main-process clock is moved
-// (stage/in-app.js, YOMI_TEST_CLOCK), so a two-minute watchdog or a night away
-// takes seconds. What cannot be moved is measured instead, compressed: a day
-// of heartbeats is a capture interval at its floor, with memory and the log
-// sampled per pass.
-//
-// The capture helper and the overlay page keep real time. The clock moves only
-// the timers and Date of the main process, which is where every long timer is
-// (supervised-child.js, overlay-window.js).
+// Long idleness without the wait: the main-process clock is moved (YOMI_TEST_CLOCK),
+// so long timers fire in seconds. The helper and overlay page keep real time.
 //
 //   test/run.sh idle               YOMI_IDLE_SOAK_S=600 for a longer soak
 
@@ -86,10 +79,8 @@ runLane(async (D) => {
       A.win.hide();
       try {
         await waitFor('the panel to hide', () => hidden(cdp), 4000);
-        // An hour of the main process's timers, in steps the watchdog could see
-        // (under its 120 s), each after the child has had a pass to speak in:
-        // the idle markers it sends every pass (~0.3 s) are what keep it from
-        // being restarted, as they would over a real hour.
+        // An hour in steps under the 120 s watchdog, letting the child send its
+        // idle markers between steps as it would over a real hour.
         for (let t = 0; t < HOUR; t += 100e3) {
           await app.eval('clock.advance(100000);');
           await sleep(400);
@@ -160,8 +151,7 @@ runLane(async (D) => {
       cdp = null;
       await waitFor('the menu to say the overlay stopped', async () =>
         (await menu()).some((l) => /overlay stopped/.test(l)), 5000);
-      // The capture child dies and is restarted on its own, as a crash or the
-      // watchdog restarts it — nothing revives the page.
+      // The capture child dies and is restarted on its own; nothing revives the page.
       process.kill(watchPid(app), 'SIGKILL');
       await sleep(3000);
       const m = await menu();
@@ -174,9 +164,8 @@ runLane(async (D) => {
 
     await test('waking from a night asleep leaves a healthy capture child be', async () => {
       const pid = watchPid(app);
-      // Asleep, the clocks ran and the timers stood still; awake, the
-      // watchdog's next check comes before or after the child's next word.
-      // This is before.
+      // Asleep, timers stood still; awake, the watchdog's next check comes
+      // before the child's next word.
       await app.eval('clock.jump(8 * 3600e3); clock.advance(30000);');
       await sleep(1500);
       check(watchPid(app) === pid, `the child was restarted on waking (${pid} → `
@@ -207,12 +196,9 @@ runLane(async (D) => {
     } finally { w.stop(); }
   });
 
-  // Once the app has quit: two capture sessions at once stall (CONVENTIONS,
-  // gotchas). A static page read for hours is, every pass, a capture, a hash
-  // and a heartbeat; at 0.1 s, the interval's floor, a day at the default
-  // 0.6 s goes by six times as fast. Memory is judged by its slope after the
-  // first read settles, not start against end: the first recognition's
-  // buffers are let go over the next seconds (measured 137 MB → 38 MB).
+  // After the app quits (two capture sessions at once stall). At 0.1 s per pass
+  // a day at the default 0.6 s runs 6x faster. Memory is judged by slope after
+  // the first read settles (its buffers drop ~137 MB → 38 MB over seconds).
   await test(`${SOAK_S} s of heartbeats: the capture helper does not grow`, async () => {
     const w = watch(['--window', String(A.id)], 0.1);
     try {
@@ -225,8 +211,7 @@ runLane(async (D) => {
         await sleep(1000);
       }
       const passes = samples[samples.length - 1].n - samples[0].n;
-      // The second half: the first read's buffers are still being let go in
-      // the first (measured 137 MB → 38 MB).
+      // The second half: the first read's buffers are still being freed in the first.
       const late = samples.slice(samples.length >> 1);
       const perPass = slope(late.map((x) => x.n), late.map((x) => x.kb));
       note(`${passes} passes in ${SOAK_S} s; yomi ${samples[0].kb} → `
@@ -245,9 +230,8 @@ runLane(async (D) => {
       await waitFor("the soak app's layer", () => glyphCount(c), 20000);
       c.close();
       await sleep(5000);
-      // What the main process still holds once garbage is collected: its RSS
-      // saws with V8's collections (measured +6 MB in one 30 s run, -46 MB in
-      // another), which hides a slope rather than showing one.
+      // Heap after a forced GC: RSS saws with V8's collections (+6 MB one run,
+      // -46 MB another) and hides a slope.
       const held = () => soak.eval('global.gc(); return process.memoryUsage().heapUsed;');
       const samples = [];
       const log0 = soak.log().length;

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""CER harness — Phase 0 of INTEGRATION.md.
+"""CER harness: scores an OCR engine against the ground-truth set.
 
 Scores an OCR engine against the hand-transcribed ground-truth set in
 test/gt/. Ground truth is one .txt per crop image (same basename):
@@ -26,9 +26,7 @@ Engines:
                        later engines (Live Text, manga-ocr, PaddleOCR) reuse
                        the scorer without this script knowing about them.
 
-A run that scores nothing must fail loudly (CONVENTIONS: a test that can
-pass when nothing was captured is a broken test): --min-crops (default 1,
-raise to 90 once the full set exists) gates the exit code.
+--min-crops (default 1) fails a run that scored nothing.
 """
 
 import argparse
@@ -42,12 +40,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 GT_DIR = HERE / "gt"
-# Where yomi lives is not this suite's business — ask the one file
-# that knows the layout. Keeps the suites working across a move.
 sys.path.insert(0, str(HERE.parent / "tools"))
 from paths import OCR_BIN as YOMI_BIN
-# Canonical categories first, then any extra gt/ subdirectory (e.g. the
-# generated aozora_* sets) discovered on disk.
+# Canonical categories first, then any other gt/ subdirectory found on disk.
 _CANON = ("horizontal", "tategaki", "manga", "game", "browser")
 CATEGORIES = _CANON + tuple(sorted(
     d.name for d in GT_DIR.iterdir()
@@ -66,10 +61,8 @@ def normalize(text, include_ruby=False):
             continue
         kept.append(line)
     s = unicodedata.normalize("NFKC", "\n".join(kept))
-    # Ellipsis display variants are equivalent for lookup purposes: vertical
-    # renderers draw …… as dot runs and engines read them back as ・/. runs
-    # (measured: LT reads kakuyomu's …… as ・・・・・・). Fold every 3+ dot
-    # run — and NFKC's …→"..." expansion — into one mark, both sides.
+    # Vertical renderers draw …… as dots that OCR reads as ・ or . runs, so fold
+    # every run of 3+ dots into one mark on both sides.
     s = re.sub(r"[・.．…]{3,}", "…", s)
     return "".join(s.split())  # drop ALL whitespace, incl. line breaks
 

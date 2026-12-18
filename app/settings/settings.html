@@ -2,9 +2,7 @@
 <html>
 <head>
 <meta charset="utf-8">
-<!-- Nothing in this page is inline — no <style>, no <script>, no style="" —
-     so the settings window can run under the same policy as the overlay:
-     'self' for both, and 'unsafe-inline' for neither. -->
+<!-- Nothing inline, so the CSP needs no 'unsafe-inline'. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'">
 <title>Overlay Settings</title>
 <link rel="stylesheet" href="settings.css">
@@ -68,17 +66,13 @@
         <input id="anki-on" type="checkbox">
         <span class="unit">show the card marks in the popup</span>
       </label>
-      <!-- The state is one or two words after the dot; what to DO about it
-           is the muted line after them, and only when there is something to
-           do. When Anki is ready, the requirements are not worth reading. -->
       <div class="row"><span>Status</span>
         <span class="dot" id="anki-dot"></span>
         <span class="state" id="anki-state">not checked yet</span>
         <span class="unit grow" id="anki-detail"></span>
         <button id="anki-refresh">Check again</button>
       </div>
-      <!-- Only while Anki is running without Lapis: what the install puts in
-           the collection, said before it is clicked, and the one button. -->
+      <!-- Shown only while Anki runs without Lapis. -->
       <div class="row hidden" id="anki-install-row"><span>Lapis</span>
         <span class="unit grow" id="anki-install-text"></span>
         <span class="prog hidden" id="anki-install-prog">
@@ -87,9 +81,6 @@
         <button id="anki-install" class="primary">Install Lapis</button>
       </div>
       <p class="hint group-head">Deck for new notes</p>
-      <!-- Anki's deck names are paths (a::b::c). The list is drawn as that
-           tree: a parent folds its subdecks away, and only the chosen deck's
-           ancestors start open. -->
       <div class="tree" id="decklist"></div>
       <p class="hint group-head">On the card</p>
       <label class="row"><span>Tags</span>

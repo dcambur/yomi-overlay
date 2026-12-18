@@ -1,6 +1,5 @@
-// Anki itself, from the project's own releases into Applications, for a Mac
-// that has none. Nothing is copied that does not match the digest its release
-// lists, carry a valid signature, and pass macOS's own check.
+// Installs Anki from its GitHub release. Nothing is copied unless it matches
+// the release digest, is signed, and passes macOS's own check.
 
 const crypto = require('crypto');
 const fs = require('fs');
@@ -10,12 +9,12 @@ const { Readable } = require('stream');
 const { pipeline } = require('stream/promises');
 
 const RELEASE_URL = 'https://api.github.com/repos/ankitects/anki/releases/latest';
-/** The download for a Mac, for saying so before it starts (26.11: 220). */
+/** Download size, shown before it starts. */
 const ANKI_MB = 220;
 const ASK_TIMEOUT_MS = 15000;
 // A connection that dies without closing sends nothing, for ever.
 const STALL_MS = 30000;
-// Checking and copying ~600 MB of small files.
+// Checking and copying ~600 MB of small files is slow.
 const TOOL_TIMEOUT_MS = 180000;
 const HEADERS = { 'User-Agent': 'yomi-overlay' };
 
@@ -75,11 +74,8 @@ function placeFor(apps) {
   return last;
 }
 
-/**
- * Download Anki and put it in the first of `apps` that can be written. `run`
- * runs a program: (bin, args, timeout) -> {ok}. `report` gets {phase, got, total}.
- * `signal` ends it while it is still downloading.
- */
+// Downloads Anki into the first writable dir in `apps`. `report` gets
+// {phase, got, total}; `signal` cancels while downloading.
 async function installAnki({
   run, apps, report, signal = new AbortController().signal,
   url = RELEASE_URL, arch = process.arch,

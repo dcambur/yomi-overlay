@@ -1,12 +1,5 @@
-// A long-lived child process expected to outlive its own crashes.
-//
-// Spawn, report a spawn failure usefully, parse NDJSON off stdout, restart on
-// an unexpected exit with a backoff, do NOT restart when we killed it, escalate
-// to SIGKILL if it will not go, and optionally notice it has gone silent while
-// still running. Both helpers need all of that; they differ only in the backoff
-// and whether they get a watchdog.
-//
-// test/logic/child.test.js encodes the behaviour.
+// A long-lived NDJSON child: restarts with backoff on a crash, never after a
+// deliberate kill, with an optional silence watchdog.
 
 const { spawn } = require('child_process');
 const { lineSplitter } = require('./ndjson.js');
@@ -15,25 +8,8 @@ const { lineSplitter } = require('./ndjson.js');
 const KILL_GRACE_MS = 1500;
 
 class SupervisedChild {
-  /**
-   * @param {object} o
-   * @param {string} o.name        short label for diagnostics, e.g. 'ocr'
-   * @param {string} o.bin         executable path
-   * @param {() => string[]} o.args  built per start, so settings changes land
-   *                                 on the next spawn without extra plumbing
-   * @param {{initial:number,max:number,factor:number}} o.backoff
-   * @param {{silenceMs:number,checkMs:number}} [o.watchdog]  omit for none
-   * @param {number} [o.killGraceMs]  how long SIGTERM gets before SIGKILL
-   * @param {string} [o.exitHint]  appended to the exit diagnostic
-   * @param {(obj:any) => void} [o.onLine]
-   * @param {(text:string) => void} [o.onStderr]
-   * @param {() => void} [o.onStart]  each spawn, first and every restart
-   * @param {(code:number|null, signal:string|null) => void} [o.onExit]  an
-   *                                 exit nobody asked for
-   * @param {(err:Error) => void} [o.onSpawnError]
-   * @param {(msg:string) => void} [o.log]
-   * @param {(msg:string) => void} [o.logError]
-   */
+  // o.args is built per start; o.watchdog is optional; o.onExit hears only
+  // exits nobody asked for.
   constructor(o) {
     this.name = o.name;
     this.bin = o.bin;
@@ -41,9 +17,6 @@ class SupervisedChild {
     this.backoffCfg = o.backoff || { initial: 1000, max: 30000, factor: 2 };
     this.watchdogCfg = o.watchdog || null;
     this.killGraceMs = o.killGraceMs || KILL_GRACE_MS;
-    // Appended to the exit line. The capture child's exit is almost always
-    // explained by its own stderr just above, and saying so has saved real
-    // debugging time.
     this.exitHint = o.exitHint || '';
     this.onLine = o.onLine || (() => {});
     this.onStderr = o.onStderr || (() => {});
@@ -54,10 +27,8 @@ class SupervisedChild {
     this.logError = o.logError || this.log;
 
     this.proc = null;
-    // The kill in flight: {proc, then}. A second stop() or restart() inside
-    // the SIGTERM→exit window replaces `then` instead of starting at once —
-    // otherwise the first exit still runs its continuation and spawns a
-    // second live child that nothing supervises or kills.
+    // The kill in flight. A second stop() before exit replaces `then`, or two
+    // live children would be spawned.
     this.stopping = null;
     this.restartTimer = null;
     this.backoff = this.backoffCfg.initial;
@@ -75,8 +46,7 @@ class SupervisedChild {
     this.silentChecks = 0;
     this.watchdogFired = false;
 
-    // A ChildProcess with no 'error' listener rethrows, which would take the
-    // whole app down before anything is on screen.
+    // Without an 'error' listener a spawn failure would crash the app.
     proc.on('error', (err) => {
       if (this.proc === proc) this.proc = null;
       this.onSpawnError(err);
@@ -84,12 +54,9 @@ class SupervisedChild {
 
     const split = lineSplitter(this.onLine);
     proc.stdout.on('data', (chunk) => {
-      // A child we stopped is still read until its pipe drains. What it wrote
-      // before the stop describes the old target: after a retarget it would
-      // rebuild the layer the reset just cleared.
+      // A stopped child's leftover output describes the old target.
       if (proc.deliberate) return;
-      // Any stdout at all is proof of life, whatever it says — that is what
-      // the watchdog is asking about.
+      // Any stdout is proof of life.
       this.silentChecks = 0;
       this.watchdogFired = false;
       split(chunk);
@@ -97,13 +64,8 @@ class SupervisedChild {
 
     proc.stderr.on('data', (d) => this.onStderr(d.toString()));
 
-    // A dead child means a permanently dead feature: output stops and nothing
-    // ever brings it back. Restart with a backoff so a transient crash
-    // self-heals instead of looking like the app quietly stopped working.
     proc.on('exit', (code, signal) => {
-      // `deliberate`: we killed it. `this.proc !== proc`: this is a stale
-      // process we already replaced, and its exit must not schedule a restart
-      // on top of the live one.
+      // Skip a child we killed, or a stale one already replaced.
       if (proc.deliberate || this.proc !== proc) return;
       this.proc = null;
       this.onExit(code, signal);
@@ -120,9 +82,7 @@ class SupervisedChild {
     });
 
     this._armWatchdog();
-    // Only once it really is running: a binary that cannot be spawned (ENOENT,
-    // EACCES) gets 'error' and never 'exit', and a start announced anyway
-    // left the menu saying a first read was slow, for good.
+    // Only once it really runs: a failed spawn gets 'error' and never 'exit'.
     proc.once('spawn', () => this.onStart());
     return proc;
   }
@@ -134,8 +94,7 @@ class SupervisedChild {
     const p = this.proc;
     this.proc = null;
     if (!p) {
-      // Nothing to kill, but maybe something still dying: the newest
-      // continuation is the one that runs when it has gone.
+      // Something may still be dying: the newest continuation wins.
       if (this.stopping) { this.stopping.then = then; return; }
       if (then) then();
       return;
@@ -183,13 +142,7 @@ class SupervisedChild {
   }
 
   // ---- watchdog ------------------------------------------------------------
-  // A live capture process emits a payload, a heartbeat, or an idle marker
-  // every pass, so prolonged TOTAL silence means it wedged rather than that
-  // the target is off screen. Measured: 40 minutes of nothing from a live
-  // process, ended only by a manual restart.
-  //
-  // Silence is counted in checks: every clock Node has on macOS runs on during
-  // sleep (hrtime too, measured), so a night asleep read as a night of silence.
+  // Silence is counted in checks, not time: Node's clocks run on during sleep.
 
   _armWatchdog() {
     if (!this.watchdogCfg || this.watchdogTimer) return;

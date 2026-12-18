@@ -1,10 +1,5 @@
-// Settings sanitisation.
-//
-// These values end up in the capture child's argv (--bundle, --window,
-// --modifier, --engine, --interval, --votes). spawn() takes an argv array with
-// no shell, so nothing here can be injected into a command line; what this
-// prevents is a malformed setting producing a child that fails in a way the
-// user cannot trace back to a settings field.
+// Settings sanitisation. These values reach the capture child's argv, so a
+// malformed one must be caught here, not as a child that fails for no clear reason.
 
 const { test } = require('node:test');
 const assert = require('node:assert');
@@ -12,8 +7,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-// Its own user directory: in a checkout USER_DIR is data/, and this suite
-// used to read the real config.json there.
+// Its own user directory, so a checkout's real data/config.json is never read.
 process.env.YOMI_USER_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'yomi-config-'));
 const cfg = require(path.resolve(__dirname, '..', '..', 'app', 'main', 'config.js'));
 const { sanitize, load } = cfg;

@@ -4,11 +4,8 @@ import CoreGraphics
 import Foundation
 import ScreenCaptureKit
 
-/// Reports whether Screen Recording has been granted.
-///
-/// Runs before any ScreenCaptureKit call by design: without the grant
-/// SCShareableContent stalls for seconds before failing, which made the
-/// settings picker look hung.
+/// Reports whether Screen Recording is granted, without any SCK call, which
+/// would stall for seconds when it isn't.
 func runPermissionCheck() -> Never {
     // CGPreflight does not prompt; it just reports.
     let ok = CGPreflightScreenCaptureAccess()
@@ -16,8 +13,8 @@ func runPermissionCheck() -> Never {
     exit(ok ? 0 : 3)
 }
 
-/// Asks macOS for Screen Recording: the app appears in the System Settings
-/// list, and the first time macOS shows its own prompt too. It grants nothing.
+/// Asks macOS for Screen Recording: lists the app in System Settings and
+/// prompts the first time. It grants nothing itself.
 func runPermissionRequest() -> Never {
     let ok = CGRequestScreenCaptureAccess()
     print("{\"screenRecording\":\(ok)}")

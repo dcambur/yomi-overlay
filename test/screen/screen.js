@@ -1,19 +1,5 @@
-// The screen suite: the real window server, the real capture helper and the
-// real app, on a display nobody can see.
-//
-// It replaces test/main.js and the verify*.py suites. Those put two or three
-// windows on the user's own screen — one of them fullscreen, which took over
-// the Space in front of them — loaded kakuyomu.jp over the network, and ran
-// the real app against data/config.json, restoring it afterwards if nothing
-// crashed first. Here every window lives on bin/test/virtual-display's screen:
-// the window server composites it and ScreenCaptureKit captures it, but no
-// monitor shows it, and it meets the real display at one corner only. This
-// process is an accessory app — no Dock tile, no menu bar, never frontmost —
-// so a run does not take focus from whatever the user is doing.
-//
-// What is asserted is what the old suites asserted, against the same ground
-// truth: the live DOM for where glyphs are, the window server for which window
-// is the target. Waits poll for their condition instead of sleeping.
+// The real window server, capture helper and app, on an invisible virtual display.
+// This process is an accessory app, so a run never takes the user's focus.
 //
 //   test/run.sh screen      needs Screen Recording for the terminal, and the
 //                           overlay not running (two capture sessions stall)
@@ -47,9 +33,8 @@ const { takingFocus } = require(path.join(STAGE, 'user-screen.js'));
 const RIG_NAME = 'RigWithANameTheWindowServerTruncates.exe';
 // What every Electron window reports — the stage's and the app under test's.
 const ELECTRON_BUNDLE = 'com.github.Electron';
-// How long "at once" may take (ARCHITECTURE §3). The idle marker came 68-224 ms
-// after the target was covered, and 2.3 s with the machine at load 8; the app's
-// backstop hides at 8 s. Under this, the overlay left on the marker.
+// How long "at once" may take: the idle marker comes 68-224 ms after the target
+// is covered (2.3 s at load 8), and the app's backstop hides at 8 s.
 const HIDE_CEILING_MS = 4000;
 
 let D = null;
@@ -91,8 +76,8 @@ async function captureScenarios(A, B) {
   });
 
   await test('a strip of the page seen first does not set its direction for good', async () => {
-    // What a window sliding in can show first. The start of every line, one above
-    // the other, reads as a column: re-flowed, so it is Vision's read.
+    // A window sliding in can show the start of every line stacked, which reads
+    // as a column; that is Vision's read.
     const web = A.win.webContents;
     const size = (m) => (m.lines || []).length;
     const column = (m) => size(m) > 0 && m.vertical && m.engine === 'vision';
@@ -120,8 +105,8 @@ async function captureScenarios(A, B) {
   }, 70000);
 
   await test('a window parked off every display is never the target', async () => {
-    // Where the window server parks another Space's windows. Parked beside
-    // the invisible display, so the sliver it keeps on screen is on that one.
+    // Where the window server parks another Space's windows, beside the invisible
+    // display so the sliver it keeps is on that one.
     B.win.setBounds({ x: D.x + D.width + 400, y: D.y + 122, width: 1000, height: 700 });
     await raise(B);
     const { payload, err } = await capture(['--bundle', ELECTRON_BUNDLE]);
@@ -161,8 +146,8 @@ async function captureScenarios(A, B) {
           'the cover is not the right half');
   });
 
-  // What an overlay of another app is in the window server's list: an ordinary
-  // window at full alpha, over everything, with nothing on it.
+  // Another app's overlay, as the window server lists it: a full-alpha window
+  // over everything, with nothing on it.
   await test('an invisible window over the whole display hides nothing', async () => {
     const V = await stageWindow('data:text/html,<body style="background:transparent">',
                                 { x: 0, y: 0, width: D.width, height: D.height },
@@ -258,8 +243,8 @@ async function captureScenarios(A, B) {
     } finally { A.win.setBounds(home); }
   });
 
-  // macOS makes the app whose window goes fullscreen the active one: this takes
-  // focus for its length, says so, and gives it back.
+  // macOS activates the app whose window goes fullscreen: this takes focus for
+  // its length, says so, and gives it back.
   await test('a fullscreen target is captured with its true frame', () =>
     takingFocus('a window entering fullscreen', async () => {
       const entered = new Promise((r) => A.win.once('enter-full-screen', r));
@@ -292,8 +277,7 @@ async function verticalScenario() {
                               { x: 260, y: 110, width: 900, height: 680 });
   try {
     await test('tategaki is read in columns and lands on its glyphs', async () => {
-      // No --vertical: the app never passes it, so orientation detection is
-      // part of what is under test.
+      // No --vertical: the app never passes it, so orientation detection is tested.
       const { payload } = await capture(['--window', String(V.id)]);
       check(payload, 'nothing captured');
       const truth = await V.win.webContents.executeJavaScript(EXTRACT_CHARS);
@@ -411,8 +395,8 @@ async function appScenario(A, B) {
     const env = { ...process.env, YOMI_USER_DIR: dir };
     delete env.ELECTRON_RUN_AS_NODE;
     const launched = Date.now();
-    // Its own profile: its own single-instance lock and DevTools port file,
-    // so the suite runs beside an installed Yomi Overlay without touching it.
+    // Its own profile, lock and DevTools port file, so it runs beside an
+    // installed Yomi Overlay.
     child = track(spawn(process.execPath,
                         [APP_DIR, `--user-data-dir=${profile}`, '--remote-debugging-port=0'],
                         { env, stdio: process.env.VERBOSE ? 'inherit' : 'ignore' }));
@@ -422,8 +406,8 @@ async function appScenario(A, B) {
       await waitFor('glyph spans', () => cdp.eval("document.querySelectorAll('.g').length"),
                     20000);
       note(`first layer ${Date.now() - launched}ms after launch`);
-      // Where a lookup made right now finds it: the panel has only just moved
-      // to this display. Shift over nothing is a lookup with no popup.
+      // The panel has only just moved to this display. Shift over nothing is a
+      // lookup with no popup.
       await cdp.mouse('mouseMoved', 1, 1, { modifiers: 8 });
       const layer = await cdp.eval(LAYER);
       const probes = await A.win.webContents.executeJavaScript(EXTRACT);
@@ -502,10 +486,8 @@ async function appScenario(A, B) {
           return c;
         } catch { return null; }
       });
-      // A static page: only heartbeats arrive, and they carry no lines — the
-      // layer can only come back if main replays what it last sent.
-      // Within a re-read's jitter: the page may be read again between the
-      // crash and the replay (measured 288 of 290 once).
+      // A static page sends only heartbeats with no lines, so the layer comes back
+      // only if main replays its last payload. Allow a re-read's jitter.
       let n = null;
       await waitFor(`the layer to come back with its ~${before} glyphs`,
                     async () => Math.abs((n = await cdp.eval(count)) - before) <= before * 0.05,
@@ -518,9 +500,8 @@ async function appScenario(A, B) {
       const panel = () => listAll().find((w) => w.bundle === ELECTRON_BUNDLE
         && w.width === D.width && w.height === D.height);
       await waitFor('the panel back on screen', () => (panel() || {}).onScreen);
-      // Given up only on a second crash inside 10 s of the first
-      // (overlay-window.js). Past that this is a first crash again, and a
-      // failure here would blame the give-up for a slow recovery above.
+      // Given up only on a second crash within 10 s (overlay-window.js); past
+      // that it is a first crash again.
       const since = Date.now() - firstCrashAt;
       check(since < 9000, `${since}ms since the first crash: too late to test a second`);
       cdp.crash();
@@ -532,7 +513,7 @@ async function appScenario(A, B) {
       });
       const log = fs.readFileSync(path.join(dir, 'yomi-overlay.log'), 'utf8');
       check(/gone again .*not reloading/.test(log), 'the app did not say it gave up');
-      // Stays off: payloads keep arriving, and each used to re-show the panel.
+      // Stays off, though payloads keep arriving.
       await sleep(1500);
       check(!panel().onScreen, 'the dead panel came back over the target');
     });
@@ -564,8 +545,8 @@ async function appScenario(A, B) {
   }
 }
 
-// No real display: macOS moves the app's panel onto the user's screen for a
-// moment when one arrives (2 of 10).
+// No real display: macOS briefly moves the panel onto the user's screen when one
+// arrives (2 of 10 runs).
 async function displayAddedScenario(A) {
   await test('a display that arrives has the window read by a new helper', async () => {
     const app = await appOnStage(A, { shim: true, stage: D });
@@ -581,9 +562,8 @@ async function displayAddedScenario(A) {
 }
 
 /**
- * A crash or a force quit runs none of the app's shutdown, so each capture
- * child has to notice on its own that the app is gone. The event monitor did
- * not: it lived on under launchd (five found after a day of test runs).
+ * A crash or force quit runs no shutdown, so each capture child must notice on
+ * its own that the app is gone and exit.
  */
 async function killedAppScenario(A) {
   await test('a killed app takes both capture children with it', async () => {
@@ -642,10 +622,8 @@ async function twoDisplaysScenario() {
 // --- run -----------------------------------------------------------------------
 
 /**
- * A bin/yomi never run before recognises nothing until Vision has compiled its
- * model for the new binary: 29-64 s, once (measured 2026-09-24), where a read
- * is otherwise 1-3 s. test/run.sh asks for this when the helper is newer than
- * its last warm-up, so that minute is spent once, announced, and not on a test.
+ * A new bin/yomi reads nothing until Vision compiles its model (29-64 s, once).
+ * run.sh asks for this when the helper is newer than its last warm-up.
  */
 async function warmUp(A) {
   console.log('warming up a freshly built bin/yomi — Vision compiles its model '

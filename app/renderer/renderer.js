@@ -1,13 +1,5 @@
-// What the renderer does WHEN, as opposed to how anything looks.
-//
-// The pieces it drives:
-//   glyph-layer.js  the invisible span layer and its rebuild gate
-//   placement.js    where that layer sits, and what covers it
-//   popup.js        how a lookup result is drawn
-//   hud.js          the transient status line
-//
-// This file owns the decisions between them: when a payload is applied, when
-// a popup shows or dismisses, and what a pointer event means.
+// When things happen in the overlay: payloads, lookups, popup pin/dismiss.
+// Drives glyph-layer.js, placement.js, popup.js and hud.js.
 
 (() => {
   const { glyphLayer, placement, popupView, hud } = window;
@@ -20,9 +12,7 @@
 
   window.overlay.onCapture(payload => {
     if (pinned) {
-      // Minor jitter can wait until the popup closes. A confirmed page turn
-      // cannot — if we kept deferring, the glyph layer would describe the
-      // previous page and every later lookup would silently miss.
+      // Jitter can wait for the popup to close; a confirmed page turn cannot.
       if (glyphLayer.isPageTurn(payload)) {
         const texts = (payload.lines || []).map(l => l.text);
         if (turnCandidate && glyphLayer.sameTurn(texts, turnCandidate)) {
@@ -47,8 +37,7 @@
     applyPayload(payload);
   });
 
-  // Target changed. Every span belongs to a window we no longer track, and the
-  // old placement described the old target.
+  // Target changed: drop the old spans and placement.
   window.overlay.onReset(() => {
     pendingPayload = null;
     dismiss();
@@ -58,8 +47,7 @@
 
   window.overlay.onCovers(list => {
     placement.setCovers(list);
-    // A popup pinned to a word that has just been buried belongs to the window
-    // underneath, not to the one now in front of it.
+    // Dismiss a popup whose word is now covered by another window.
     const run = glyphLayer.current;
     if (!placement.covers.length || !popupView.visible() || !run || !run.length) return;
     const r = run[0].getBoundingClientRect();
@@ -67,31 +55,21 @@
     if (placement.isCovered(mid)) dismiss();
   });
 
-  // The overlay is leaving the screen (target gone, or idle): the popup goes
-  // with it, so it cannot reappear pinned to a word that has since scrolled off.
   window.overlay.onDismiss(() => dismiss());
 
   let pageVertical = false;   // tategaki page: popup goes left of the column
   let lastHit = null;         // {li, ci} of the glyph the open popup answers for
   let lastAnswer = null;      // the lookup the open popup shows, for a re-check
   let ankiSeq = 0;            // discards Anki replies for a popup since replaced
-  // Removal takes two clicks: the second must come within this long, or the
-  // mark goes back to saying the word is in the deck. A deleted note takes its
-  // review history with it, which one stray click must not be able to do.
+  // Removing a note takes a second click within this window; it loses history.
   const ANKI_CONFIRM_MS = 3000;
 
-  /**
-   * Apply a payload: place the layer, then let it decide what to do with the
-   * recognised text.
-   */
   function applyPayload(payload) {
     if (payload.frame) placement.setOrigin({ fx: payload.frame.x, fy: payload.frame.y });
     pageVertical = !!payload.vertical;
     const outcome = glyphLayer.apply(payload);
     if (outcome === 'rebuilt') {
-      // Indices just changed; a stale key would block the next lookup, a reply
-      // in flight would land on spans that are gone, and an open popup's
-      // indices now point into the new page.
+      // Indices changed: reset the key, drop in-flight replies, close the popup.
       lastKey = '';
       lookupSeq++;
       if (popupView.visible()) dismiss();
@@ -103,19 +81,12 @@
   }
 
   // --- hover lookup -----------------------------------------------------------
-  // Shift is read off mousemove, not keydown: the window is focusable:false so it
-  // never receives key events, but every mouse event carries the modifier state.
-  //
-  // Sticky behaviour — once a lookup fires, the popup stays put after Shift is
-  // released so it can be read comfortably. It closes only when the cursor moves
-  // well clear of it, or when a new Shift-hover replaces it.
+  // The modifier is read off mousemove: the window is not focusable, so no keydown.
+  // The popup stays pinned until the cursor moves well clear or a new lookup fires.
   const DISMISS_PX = 90;
   let pinned = false;
   let lookupSeq = 0;              // discards out-of-order lookup replies
-  // The word the popup is currently showing, so pointing along the same word does
-  // not re-query. It was never declared: every assignment created a property on
-  // window instead, which works in a classic script and would have thrown the
-  // moment this file was made strict or turned into a module.
+  // The glyph the popup shows, so pointing at it again does not re-query.
   let lastKey = '';
   let interactiveState = false;   // mirrors main; avoids an IPC call per mousemove
 
@@ -130,14 +101,11 @@
     shift: 'Shift', control: 'Control', option: 'Option', command: 'Command',
   };
 
-  /** Is the configured modifier held for this event? */
   function modifierHeld(e) {
     return !!e[MODIFIER_PROP[trigger.modifier] || 'shiftKey'];
   }
 
-  // What the popup draws. structured.js reads this when it decides whether to
-  // build an <img> at all — a reader who does not want pictures gets the label
-  // the image carries, which is what every dictionary mark has anyway.
+  // View options; structured.js reads `images` to decide whether to draw <img>.
   window.overlay.onViewConfig((v) => {
     window.viewOptions = { ...(window.viewOptions || {}), ...(v || {}) };
   });
@@ -177,8 +145,7 @@
     return Math.hypot(dx, dy);
   }
 
-  // A press of the lookup key, delivered from the native helper with window
-  // coordinates. Fires a lookup at the cursor without requiring any movement.
+  // The lookup key from the native helper: look up at the cursor without movement.
   window.overlay.onTrigger(ev => {
     lastKey = '';                      // an explicit trigger always re-queries
     doLookup(ev.x, ev.y);
@@ -191,8 +158,7 @@
       const p = popupView.bounds();
       const inside = e.clientX >= p.left && e.clientX <= p.right &&
                      e.clientY >= p.top && e.clientY <= p.bottom;
-      // Grab the mouse only while over the popup, so scrolling it works and
-      // everything else still falls through to the target.
+      // Take the mouse only over the popup; elsewhere clicks fall through.
       setInteractive(inside);
       if (inside) {
         // A dwell armed on the last sample outside would replace this popup.
@@ -206,9 +172,7 @@
           distanceOutside(popupView.bounds(), e.clientX, e.clientY) > DISMISS_PX) {
         dismiss();
       }
-      // Hover mode: no key, look up once the cursor has settled on a glyph. The
-      // dwell matters — firing on every mousemove would run a full lookup per
-      // frame while the cursor is merely crossing the page.
+      // Hover mode: wait for the cursor to settle, not a lookup per frame.
       if (trigger.mode === 'hover') {
         if (hoverTimer) clearTimeout(hoverTimer);
         const { clientX: x, clientY: y } = e;
@@ -223,15 +187,8 @@
   });
 
   /**
-   * The glyph span the cursor is actually aiming at.
-   *
-   * elementFromPoint returns the TOPMOST span, which under overlapping glyph
-   * boxes is whichever came later in the DOM, not the glyph under the eye.
-   * Per-glyph boxes are interpolated inside Vision's word-level boxes and can
-   * come back fat (observed: a て span wide enough to cover the 信 beside it —
-   * the highlight box spanned both chars — stealing lookups aimed at 信仰).
-   * Among every glyph span under the point, the one whose center is nearest
-   * the cursor wins: boxes are approximate, centers still rank correctly.
+   * The glyph under the point whose center is nearest. Interpolated glyph boxes
+   * can overlap, so the topmost span is not always the one aimed at.
    */
   function pickGlyph(px, py) {
     const hits = document.elementsFromPoint(px, py)
@@ -248,20 +205,11 @@
 
   async function doLookup(px, py) {
     placement.apply();
-    // Another window is drawn over this part of the target: the spans are still
-    // there (the capture never saw the covering window), but the text is not on
-    // screen and the pixels under the cursor belong to somebody else.
+    // Another window covers this point; the spans under it are not on screen.
     if (placement.isCovered(placement.toFrame(px, py))) return;
-    // The native monitor reports every click and modifier press, the popup's
-    // own included, and elementsFromPoint sees the glyph spans under it: a click
-    // on the card mark would otherwise look up the page behind the popup.
+    // Ignore triggers over the popup, or a click on it would look up the page.
     if (popupView.visible() && distanceOutside(popupView.bounds(), px, py) === 0) return;
-    // A payload parked while the popup was pinned means the layer is KNOWN
-    // stale — hit-testing it looks up whatever glyph used to sit under the
-    // cursor (measured: zoom in Kindle while a popup was open, then a lookup
-    // on 生 matched the pre-zoom layer's が). Apply the parked payload first;
-    // a rebuild at this instant is safe — the popup is about to re-render or
-    // dismiss anyway, and spanIndex must describe the current pixels.
+    // A parked payload means the layer is stale; apply it before hit-testing.
     if (pendingPayload) {
       const p = pendingPayload;
       pendingPayload = null;
@@ -269,8 +217,7 @@
     }
     const el = pickGlyph(px, py);
     if (!el) return;
-    // Furigana are reading hints, not text — pointing at one must not look up
-    // its kana (Phase 4).
+    // Furigana are reading hints, not text.
     if (el.dataset.ruby) return;
 
     const li = Number(el.dataset.li), ci = Number(el.dataset.ci);
@@ -281,14 +228,11 @@
     if (key === lastKey) return;
     lastKey = key;
 
-    // Everything from the cursor to end of line is the lookup candidate. Sent as
-    // one entry per span rather than a joined string, so the returned match
-    // length is counted in glyphs and indexes the highlight run directly — a
-    // UTF-16 offset cannot, once a non-BMP kanji is in the line.
+    // Cursor to end of line, one entry per glyph, so matchLength counts glyphs
+    // rather than UTF-16 units.
     const tail = line.chars.slice(ci).map(c => c.c);
     const seq = ++lookupSeq;
-    // line.hint carries the furigana printed beside this line — the page
-    // itself names the reading, so entry ranking can prefer it (Phase 4).
+    // line.hint is the furigana beside this line, used to rank readings.
     const res = await window.overlay.lookup(tail, line.hint || null);
     // A slow lookup must not overwrite a newer one the cursor has moved on to.
     if (seq !== lookupSeq) return;
@@ -297,22 +241,14 @@
     if (!res) {
       popupView.hide();
       pinned = false;
-      // lastKey deliberately kept. Clearing it re-ran this same failing query on
-      // every mousemove within the glyph — roughly 60 full lookups a second, each
-      // up to 12 prefixes × deinflections against synchronous SQLite in the main
-      // process. A layer rebuild and an explicit Shift both reset it when a
-      // re-query is genuinely wanted.
+      // Keep lastKey, or the failing query reruns on every mousemove.
       setInteractive(false);   // never leave capture latched
       return;
     }
 
-    // Highlight exactly the glyphs the match covers.
     glyphLayer.highlight(li, ci, res.matchLength);
 
-    // Placement follows the orientation of the LINE actually hit, not the page
-    // majority: a native vertical read carries the page's horizontal furniture
-    // (headers, titles) in the same payload, and a popup for a horizontal title
-    // must sit below the word, not beside a column that isn't there.
+    // Place by the hit line's orientation; vertical pages have horizontal titles.
     const lineVertical = line.vertical !== undefined ? !!line.vertical : pageVertical;
     popupView.render(res, el.getBoundingClientRect(), lineVertical);
     pinned = true;
@@ -322,16 +258,12 @@
   }
 
   // --- Anki -------------------------------------------------------------------
-  // popup.js draws the marks and builds the definitions; sentence.js slices the
-  // sentence; main/anki.js talks to Anki. This owns the timing: the deck is
-  // asked once per popup, a click walks the mark through its states, and a
-  // reply for a popup that has since been replaced is dropped.
+  // Timing only: one deck query per popup, click state changes, stale replies dropped.
 
   const ankiOn = () => !!(window.viewOptions && window.viewOptions.anki
                           && window.viewOptions.anki.enabled);
 
-  // What stops any card being made, as main/anki.js names it, and the mark
-  // that says so. Anything else is an error in the client's own words.
+  // main/anki.js blocker reason -> mark state. Anything else is 'error'.
   const ANKI_BLOCKED = { offline: 'offline', model: 'nolapis', deck: 'nodeck' };
 
   function ankiFailed(gi, r) {
@@ -339,7 +271,7 @@
     popupView.setAnkiState(gi, state, r ? r.error : 'Anki did not answer');
   }
 
-  /** Which of the popup's words are already in the deck — one round trip. */
+  /** Which of the popup's words are already in the deck, in one round trip. */
   async function ankiMarks(res) {
     if (!ankiOn()) return;
     const groups = res.groups || [res];
@@ -355,7 +287,7 @@
     }
   }
 
-  /** The lines the layer holds now, in payload order — what sentence.js reads. */
+  /** The layer's lines in payload order, for sentence.js. */
   function layerLines() {
     return Array.from({ length: glyphLayer.lineCount }, (_, i) => glyphLayer.lineAt(i));
   }
@@ -401,12 +333,9 @@
         break;
       case 'present':
         popupView.setAnkiState(gi, 'confirm');
-        // Its own timer: one shared by every card was cancelled by a click on
-        // another card, which left this one armed for a single stray click.
+        // One timer per card, so a click on another card does not cancel it.
         setTimeout(() => {
-          // The mark must still be the one on screen: a lookup made in the
-          // meantime replaced the popup, and setAnkiState finds marks by card
-          // index — the old note id would land on the new word's card.
+          // Skip if the popup was replaced: marks are found by card index.
           if (b.isConnected && b.dataset.state === 'confirm') {
             popupView.setAnkiState(gi, 'present', b.dataset.note);
           }
@@ -416,7 +345,7 @@
         ankiRemove(b, gi);
         break;
       case 'offline':
-        // Anki may have been opened since: ask again, for every card at once.
+        // Anki may be open now: check every card again.
         if (lastAnswer) {
           for (const m of document.querySelectorAll('#popup .anki')) {
             popupView.setAnkiState(Number(m.dataset.gi), 'unknown');
@@ -432,8 +361,4 @@
         break;
     }
   });
-
-  // Popup markup, pitch graphs, dictionary-kind styling, and placement all
-  // live in popup.js (window.popupView) — presentation only. This file owns
-  // WHEN a popup shows or dismisses; popup.js owns HOW it looks.
 })();

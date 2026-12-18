@@ -1,29 +1,8 @@
-// Yomitan structured content -> DOM.
-//
-// The index stores each glossary exactly as its dictionary wrote it, so this is
-// where a dictionary finally becomes something to look at. Written against a
-// census of what the twelve dictionaries here actually contain rather than
-// against the format in the abstract:
-//
-//   node types   string, structured-content
-//   tags         span div li ruby rt a img ul th td tr ol table br
-//   style keys   verticalAlign marginRight fontSize fontWeight marginLeft
-//                listStyleType fontStyle
-//
-// Yomitan's own generator is ~550 lines because it also carries their media
-// pipeline, Anki rendering and language detection. Fourteen tags and seven
-// properties do not need that, and its contentManager interface would have to
-// be stubbed to something this app has no use for.
-//
-// UNKNOWN tags are not dropped. A dictionary nobody has seen is the entire
-// reason the structure is kept, so anything unrecognised becomes a neutral
-// inline or block element and its children are still rendered — the format
-// degrades, the words survive.
+// Yomitan structured content -> DOM. Unknown tags become a neutral span or div
+// and their children are still rendered.
 
 (() => {
-  // Only these properties are copied through. A glossary is data from a file
-  // the user obtained elsewhere; letting it set arbitrary CSS on a panel that
-  // floats over every window is not a privilege it needs.
+  // Only these properties are copied: glossaries are untrusted user-supplied files.
   const STYLE = new Set([
     'verticalAlign', 'marginRight', 'marginLeft', 'fontSize', 'fontWeight',
     'listStyleType', 'fontStyle', 'textDecorationLine',
@@ -34,13 +13,8 @@
     'table', 'tr', 'td', 'th', 'br', 'em', 'strong', 'sup', 'sub',
   ]);
 
-  /**
-   * A marker's name from its filename, when the node carries no label.
-   *
-   * Only when the basename is SHORT and has no latin letters: 「㉑」 and 「一」
-   * are markers a reader can use, "svg-accent/アクセント" and "stroke-order"
-   * are filenames that would read as noise.
-   */
+  // A marker's name from its filename: only short, non-latin basenames like 「㉑」,
+  // never "stroke-order".
   function fromPath(p) {
     if (typeof p !== 'string') return '';
     const base = p.split('/').pop()
@@ -50,27 +24,14 @@
     return base;
   }
 
-  /** Where an image lives once the importer has extracted it. */
+  /** URL of an image inside a dictionary's archive, served by media.js. */
   function mediaURL(dict, imgPath) {
     return `yomi-media://media/${encodeURIComponent(dict)}/`
       + String(imgPath).split('/').map(encodeURIComponent).join('/');
   }
 
-  /**
-   * Every dictionary's own name for a thing -> one name the stylesheet knows.
-   *
-   * This is the difference between styling ONE dictionary and styling all of
-   * them. Jitendex marks a sense `data.content = "sense"`; 三省堂 marks the
-   * same thing `data.name = "語釈"`; 明鏡 uses `data.meikyo`. Written against
-   * Jitendex's vocabulary alone, every rule in the stylesheet fired for
-   * Jitendex and for nothing else — which is why the monolinguals rendered as
-   * undifferentiated prose with their examples, cross-references and notes all
-   * looking like definitions.
-   *
-   * The table is measured, not guessed: it is the node names those dictionaries
-   * actually ship, counted. A name nobody here uses simply has no role, and
-   * degrades to plain text as before.
-   */
+  // Each dictionary's node names -> one set of roles the stylesheet knows.
+  // Names not listed here get no role and render as plain text.
   const ROLES = {
     // Jitendex / JMdict (data.content, data.class)
     'sense': 'sense', 'glossary': 'glossary', 'sense-group': 'sense-group',
@@ -81,8 +42,6 @@
     'xref': 'xref', 'reference-label': 'xref-label',
     'xref-content': 'xref', 'xref-glossary': 'xref',
     'attribution': 'meta', 'forms': 'meta', 'forms-label': 'meta',
-    // A footnote marker into a bibliography the popup does not show, and the
-    // caption of an image it cannot draw.
     'attribution-footnote': 'meta', 'graphic-attribution': 'meta',
     'extra-info': 'extra', 'extra-box': 'extra',
     // 三省堂国語辞典 (data.name)
@@ -109,9 +68,8 @@
     for (const v of [data.content, data.name, data.meikyo, data.class]) {
       if (typeof v === 'string' && ROLES[v]) return ROLES[v];
     }
-    // 三省堂 names these nodes "img" and puts the meaning in the filename: the
-    // core-vocabulary rank ＊＊ arrives as svg-logo/最重要語.svg, and rendered
-    // by name alone it was two asterisks glued to the headword.
+    // 三省堂 names these nodes "img" and puts the meaning in the filename
+    // (svg-logo/最重要語.svg).
     const src = typeof data.src === 'string' ? data.src : '';
     if (src) {
       const hit = BY_SRC.find(([needle]) => src.includes(needle));
@@ -120,17 +78,8 @@
     return '';
   }
 
-  /**
-   * Carry the node's `data` object through as data-sc-* attributes.
-   *
-   * This is how the stylesheet can tell a glossary list from a sense list —
-   * a dictionary's structure is all `ul` and `li`, and what each one MEANS is
-   * only in `data`. Dropping it is why the popup rendered Jitendex as three
-   * levels of browser-default bullets. Yomitan does the same thing.
-   *
-   * Values are set through `dataset`, never interpolated into markup, and the
-   * key is reduced to letters and digits: this is dictionary-supplied text.
-   */
+  // Copy the node's `data` to data-sc-* attributes so CSS can tell lists apart.
+  // Set via dataset with keys reduced to letters and digits: this is untrusted text.
   function applyData(el, data) {
     if (!data || typeof data !== 'object') return;
     for (const [k, v] of Object.entries(data)) {
@@ -152,31 +101,8 @@
 
   function image(doc, node, dict) {
     const label = node.title || node.alt;
-    // Media is not extracted from archives yet (issue #11), so EVERY image is
-    // one we cannot resolve — having a `path` does not mean having the file.
-    // Emitting the <img> anyway put a broken-image box on every sense of every
-    // monolingual: 三省堂 ships its sense markers (一, 二), its part-of-speech
-    // marks and its accent glyphs as SVG, five to an entry.
-    //
-    // The label an image carries IS the marker — alt="一" is the sense number
-    // — so it is shown as text. textOf() treats it as text for the same
-    // reason. An image with no label is decoration we cannot draw, and a box
-    // saying so is worth less than the space it takes.
-    // A named monochrome mark is TYPOGRAPHY, not a picture: 三省堂 draws its
-    // 一 二 三 divisions and its part-of-speech tags as 128px glyphs meant to
-    // be tinted to the text colour. Set as text they align with the line, take
-    // the accent colour and stay legible at 11px; set as images they are a
-    // grey smudge — and the tinting itself is not available, because a CSS
-    // mask URL is not something this page's policy allows.
-    //
-    // The filename is a name too: a dictionary calls these after what they
-    // show, so 一-fill.svg is the division 一. Without any name there is
-    // nothing to say, and an empty element is worse than none (there were 348
-    // of those on one page).
-    // Turned off in settings: the label is what a reader gets, which for a
-    // sense marker or a part-of-speech mark is the whole of its meaning. The
-    // pictures — an illustration, a stroke-order diagram — are what actually
-    // go away, and that is the point of the setting.
+    // A named monochrome mark (三省堂's 一 二 三, part-of-speech tags) reads better
+    // as text. Images turned off in settings also fall back to the label.
     const wanted = !window.viewOptions || window.viewOptions.images !== false;
     const named = label || fromPath(node.path);
     if (!node.path || !wanted || (named && node.appearance === 'monochrome')) {
@@ -193,32 +119,17 @@
     const unit = node.sizeUnits === 'em' ? 'em' : 'px';
     if (typeof node.height === 'number') el.style.height = node.height + unit;
     if (typeof node.width === 'number') el.style.width = node.width + unit;
-    // monochrome images are line art meant to take the text colour: a black
-    // glyph on a dark panel is invisible. The stylesheet turns the image into
-    // a mask over currentColor, and needs the same URL to do it. Every segment
-    // of that URL is percent-encoded by mediaURL(), so a dictionary cannot
-    // break out of the url() with a quote or a paren.
-    // Unnamed line art still has to be visible on a dark panel: the drawing is
-    // black on transparent, and inverting it is the one way to tint an image
-    // that a strict policy allows — a CSS mask would need the URL again, which
-    // img-src does not cover.
+    // Unnamed black line art; the stylesheet inverts it to stay visible on a dark panel.
     if (node.appearance === 'monochrome') el.classList.add('sc-mono');
-    // The alt text is what a reader gets if the archive no longer has the
-    // file — a dictionary removed while its popup is open, say. Falling back
-    // to the filename keeps a sense marker readable even then.
+    // Shown if the file is missing from the archive.
     el.alt = String(named || '');
     return el;
   }
 
-  /**
-   * One node (or list, or bare string) as DOM.
-   * `dict` names the dictionary, so images can be resolved to its own media.
-   */
+  /** One node (or list, or bare string) as DOM; `dict` resolves its images. */
   function render(doc, node, dict) {
     if (node === null || node === undefined) return doc.createTextNode('');
-    // Runs of blank lines are collapsed: with the newlines kept (see the
-    // stylesheet) and an image we cannot draw removed from between them, a
-    // dropped stroke-order diagram left a hole the height of two lines.
+    // Collapse runs of blank lines, which a dropped image can leave behind.
     if (typeof node === 'string') {
       return doc.createTextNode(node.replace(/\n[ \t\n]*\n/g, '\n'));
     }
@@ -239,38 +150,27 @@
     if (node.type === 'image' || node.tag === 'img') return image(doc, node, dict);
 
     const tag = typeof node.tag === 'string' ? node.tag.toLowerCase() : '';
-    // 'a' becomes a span: a popup that floats over other applications has
-    // nowhere to navigate to, and an external link is not something a
-    // dictionary file should be able to put in front of someone.
+    // Links become spans: the popup has nowhere to navigate.
     let name = tag === 'a' ? 'span' : tag;
     if (!KNOWN.has(name)) name = BLOCK.has(name) ? 'div' : 'span';
     const el = doc.createElement(name || 'span');
     if (tag && !KNOWN.has(tag)) el.dataset.tag = tag;
     applyData(el, node.data);
-    // The one attribute the stylesheet reads. data-sc-* stays for debugging
-    // and for anything dictionary-specific a future rule wants.
     const role = roleOf(node.data);
     if (role) el.dataset.role = role;
     if (role === 'core') {
-      // The dictionary sizes this as a 0.6em superscript because it expects to
-      // draw a logo there; what actually arrives is the text ＊＊, and an
-      // inline style beats the stylesheet, so it rendered as stray asterisks
-      // glued to the headword. Its own styling is dropped, not overridden —
-      // there is nothing to override an inline style with.
+      // Its inline style sizes a logo, but the content is plain ＊＊, so drop the style.
       if (!el.title) el.title = 'core vocabulary';
     } else {
       applyStyle(el, node.style);
     }
-    // A tag's own text ("noun (common) (futsuumeishi)") is worth keeping as a
-    // tooltip; it is the only place the abbreviation is spelled out.
+    // The tooltip is the only place a tag's abbreviation is spelled out.
     if (typeof node.title === 'string' && node.title) el.title = node.title;
     if (node.content !== undefined) el.appendChild(render(doc, node.content, dict));
     return el;
   }
 
-  /** The text a reader would see. Ruby readings are excluded, exactly as the
-   *  old index-time flattener excluded them — inlining 迷惑's ruby gives
-   *  "迷 めい 惑 わく". */
+  /** The text a reader would see, without ruby readings. */
   function textOf(node) {
     if (node === null || node === undefined) return '';
     if (typeof node === 'string') return node;
@@ -278,9 +178,8 @@
     if (Array.isArray(node)) return node.map(textOf).join('');
     if (node.tag === 'rt' || node.tag === 'rp') return '';
     if (node.type === 'text') return String(node.text ?? '');
-    // An image that carries a label IS text to a reader: 三省堂 sets its sense
-    // markers (ⓑ) and part-of-speech tags as SVG logos with the character in
-    // `title`, so dropping them loses the numbering off the front of a sense.
+    // A labelled image is text: 三省堂 sets sense markers (ⓑ) as SVG with the
+    // character in `title`.
     if (node.type === 'image' || node.tag === 'img') {
       return String(node.title || node.alt || '');
     }

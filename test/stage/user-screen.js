@@ -1,11 +1,5 @@
-// The user's own screen, watched while a lane runs: nothing a test opens may
-// land on it, take focus from it, or switch its Space.
-//
-// Only what a test alone can cause fails the lane — a window of ours on a real
-// display, or ours becoming the frontmost app. The user's windows all leaving
-// the screen at once is what a Space switch looks like from here, but the user
-// may be switching Spaces themselves while a lane runs, so that is reported,
-// not failed.
+// Watches the user's screen during a lane: our windows on a real display or our
+// taking focus fail the lane; a Space switch is only reported (the user may do it).
 
 const { screen } = require('electron');
 const { execFile } = require('child_process');
@@ -27,10 +21,8 @@ const run = (bin, args) => new Promise((resolve) =>
 
 /** Watch until stop(); `stage` is the invisible display, which is ours. */
 function guardUserScreen(stage) {
-  // Theirs: every display but the stage. A window is on one if it covers more
-  // than a sliver of it — the app's panel reports 1439,900 1442x900 over a
-  // stage at 1440,900, a point's contact with the user's display. One that
-  // turns up later is a test's own.
+  // Theirs: every display but the stage. A window counts as on one only past a
+  // sliver: the panel can overlap the user's display by a point or two.
   const known = new Set(screen.getAllDisplays().map((d) => d.id));
   const theirDisplays = () => screen.getAllDisplays()
     .filter((d) => d.id !== stage.id && known.has(d.id)).map((d) => d.bounds);
@@ -83,8 +75,7 @@ function guardUserScreen(stage) {
           const activate = `tell application id "${userFront}" to activate`;
           await run('/usr/bin/osascript', ['-e', activate]);
         }
-        // Declared until focus is really back: activation lands a moment after
-        // it is asked for, and a sample in between is not a second theft.
+        // Declared until focus is really back: activation lands a moment late.
         const until = Date.now() + 2000;
         for (;;) {
           const f = await run('/bin/sh', FRONT);
@@ -103,8 +94,7 @@ function guardUserScreen(stage) {
     stop() {
       clearInterval(timer);
       current = null;
-      // Back by the last sample: an app switch or a redraw, more likely than a
-      // Space that stayed switched.
+      // Back by the last sample: an app switch or redraw, not a lasting Space switch.
       const now = before || new Map();
       const left = seen.left.map((l) => `${l.at}: ${l.apps} left the screen`
         + (l.ids.some((id) => now.has(id)) ? ', and came back' : ''));
@@ -115,11 +105,8 @@ function guardUserScreen(stage) {
 }
 
 /**
- * Whether the screen is locked: the login window is drawn over the displays.
- * Measured: locked, it lists on-screen windows the size of every display;
- * unlocked, its windows are all off screen. Under it nothing composites as a
- * lane expects — a fullscreen never settles, a hidden panel stays "visible" —
- * and every failure after that point is the lock's, not the app's.
+ * Whether the screen is locked (the login window lists on-screen windows the size
+ * of every display). Locked, nothing composites as a lane expects.
  */
 const isLocked = (windows) => windows.some((w) => w.bundle === 'com.apple.loginwindow'
   && w.onScreen && w.width >= 1000 && w.height >= 600);

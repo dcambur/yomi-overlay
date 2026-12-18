@@ -1,29 +1,10 @@
 #!/bin/bash
-# One-time setup for Yomi Overlay. Idempotent — run it again after moving the
-# project or upgrading Electron; it only redoes what is missing.
-#
-# What it guarantees: after this run, macOS permissions are granted ONCE and
-# survive every future rebuild. That works because
-#   1. a self-signed "Yomi Overlay Dev" certificate is created here (no
-#      Keychain Access clicking), so the app's designated requirement is
-#      certificate-based instead of a per-build cdhash, and
-#   2. the bundle contains only shell/bootstrap.js — code, yomi and the
-#      index all load from this directory, so editing them never touches the
-#      bundle at all. Ordinary changes need an app restart, nothing more.
-#
-# TCC attributes Screen Recording to the *responsible app* (Yomi Overlay),
-# not to the yomi child it spawns — so a rebuilt yomi keeps the grant. It is
-# not free, though: its first capture is refused once, and its first read takes
-# up to a minute while Vision compiles its model (docs/FOUND-BUGS.md 2). The
-# app's restart and its menu cover both.
-#
-# Expect up to two password/confirmation dialogs on the first run (trusting the
-# new certificate, letting codesign use its key). That is the once.
+# One-time setup for Yomi Overlay; safe to re-run. A self-signed certificate keeps
+# macOS permissions across rebuilds. Expect up to two password dialogs on the first run.
 
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# One file knows the layout; this script asks it. See tools/paths.sh.
 . "$HERE/tools/paths.sh"
 IDENTITY="${SIGN_IDENTITY:-Yomi Overlay Dev}"
 KEYCHAIN="$HOME/Library/Keychains/login.keychain-db"
@@ -59,7 +40,7 @@ EOF
     -inkey "$TMP/key.pem" -in "$TMP/cert.pem" -passout pass:yomi
   # -T pre-authorizes codesign to use the key, minimizing prompts.
   security import "$TMP/cert.p12" -k "$KEYCHAIN" -P yomi -T /usr/bin/codesign
-  # Trust it for code signing (user domain). This is one of the dialogs.
+  # Trust it for code signing (user domain); this shows a dialog.
   security add-trusted-cert -p codeSign -k "$KEYCHAIN" "$TMP/cert.pem"
   # Let codesign reach the key without a per-use prompt where possible.
   security set-key-partition-list -S apple-tool:,apple: -s -k "" "$KEYCHAIN" \
@@ -69,9 +50,7 @@ EOF
 fi
 
 # --- 2. Node dependencies -----------------------------------------------------
-# Two manifests, on purpose: app/ is Electron, which the app needs to run, and
-# the root one is dev tooling (eslint), which only the checks need. Neither is
-# a RUNTIME dependency — the app ships none.
+# app/ holds Electron; the root manifest holds lint tooling.
 if [ -x "$APP_DIR/node_modules/.bin/electron-packager" ]; then
   step "npm dependencies present — skipping"
 else
@@ -86,8 +65,6 @@ else
 fi
 
 # --- 2b. Git hooks ------------------------------------------------------------
-# Points git at tools/hooks/, which is tracked, so the pre-commit check is
-# reviewed and versioned like the rest. Same script CI runs.
 if git -C "$PROJECT_ROOT" rev-parse --git-dir >/dev/null 2>&1; then
   git -C "$PROJECT_ROOT" config core.hooksPath tools/hooks
   step "pre-commit hook installed (tools/hooks/)"
@@ -102,9 +79,6 @@ else
 fi
 
 # --- 4. Lookup index ----------------------------------------------------------
-# The app's own builder, as Settings runs it. This used to be the retired
-# build-index.py, so a fresh checkout started on its flattened schema: no
-# images, unknown dictionaries rendered badly, and every removal a rebuild.
 if [ -f "$DATA_DIR/index.db" ] && [ -f "$DATA_DIR/dictionaries.json" ]; then
   step "index.db present — skipping build (re-run tools/build-index.sh after adding dictionaries)"
 else
@@ -113,8 +87,7 @@ else
 fi
 
 # --- 5. Package, sign, install ------------------------------------------------
-# What the app this replaces was signed with, for step 6. A first run that made
-# the identity and then failed leaves its predecessor installed.
+# The old app's signature, for step 6.
 BEFORE="$(codesign -d -r- "/Applications/Yomi Overlay.app" 2>&1 | grep '^designated' || true)"
 step "Building and installing Yomi Overlay.app (signed with \"$IDENTITY\")"
 "$TOOLS_DIR/build-app.sh"
@@ -127,14 +100,8 @@ case "$REQ" in
 esac
 
 # --- 6. Clear stale permission grants ----------------------------------------
-# If a previous ad-hoc build was ever granted anything, the grant is keyed to
-# the dead identity and shows as a lying checkbox. Clear it so the list
-# starts honest — but only when this run made the identity, or replaced an
-# ad-hoc build (a first run that failed after making the identity leaves one
-# behind, and the re-run that replaces it made nothing). A grant given since
-# belongs to the identity that is still here, and every re-run used to clear
-# it (test/firstrun: the second run reset it), which is exactly the
-# re-grant this script exists to spare.
+# A grant to an old ad-hoc build shows as checked but does nothing. Reset only when the
+# identity is new or an ad-hoc build was replaced, so a valid grant is kept.
 case "$BEFORE" in *cdhash*) REPLACED_ADHOC=1 ;; *) REPLACED_ADHOC=0 ;; esac
 if [ "$NEW_IDENTITY" = 1 ] || [ "$REPLACED_ADHOC" = 1 ]; then
   step "Resetting stale permission entries for $BUNDLE_ID"

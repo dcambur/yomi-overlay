@@ -262,9 +262,7 @@
   }
 
 
-  // A damped spring: stiffness pulls each value toward its target and damping bleeds off
-  // speed, so motion keeps its momentum, overshoots a touch and settles by itself.
-  // Interrupting one hands its position and speed to the next, so nothing jumps.
+  // A damped spring. Passing the old one's velocity on lets an interrupted move continue.
   function spring(from, to, { stiffness, damping, velocity, onUpdate }) {
     const x = from.slice();
     const v = velocity ? velocity.slice() : from.map(() => 0);
@@ -289,9 +287,8 @@
   }
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
-  // The Anki switcher. The glass pill's two edges are separate springs: the edge in the
-  // direction of travel is stiffer, so it leads, the pill stretches like a bead of water,
-  // and the other edge catches up. It squashes a little while stretched.
+  // The Anki switcher. Each pill edge is its own spring; the leading one is stiffer,
+  // so the pill stretches and then catches up.
   const tabs = [...document.querySelectorAll('[role="tab"]')];
   if (tabs.length) {
     const list = tabs[0].parentElement;
@@ -306,7 +303,7 @@
     };
     const draw = ([l, r], rest) => {
       at = [l, r];
-      // The ends of the track are walls: the edge presses against them instead of passing.
+      // Clamp at the track ends.
       l = Math.max(0, l);
       r = Math.max(0, r);
       const stretch = Math.max(0, (thumb.clientWidth - l - r) / rest - 1);

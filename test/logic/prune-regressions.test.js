@@ -1,9 +1,5 @@
-// The things this change could plausibly have broken.
-//
-// Adding a dict column to every table, an index for the orphan sweep, and a
-// manifest derived from the database rather than from build order are all
-// changes with a blast radius beyond the feature that needed them. Each of the
-// following is a specific way that could go wrong, checked rather than assumed.
+// Regressions the per-row dict column, orphan-sweep index and DB-derived manifest
+// could cause.
 
 const test = require('node:test');
 const assert = require('node:assert');
@@ -30,8 +26,7 @@ assert.ok(!dictionaries.INDEX_PATH.startsWith(ROOT),
 
 
 test('an index built before the dict columns is not silently mangled', () => {
-  // The shape the previous commit produced: structured glossaries, but no way
-  // to say which dictionary a kanji or pitch row came from.
+  // An older index: structured glossaries, but no dict column on kanji or pitch rows.
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'yomi-old-'));
   const file = path.join(tmp, 'index.db');
   const db = new DatabaseSync(file);
@@ -45,8 +40,7 @@ test('an index built before the dict columns is not silently mangled', () => {
   db.close();
 
   const saved = dictionaries.INDEX_PATH;
-  // prune() reads the module's own INDEX_PATH, so point the check at this file
-  // by copying it into place rather than reaching into the module.
+  // prune() reads the module's own INDEX_PATH, so copy this file into place.
   fs.mkdirSync(path.dirname(saved), { recursive: true });
   fs.copyFileSync(file, saved);
 
@@ -74,10 +68,8 @@ test('the manifest derived from the database matches build order', {
   for (const n of ['terms.zip', 'kanji.zip']) {
     fs.copyFileSync(path.join(DICTS, n), path.join(dicts, n));
   }
-  // build() writes the manifest from the order it loaded dictionaries in, and
-  // that order is the popup's sense priority. writeManifest() reconstructs it
-  // from rowids afterwards; if those disagree, removing a dictionary silently
-  // reorders the popup.
+  // The manifest order is the popup's sense priority; writeManifest() rebuilds it
+  // from rowids, and it must match build()'s load order.
   const out = path.join(tmp, 'index.db');
   const built = build(dicts, out);
   const onDisk = JSON.parse(fs.readFileSync(path.join(tmp, 'dictionaries.json'), 'utf8'));
@@ -99,9 +91,7 @@ test('pitch rows still load after the column was added', {
   fs.copyFileSync(path.join(DICTS, 'pitch_y.zip'), path.join(dicts, 'pitch_y.zip'));
   const out = path.join(tmp, 'index.db');
   const r = build(dicts, out);
-  // Exactly what the fixture holds: the regression this guards was pitch rows
-  // silently loading as zero once `dict` was added, so an exact count says more
-  // than a threshold.
+  // An exact count: pitch rows once loaded as zero after `dict` was added.
   assert.strictEqual(r.counts['pitch_y.zip'], PITCH_ENTRIES, 'every pitch record loaded');
 
   const db = new DatabaseSync(out, { readOnly: true });
@@ -125,8 +115,7 @@ test('lookup still opens an index that has the new columns', {
   const lookup = require(path.join(ROOT, 'app/main/lookup.js'));
   lookup.close();
   assert.ok(lookup.open(out), 'opens');
-  // Any key the dictionary actually has, so this asserts an answer rather than
-  // just an open handle.
+  // A key the dictionary really has, so this asserts an answer, not just an open handle.
   const db = new DatabaseSync(out, { readOnly: true });
   const key = db.prepare('SELECT key FROM terms LIMIT 1').get().key;
   db.close();

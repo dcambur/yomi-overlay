@@ -1,5 +1,4 @@
-// The app's ordinary windows — Settings and Setup — opened the same way: one
-// of each, with a Dock tile and real focus for as long as any is open.
+// Settings and Setup: one of each, with a Dock tile while any is open.
 
 const { app, BrowserWindow } = require('electron');
 const path = require('path');
@@ -7,13 +6,8 @@ const { PRELOAD_DIR } = require('../paths.js');
 
 const open = new Set();
 
-/**
- * One window, made on first use and brought forward after that.
- *
- *   name     its preload script's name, and its tag in the log
- *   file     the page
- *   options  BrowserWindow's own: size, title, chrome
- */
+// One window, made on first use and brought forward after that. `name` is its
+// preload script and log tag; `options` go to BrowserWindow.
 function appWindow({ name, file, options }) {
   let win = null;
   const alive = () => !!win && !win.isDestroyed();

@@ -49,10 +49,8 @@ async function stageWindow(page, r, opts = {}) {
 }
 
 /**
- * Bring `w` in front of the other stage windows. Not moveTop(): measured, it
- * does not reorder an accessory app's windows at all, where showInactive()
- * does — within 300ms, and there is no z-order to poll without a helper of
- * its own (--list-all is not in z-order).
+ * Bring `w` in front of the other stage windows. showInactive(), since moveTop()
+ * does not reorder an accessory app's windows.
  */
 async function raise(w) {
   w.win.showInactive();

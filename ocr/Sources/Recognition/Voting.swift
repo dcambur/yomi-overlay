@@ -3,19 +3,11 @@
 import CoreGraphics
 import Foundation
 
-// MARK: - Temporal voting (INTEGRATION.md Phase 2)
+// MARK: - Temporal voting
 
-/// Majority vote across re-OCR passes of a STATIC page (frame hash unchanged).
-/// Recognition noise is per-pass random while the pixels are constant — the
-/// same page measured as 80 lines one pass and 77 the next — so the mode of
-/// 2-3 reads beats any single read, and the agreement fraction becomes the
-/// per-character confidence no engine supplies.
-///
-/// The FIRST pass is the base layout: the overlay built its spans from it, so
-/// voted payloads keep line/char indices stable and the renderer can correct
-/// text in place instead of rebuilding under the cursor. Later passes are
-/// matched to base characters by GEOMETRY (nearest center within half a glyph),
-/// never by string index — the same rule the strip mapping was paid for.
+/// Majority vote across re-reads of a static page; agreement becomes per-char
+/// confidence. The first pass is the base layout, so span indices stay stable.
+/// Later passes match base characters by position, never by string index.
 func voteLines(_ passes: [[Line]]) -> [Line] {
     guard passes.count > 1, let base = passes.first else { return passes.first ?? [] }
     struct BKey: Hashable {
@@ -70,7 +62,7 @@ func voteLines(_ passes: [[Line]]) -> [Line] {
             }
             var v = c
             let baseCount = votes[c.ch] ?? 1
-            // Ties go to the base character — it is what the DOM shows.
+            // Ties go to the base character, which is what the DOM shows.
             if let (w, cnt) = votes.max(by: { $0.value < $1.value }), cnt > baseCount {
                 v.ch = w
                 v.conf = Double(cnt) / n

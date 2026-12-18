@@ -3,20 +3,10 @@
 import CoreGraphics
 import Foundation
 
-// MARK: - Crop command channel (INTEGRATION.md Phase 3)
-//
-// The Anki card's picture needs pixels of the region around the word.
-// Re-capturing would need a second SCK session — concurrent sessions stall
-// (measured; see CONVENTIONS) — so the watch process serves crops of its own
-// LAST captured frame. Protocol: one line on stdin,
-//     crop <id> <x> <y> <w> <h> <path>
-// with x/y/w/h in frame-relative points (the same space as emitted char
-// boxes). The crop is upscaled 2x (the accurate tier reads small regions
-// better big) and written to <path>; the reply
-//     {"crop":{"id":N,"path":"...","ok":true}}
-// is emitted from the MAIN loop, never the reader thread — a stdout write
-// from another thread can interleave with a multi-KB payload line and
-// corrupt the NDJSON stream.
+// MARK: - Crop command channel
+
+// Stdin: `crop <id> <x> <y> <w> <h> <path>` in frame points; a second SCK session
+// would stall. Replies go out on the main loop so they never split a payload line.
 final class CropChannel {
     struct Req {
         let id: Int
@@ -69,8 +59,7 @@ final class CropChannel {
             var ok = false
             let region = geometry.region
             if let img, region.width > 0 {
-                // Frame points -> capture pixels (Retina: image is 2x region),
-                // offset by where the window was drawn in the image.
+                // Frame points -> image pixels, offset by where the window was drawn.
                 let sx = Double(img.width) / region.width
                 let sy = Double(img.height) / region.height
                 let dx = geometry.window.minX - region.minX

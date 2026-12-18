@@ -1,40 +1,22 @@
-// The sentence containing a glyph: which glyphs make it, how it reads with
-// one word marked, and where on the page it sits. docs/ANKI.md §2.
-//
-// Pure: no DOM, no IPC. It is handed the glyph layer's lines and answers with
-// glyph runs, so the caller can highlight, crop, or write them out.
+// The sentence around a glyph: its glyph runs, marked-up text and page box.
+// Pure (no DOM, no IPC). See docs/ANKI.md §2.
 (() => {
   const TERMINATORS = new Set(['。', '！', '？', '!', '?', '‼', '⁉']);
-  // A manga bubble is ~20 glyphs and a novel sentence 40–70 on the fixture
-  // pages; 120 takes a long literary sentence whole and stops a page with no
-  // punctuation (a title screen, a table) from sending everything it holds.
+  // Fits a long novel sentence; stops an unpunctuated page sending everything.
   const MAX_SENTENCE_GLYPHS = 120;
 
   // --- where a sentence may cross a line break ------------------------------
   //
-  // Punctuation alone is not enough: a heading, a metadata row (★73,648 ・
-  // 書籍化 ・ 2026年9月18日更新) or the next column has no 。 to stop at, and a
-  // syosetu ranking page read the author, the tags, the date and the NEXT
-  // title as one "sentence". So lines are first grouped into blocks, and the
-  // walk never leaves the block the glyph is in. A block boundary is any of:
-  //   orientation   a yokogaki line beside a tategaki column
-  //   column        the two lines share under 30% of the cross axis
-  //   gap           the flow-axis gap is over 1.8× the page's median gap — a
-  //                 paragraph, a heading, another bubble (page-a: 124–132px
-  //                 at a paragraph or heading, 19–44px between the lines of
-  //                 one; fixed thresholds fail across font sizes, the median
-  //                 does not)
-  //   not prose     under half of either line is kana/kanji — a stars-and-
-  //                 dates row is its own block, never joined to a title
-  // Deliberately NOT a rule: a line ending short of the block's edge. That
-  // marks a paragraph end in justified prose but every line of a centred
-  // manga bubble, which would split the bubble into one-line sentences.
+  // Headings and metadata rows have no 。, so a sentence never leaves its block.
+  // A new block starts on a change of orientation, under 30% cross-axis overlap,
+  // a gap over 1.8x the page median, or a line that is under half kana/kanji.
+  // A short last line is not a boundary: every line of a centred bubble is short.
 
   const CJK = /[぀-ヿ㐀-䶿一-鿿ｦ-ﾟ々]/;
   const GAP_RATIO = 1.8;
   const OVERLAP_MIN = 0.3;
 
-  /** A line's box, glyph size and orientation — what the block rules compare. */
+  /** A line's box, median glyph size and orientation. */
   function shape(line, pageVertical) {
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     const sizes = [];
@@ -53,7 +35,7 @@
     return a.vertical ? a.x0 - b.x1 : b.y0 - a.y1;
   }
 
-  /** Share of the cross axis two lines have in common — 0 for another column. */
+  /** Shared fraction of the cross axis; 0 for another column. */
   function overlap(a, b) {
     const [a0, a1, b0, b1] = a.vertical ? [a.y0, a.y1, b.y0, b.y1] : [a.x0, a.x1, b.x0, b.x1];
     const span = Math.min(a1 - a0, b1 - b0);
@@ -71,12 +53,8 @@
   }
 
   /**
-   * Block id per line index; ruby lines get none.
-   *
-   * A line continues the nearest EARLIER line in its own column, not the
-   * line before it in the payload: Vision lists a two-column page top to
-   * bottom, so the array interleaves the columns and the neighbour in it is
-   * usually the other column's line.
+   * Block id per line index; ruby lines get -1. A line continues the nearest
+   * earlier line in its own column, since Vision interleaves columns.
    */
   function blocks(lines, pageVertical) {
     const ids = new Array(lines.length).fill(-1);
@@ -110,11 +88,7 @@
     return ids;
   }
 
-  /**
-   * Every glyph on the page with its block, block by block: within a block the
-   * lines keep their order, so a column reads straight through even when the
-   * payload interleaves it with another. Ruby lines left out.
-   */
+  /** Every non-ruby glyph with its block id, grouped block by block. */
   function flatten(lines, pageVertical) {
     const ids = blocks(lines, pageVertical);
     const out = [];
@@ -134,14 +108,8 @@
   }
 
   /**
-   * The sentence containing glyph (li, ci): back to the previous terminator,
-   * forward through the next one, across line breaks inside the block — a
-   * line is where the page wrapped, not where the sentence ended. Both
-   * yokogaki lines and tategaki columns arrive in reading order, so one walk
-   * serves both.
-   *
-   * Returns the text, the glyph runs per line and the count, or null when
-   * the glyph is not on the page.
+   * The sentence containing glyph (li, ci), between terminators and within its
+   * block. Returns { text, runs, glyphs }, or null if the glyph is not found.
    */
   function around(lines, li, ci, pageVertical) {
     const flat = flatten(lines, pageVertical);
@@ -152,9 +120,7 @@
     while (start > 0 && flat[start - 1].b === b && !TERMINATORS.has(flat[start - 1].c)) start--;
     while (end < flat.length - 1 && flat[end + 1].b === b &&
            !TERMINATORS.has(flat[end].c)) end++;
-    // Over the cap, keep the glyph the reader pointed at in the middle: the
-    // start of a sentence is usually more useful than its end, but the
-    // pointed-at word must stay in.
+    // Over the cap, keep the pointed-at glyph near the middle.
     if (end - start + 1 > MAX_SENTENCE_GLYPHS) {
       start = Math.max(start, at - (MAX_SENTENCE_GLYPHS >> 1));
       end = Math.min(end, start + MAX_SENTENCE_GLYPHS - 1);
@@ -173,12 +139,7 @@
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) =>
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-  /**
-   * The sentence as HTML with the matched glyphs — `hit` is {li, ci, n}, a
-   * run on one line — inside one <b>. Lapis colours that word by pitch and
-   * its audio card hides it, so the tag is the contract; everything else is
-   * text, escaped.
-   */
+  /** Sentence HTML with the `hit` run ({li, ci, n}) in one <b>, which Lapis uses. */
   function markup(lines, sentence, hit) {
     let html = '', open = false;
     for (const r of sentence.runs) {
@@ -194,11 +155,7 @@
     return open ? html + '</b>' : html;
   }
 
-  /**
-   * The frame-relative box the sentence's glyphs occupy, padded by one glyph
-   * size on every side — enough margin to read as a clipping rather than a
-   * strip of letters, not enough to take the next paragraph with it.
-   */
+  /** The sentence's frame-relative box, padded by one glyph size. */
   function region(lines, sentence) {
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     const sizes = [];

@@ -2,9 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<!-- The overlay's policy: nothing inline, and images from a dictionary's own
-     archive. data: is for app icons alone, which the main process reads off the
-     disk. -->
+<!-- The overlay's policy, plus data: for the app icons main reads from disk. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src data: yomi-media:">
 <title>Yomi Overlay Setup</title>
 <link rel="stylesheet" href="../renderer/popup.css">
@@ -25,8 +23,7 @@
   </div>
   <section class="step" id="step"></section>
 </main>
-<!-- The popup is the overlay's own. page.js draws the left side and knows nothing
-     of the steps; setup.js tells it what can be seen. -->
+<!-- The overlay's own popup; setup.js tells page.js what it may show. -->
 <script src="../renderer/structured.js"></script>
 <script src="../renderer/popup.js"></script>
 <script src="page.js"></script>

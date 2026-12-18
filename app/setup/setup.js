@@ -1,6 +1,5 @@
-// Setup's steps, one thing to do on each. What is true — the permission, what
-// is installed, what is downloading, what Anki answers — is the main process's
-// and is asked for; this file keeps where the user is and what they ticked.
+// Setup's steps. State (permission, dictionaries, Anki) comes from main; this
+// file keeps only the current step and what the user ticked.
 (() => {
   const api = window.setup, page = window.page;
   const step = document.getElementById('step');
@@ -11,12 +10,11 @@
   const KEYS = { shift: ['⇧', 'Shift'], control: ['⌃', 'Control'],
                  option: ['⌥', 'Option'], command: ['⌘', 'Command'] };
   const FLAG = { shift: 'shiftKey', control: 'ctrlKey', option: 'altKey', command: 'metaKey' };
-  // How often a thing that changes outside the app is asked about again, on
-  // the step that shows it.
+  // Poll interval per step for state that changes outside the app.
   const POLL_MS = { access: 1500, lost: 1500, window: 2000, anki: 2000 };
   // Anki starts in a few seconds; past this it is waiting for its user.
   const ANKI_START_MS = 30000;
-  // The first time, it asks for a language before anything else.
+  // On first run Anki asks for a language first.
   const ANKI_FIRST_MS = 600000;
 
   let at = null;                 // the step shown
@@ -49,7 +47,7 @@
     ? 'No internet connection' : 'Couldn’t download it');
   const part = (j) => (j.total ? Math.min(1, (j.phase === 'indexing' ? j.done || 0 : j.got)
                                              / j.total) : 0);
-  /** How far a bar is: one run for both halves, the download and the preparing. */
+  /** Bar progress; download and indexing share one bar. */
   function share(name) {
     if (name === 'Anki') return anki && anki.getting ? part(anki.getting) : 0;
     const j = job(name);
@@ -59,7 +57,7 @@
   }
   const JOB = { base: 'Jitendex', extra: 'Extras' };
   const done = (id) => (id === 'base' ? have('Jitendex') : haveExtras());
-  /** What Download gets: ticked, not here, and not asked for already. */
+  /** What Download fetches: ticked, not installed, not already queued. */
   const wanted = () => Object.keys(JOB).filter((id) => ui[id] && !done(id) && !job(JOB[id]));
   /** One dictionary by its name, several by how many and which. */
   const named = (names) => (names.length > 1
@@ -100,12 +98,12 @@
       : row('Screen Recording', 'Reads the window you choose',
             btn('allow', 'Allow', { primary: true }));
   }
-  // macOS puts up its own offer to quit the app, which does not need it.
+  // macOS offers to quit the app after the grant; it doesn't need to.
   const reopen = () => (!ui.asked ? ''
     : '<p class="hint">If macOS offers to quit the app, choose Later.</p>'
       + (main.screenRecording ? '' : plain('reopen', 'Already on? Reopen the app')));
 
-  /** One dictionary, or the extras: a box to tick, its progress, or done. */
+  /** A dictionary row: a checkbox, its progress, or done. */
   function dictionaryRow({ id, title, sub, mb }) {
     const name = JOB[id], j = job(name);
     if (done(id)) return row(title, sub, tick(id));
@@ -227,7 +225,7 @@
                  row('Lapis cards', ui.ankiError, again, { bad: true }))
           : rows(app, connect(ui.ankiError, again, { bad: true }), LAPIS), skip);
       }
-      // Its add-on is in place, and Anki does not answer for it.
+      // The add-on is installed but Anki does not answer yet.
       if (anki.addon && !anki.answers && (ui.ankiGo || anki.running)) {
         const [sub, end, o] = anki.refused ? [anki.refused, '', { bad: true }] : anki.running
           ? ['Restart Anki to finish', btn('anki-restart', 'Restart Anki', { primary: true })]
@@ -251,7 +249,7 @@
                sub: 'Try it on the page.', body: '', foot: BACK + GAP + btn('done', 'Skip') };
     },
 
-    // Everything was set up, and then the permission went.
+    // Shown when the permission is revoked after setup.
     lost: () => ({
       h: main.screenRecording ? 'Screen Recording is on' : 'Screen Recording is off',
       body: rows(permissionRow()) + reopen(),
@@ -345,10 +343,10 @@
     draw();
   }
 
-  /** Look, and again a while after each answer: a slow one is not asked over. */
+  /** Poll after each answer, so a slow answer is never asked over. */
   async function watch(mine) {
     try { await look(); } finally {
-      // Once it is there, the main process says if the permission goes.
+      // Once granted, main reports if the permission goes.
       const settled = (at === 'access' || at === 'lost') && main.screenRecording;
       if (mine === visit && !settled) poll = setTimeout(watch, POLL_MS[at], mine);
     }
@@ -497,7 +495,7 @@
 
   api.onProgress(async (p) => {
     if (!main) return;
-    // Their own is enough to go on with: Jitendex is an offer again.
+    // After an import, Jitendex is no longer pre-ticked.
     const fresh = (job(p.job) || {}).phase !== p.phase;
     if (p.job === 'import' && p.phase === 'indexing' && fresh) ui.base = false;
     main.jobs[p.job] = p;
@@ -524,7 +522,7 @@
     setTimeout(() => { if (at === 'finish') { ui.tried = true; draw(); } }, 900);
   }
 
-  /** The mouse moved, or a key went down or up: what the overlay would do about it. */
+  /** Mimic the overlay's trigger on mouse and key events. */
   function tryWord(e) {
     if (!main) return;
     const hover = main.trigger.mode === 'hover';
@@ -549,7 +547,7 @@
     // With a dictionary already here, nothing is picked for them.
     if (haveAny()) ui.base = false;
     const start = first();
-    // All set up already: every step is done, and this is a look round.
+    // Already set up: unlock every step.
     if (start === 'access' && main.screenRecording) reached = ORDER.length;
     go(start);
   });

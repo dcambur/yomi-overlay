@@ -48,10 +48,8 @@ const EXTRACT_CHARS = `(() => {
 const squash = (s) => s.replace(/\s+/g, '');
 
 /**
- * How well recognised glyphs sit on the page's real text. `read` is lines of
- * glyph boxes relative to `at`; `probes` are DOM rects relative to `org`.
- * Asserted against the CLOSEST occurrence of each probe's text, so a
- * systematic shift still fails while a repeated nav label cannot fake one.
+ * How well recognised glyphs sit on the page's real text. Each probe is matched
+ * to the closest occurrence of its text, so a systematic shift still fails.
  */
 function alignment(read, at, probes, org) {
   const needle = (p) => squash(p.text).slice(0, 6);

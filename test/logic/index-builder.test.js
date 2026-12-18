@@ -1,14 +1,5 @@
-// The index builder, checked against archives the test makes itself.
-//
-// The builder stores glossary structure verbatim, so the property that matters
-// is LOSSLESSNESS: what comes out of the database must deep-equal what went in.
-// That is the reason a dictionary nobody anticipated renders correctly — nothing
-// was thrown away at import — and it is checkable without a second
-// implementation to compare against.
-//
-// Fixtures are generated, not borrowed from data/dicts/. The dictionaries worth
-// testing against there are commercial, so a suite that reads them cannot run
-// for anyone else and quietly skips instead.
+// The index builder, against generated archives (the real ones are commercial).
+// Glossaries are stored verbatim, so what comes out must deep-equal what went in.
 
 const test = require('node:test');
 const assert = require('node:assert');
@@ -159,9 +150,8 @@ test('index builder', async (t) => {
 });
 
 test('progress starts at nothing and ends at everything', (t) => {
-  // The bug this pins: progress was reported per ARCHIVE, and the popup drew
-  // "done + 1 of total". Installing one dictionary therefore reported 1/1 —
-  // a full bar reading "indexing 100%" — before a single entry was read.
+  // Progress counts finished units, so one dictionary must not read 100%
+  // before any entry is read.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'yomi-prog-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const dicts = path.join(dir, 'dicts');
@@ -179,19 +169,15 @@ test('progress starts at nothing and ends at everything', (t) => {
   for (let i = 1; i < seen.length; i++) {
     assert.ok(pct(seen[i]) >= pct(seen[i - 1]), 'progress never goes backwards');
   }
-  // One dictionary is four banks here: the point of counting banks is that a
-  // single dictionary still has intermediate states to show.
+  // One dictionary is four banks here, so it has intermediate states to show.
   const between = seen.map(pct).filter((n) => n > 0 && n < 100);
   assert.ok(between.length >= 2,
             `a single dictionary still reports partial progress (${seen.map(pct)})`);
 });
 
 test('reading an archive does not leave it open', () => {
-  // classify() used to hand its zip handle back in the result, where no caller
-  // wanted it, so every call leaked an open file. installed() classifies every
-  // archive and runs on each settings render: measured at 133 descriptors
-  // after twelve calls. A process that runs out of them cannot open a
-  // dictionary — or spawn the capture helper.
+  // installed() classifies every archive on each settings render, so a leaked
+  // zip handle per call would run the process out of file descriptors.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'yomi-fd-'));
   for (const n of ['a', 'b', 'c']) {
     mk.termDictionary(path.join(dir, n + '.zip'), { title: n, entries: 2 });
@@ -203,8 +189,7 @@ test('reading an archive does not leave it open', () => {
   }
   const after = open();
   fs.rmSync(dir, { recursive: true, force: true });
-  // 60 classifications. A handle per call would be unmistakable; allow a small
-  // margin for whatever else the process opens meanwhile.
+  // 60 classifications, with a small margin for whatever else the process opens.
   assert.ok(after - before < 10,
             `${after - before} more open files after 60 classifications`);
 });

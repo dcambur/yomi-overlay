@@ -1,23 +1,17 @@
-// Launched from Spotlight there is no terminal, so stdout goes nowhere and a
-// startup failure is invisible. Everything is mirrored to a file.
-//
-// Requiring this module installs the console hooks; that is the point.
+// Mirrors the console to a file, since a Spotlight launch has no terminal.
+// Requiring this module installs the hooks.
 
 const fs = require('fs');
 const { LOG_FILE: LOG } = require('../paths.js');
 
-// Only the app mirrors into the file — Electron, its index worker included.
-// Plain node is the unit suites, which have a terminal and no app to
-// diagnose, and which used to write their fake Anki activity into the
-// user's log.
+// Only Electron mirrors; plain node is the unit tests.
 const MIRROR = !!process.versions.electron;
 
-// The app runs for weeks. Past this the log becomes <log>.1, replacing the one
-// before, so the pair never holds more than twice this.
+// Past this the log rotates to <log>.1, so the pair stays under twice this.
 const MAX_BYTES = 10 * 1024 * 1024;
 let size = null;
 
-/** Append, or carry on without a log — never take the app down over one. */
+/** Appends a line; a failing log never takes the app down. */
 function write(line) {
   if (!MIRROR) return;
   try {
@@ -26,7 +20,7 @@ function write(line) {
       // Counted again from the file: another process may have moved it on.
       size = fs.statSync(LOG, { throwIfNoEntry: false })?.size || 0;
       if (size > MAX_BYTES) {
-        size = 0;                        // first: a rename that fails is not retried per line
+        size = 0;                        // first, so a failed rename isn't retried per line
         fs.renameSync(LOG, LOG + '.1');
       }
     }
@@ -35,9 +29,7 @@ function write(line) {
   } catch { /* /tmp full, or read-only */ }
 }
 
-// Printed through the console as it was before the hook below: logf writes
-// its own timestamped line, and through the hook every one landed twice
-// (352 of 910 lines of a real log were the line above without its time).
+// The unhooked console.log, so logf lines aren't written twice.
 const print = console.log;
 
 function logf(...a) {

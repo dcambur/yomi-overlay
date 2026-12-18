@@ -42,8 +42,7 @@ CONTINUE = "」』）。！？…"
 
 # --- EPUB -> paragraphs of segments -----------------------------------------
 # A paragraph is a list of (text, ruby) segments; ruby is None for plain text.
-# Ruby groups stay atomic through every later stage so a reading is never
-# split across a line, column, or passage boundary.
+# Ruby groups stay atomic so a reading never splits across a line or column.
 
 class Extractor(HTMLParser):
     def __init__(self):
@@ -121,8 +120,7 @@ class Extractor(HTMLParser):
 def extract_paragraphs(epub_path):
     paras = []
     with zipfile.ZipFile(epub_path) as z:
-        # Spine order == sorted name order for Calibre-style EPUBs; parsing
-        # content.opf buys nothing for a truth set where order is cosmetic.
+        # Sorted names match spine order in Calibre EPUBs, and order does not matter here.
         docs = sorted(n for n in z.namelist()
                       if n.lower().endswith((".html", ".xhtml", ".htm")))
         for name in docs:
@@ -236,8 +234,7 @@ def render_vertical(units, font_path, size, gap, height):
     cols, cur, used = [], [], 0       # col = [(unit, row)]
     for text, ruby in units:
         n = len(text)
-        # A ruby group never splits across columns; one longer than a whole
-        # column loses its ruby and flows as plain chars (rare, honest).
+        # A ruby group longer than a whole column loses its ruby and flows as plain chars.
         if ruby and n > per_col:
             text, ruby = text, None
         if ruby is None:
@@ -341,8 +338,7 @@ def main():
         for old in d.glob(f"{args.prefix}_*.*"):
             old.unlink()
 
-    # Variant offset per repeat is prime-ish vs the variant list lengths so
-    # repeats of one passage land on genuinely different size/font combos.
+    # Offset chosen so repeats of one passage get different size/font combos.
     n = 0
     for i, passage in enumerate(passages):
         for r in range(args.per):

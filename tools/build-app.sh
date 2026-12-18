@@ -1,16 +1,8 @@
 #!/bin/bash
-# Rebuild and install Yomi Overlay.app.
+# Rebuild and install the dev Yomi Overlay.app. The bundle loads main.js from this checkout,
+# so rebuild only when bootstrap.js, extend.plist, the icon or the Electron version changes.
 #
-# You should rarely need this. The bundle contains only shell/bootstrap.js,
-# which loads main.js from this directory at runtime — so ordinary code changes
-# take effect on the next app restart with no rebuild at all. Run this only when
-# bootstrap.js, extend.plist, the icon, or the Electron version changes.
-#
-# Signing: macOS keys Screen Recording to the app's designated
-# requirement. Ad-hoc signing makes that a bare cdhash, so every rebuild is a new
-# app and every permission is lost. With a self-signed certificate in the login
-# keychain the requirement becomes certificate-based and survives rebuilds, so
-# this script prefers one and warns loudly when it has to fall back.
+# Ad-hoc signing loses Screen Recording on every rebuild; a self-signed cert keeps it:
 #
 #   Keychain Access → Certificate Assistant → Create a Certificate…
 #     Name: Yomi Overlay Dev   Identity Type: Self Signed Root
@@ -21,7 +13,6 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# One file knows the layout; this script asks it. See paths.sh.
 . "$HERE/paths.sh"
 ELECTRON_VERSION="$(node -p "require('$APP_DIR/package.json').devDependencies.electron.replace(/^[^0-9]*/, '')")"
 APP_NAME="Yomi Overlay"
@@ -31,8 +22,6 @@ BUILT="$OUT/$APP_NAME-darwin-arm64/$APP_NAME.app"
 IDENTITY="${SIGN_IDENTITY:-Yomi Overlay Dev}"
 
 echo "==> Building the Swift capture helper"
-# The one build line lives in ocr/build.sh. A copy here used a flat glob and
-# stopped compiling the day the sources moved into subdirectories.
 "$PROJECT_ROOT/ocr/build.sh"
 
 echo "==> Packaging the loader shell (Electron $ELECTRON_VERSION)"
@@ -65,9 +54,8 @@ sleep 1
 rm -rf "$DEST"
 cp -R "$BUILT" /Applications/
 
-# Record where the code lives, so a moved project needs no rebuild. This must
-# be the directory holding the entry main.js — bootstrap.js probes for exactly
-# that file, and paths.js derives every other root from it.
+# Record where the code lives, so a moved project needs no rebuild.
+# bootstrap.js looks for main.js in this directory.
 SUPPORT="$HOME/Library/Application Support/$APP_NAME"
 mkdir -p "$SUPPORT"
 printf '%s\n' "$APP_DIR" > "$SUPPORT/project-path"

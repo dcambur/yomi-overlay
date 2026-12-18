@@ -3,11 +3,7 @@
 #
 #   . "$(dirname "${BASH_SOURCE[0]}")/paths.sh"
 #
-# The counterpart to paths.js and paths.py, for the same reason: a literal path
-# only ever describes one machine.
-#
-# *** The only line that knows the layout is PROJECT_ROOT. *** If this file
-# moves to a different depth, that is the one line to change.
+# The shell counterpart to paths.js and paths.py.
 
 _PATHS_SH_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -18,8 +14,7 @@ APP_DIR="$PROJECT_ROOT/app"
 DATA_DIR="$PROJECT_ROOT/data"
 TOOLS_DIR="$PROJECT_ROOT/tools"
 BIN_DIR="$PROJECT_ROOT/bin"
-# electron-packager copies this directory wholesale into the .app, so nothing
-# but the loader may live here — see ARCHITECTURE section 6.
+# Copied wholesale into the .app, so only the loader may live here.
 SHELL_DIR="$APP_DIR/shell"
 
 OCR_SRC="$PROJECT_ROOT/ocr/Sources"

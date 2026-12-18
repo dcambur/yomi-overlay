@@ -1,5 +1,5 @@
-// The left side of setup: a page to look words up on, in the real dictionaries and
-// the overlay's own popup (renderer/popup.js). When it may is setup.js's business.
+// Setup's practice page: real lookups shown in the overlay's popup (popup.js).
+// setup.js decides when lookups are allowed.
 (() => {
   const $ = (id) => document.getElementById(id);
   const stage = $('stage'), popup = $('popup'), key = $('key'), mark = $('mark');
@@ -9,8 +9,7 @@
   // Kept clear under a popup for the drawn key.
   const KEY_ROOM = 76;
 
-  // One span per glyph, as the overlay lays them, so the light can pass over
-  // the page in reading order. Furigana are not text (renderer.js).
+  // One span per glyph, in reading order. Furigana are not looked up.
   let n = 0;
   (function wrap(node) {
     for (const c of [...node.childNodes]) {

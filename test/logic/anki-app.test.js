@@ -1,6 +1,5 @@
-// Anki as setup finds it (app/main/anki-app.js): an app folder and an add-ons
-// folder of the test's own, and a local AnkiWeb. Nothing here touches a real
-// Anki: what would start, quit or configure it is recorded instead.
+// Anki as setup finds it (app/main/anki-app.js), with a fake app folder and a
+// local AnkiWeb. What would start, quit or configure Anki is recorded instead.
 
 const { test, before, after } = require('node:test');
 const assert = require('node:assert');

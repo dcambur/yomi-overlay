@@ -1,15 +1,5 @@
-// A real book, read page by page, the way a reader uses the app: every page
-// rendered as a reader shows it, recognised by the real bin/yomi, laid under
-// the real overlay page as its glyph layer, and pointed at — Shift pressed —
-// word by word. Each popup is checked against what the page's own text looks
-// up, through the same lookup and the user's own dictionaries.
-//
-// Headless: the pages and the overlay are hidden windows, and recognition is
-// `yomi --image` on each page's picture, so it needs no Screen Recording and
-// runs while the overlay is up. At the main display's scale — 2x on a Retina
-// laptop, which the screen lane's 1x display cannot show.
-//
-// Needs what cannot ship, so it is its own lane and never part of `all`:
+// Reads a real EPUB page by page through bin/yomi and the overlay, pointing at
+// words and checking each popup against the page's own text. Headless, own lane.
 //
 //   YOMI_BOOK=/path/to/book.epub test/run.sh book
 //     YOMI_BOOK_PAGES=100         pages per orientation (default 100)
@@ -17,8 +7,7 @@
 //     YOMI_BOOK_MODES=vertical,horizontal   (default: both)
 //     YOMI_BOOK_INDEX=path        the index to look up in (default: the app's)
 //
-// The report, and the picture of every page with a miss, land in
-// bin/test/book/<mode>/.
+// Reports and pictures of missed pages land in bin/test/book/<mode>/.
 
 const { app, BrowserWindow, ipcMain } = require('electron');
 const { execFile } = require('child_process');
@@ -40,7 +29,7 @@ const PAGES = Number(process.env.YOMI_BOOK_PAGES || 100);
 const PER_PAGE = Number(process.env.YOMI_BOOK_WORDS || 10);
 const MODES = (process.env.YOMI_BOOK_MODES || 'vertical,horizontal').split(',');
 const OUT = path.join(BIN_DIR, 'test', 'book');
-// 15 minutes: two orientations of 100 pages take ~4 (measured 106 s and 135 s).
+// Two orientations of 100 pages take ~4 minutes.
 const LANE_LIMIT_MS = 15 * 60e3;
 
 app.setActivationPolicy('accessory');
@@ -189,8 +178,7 @@ async function readBook(vertical, docs, overlay, lookups) {
       const truth = tl.chars.slice(w.at, w.at + 12).map((q) => q.c).join('');
       const rec = { term: w.term, truth, asked: call ? call.g.join('') : null, shown };
       if (call) {
-        // The line the pointed-at glyph is on, against the column the reader
-        // pointed into: a miss on a line read right is the overlay's, not OCR's.
+        // A miss on a line OCR read right is the overlay's, not OCR's.
         const said = call.g.join('').replace(/\s/g, '');
         const ol = lines.find((l) => !l.ruby && l.text.replace(/\s/g, '').endsWith(said));
         rec.lineRight = !!ol && score.cer(ol.text, tl.text) === 0;
@@ -268,7 +256,7 @@ app.whenReady().then(async () => {
       const pct = (a, b) => `${((100 * a) / Math.max(1, b)).toFixed(1)}%`;
       console.log(`== ${mode}: ${r.pages.length} pages at ${r.dpr}x, `
                   + `${r.t.cerDen} characters, in ${((Date.now() - s) / 1000).toFixed(0)} s`);
-      // The floors sit under what was measured on リビルドワールドI〈上〉 (2026-09-25):
+      // Floors sit just under what one light novel measured:
       // CER 1.0% / 1.1%, 97.7% / 98.9% placed, 96.8% / 97.8% of words.
       await test(`${mode}: every page rendered was recognised`, () => {
         check(r.pages.length >= Math.min(PAGES, 20), `only ${r.pages.length} pages`);

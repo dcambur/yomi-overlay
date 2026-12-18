@@ -1,14 +1,5 @@
-// What happens with dictionaries we did not ship, and without ones we did.
-//
-// The app knows the names of the dictionaries it offers, and that must stay a
-// shortcut rather than the mechanism: someone who imports a kanji dictionary
-// that is not KANJIDIC, or a pitch pack that is not NHK, has to get the same
-// behaviour. And a reader who has installed none of those must not see the
-// space where they would have been.
-//
-// Every case here is built from generated archives, indexed and looked up for
-// real — the classification lives in the builder and in lookup.js, and asking
-// them is the only way to know.
+// Dictionaries we did not ship, and missing ones we did: kanji and pitch packs
+// are recognised by content, not name. Built from generated archives, looked up for real.
 
 const { test, after } = require('node:test');
 const assert = require('node:assert');
@@ -36,9 +27,8 @@ function indexOf(name, make) {
   fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({
     dictionaries: r.labels.map((n) => ({ name: n, enabled: true })),
   }));
-  // config.js caches what it read; the app drops that cache after every
-  // rebuild (ipc.js) and a test that does not gets the previous index's list
-  // of enabled dictionaries — which silently hides the new one.
+  // config.js caches the enabled list; the app drops it after every rebuild
+  // (ipc.js), and so must a test, or the new dictionary stays hidden.
   cfg.refreshDictionaries();
   lookup.close();
   assert.ok(lookup.open(db), `${name} did not open`);
@@ -50,8 +40,7 @@ const WORDS = [['語0', 'ご0'], ['語1', 'ご1']];
 after(() => { lookup.close(); fs.rmSync(HOME, { recursive: true, force: true }); });
 
 test('a kanji dictionary that is not KANJIDIC still answers', () => {
-  // The fallback used to be gated on the literal label "KANJIDIC", so any
-  // other kanji dictionary was indexed, listed, enabled — and never consulted.
+  // Any kanji dictionary is consulted, not only one labelled "KANJIDIC".
   indexOf('kanji', (dir) => {
     mk.termDictionary(path.join(dir, 'words.zip'), { title: 'Words', words: WORDS });
     mk.kanjiDictionary(path.join(dir, 'other.zip'),
@@ -92,9 +81,7 @@ test('with no pitch dictionary, nothing claims to know the accent', () => {
   const g = lookup.lookup(Array.from('語0')).groups[0];
   assert.deepStrictEqual(g.pitch, [], 'no accent is offered');
   assert.deepStrictEqual(g.freq, [], 'and no frequency');
-  // The popup draws the reading alone in that case; what matters here is that
-  // the fields are empty rather than absent, so the renderer has no undefined
-  // to trip over.
+  // The fields are empty rather than absent, so the renderer never sees undefined.
   assert.ok(Array.isArray(g.pitch) && Array.isArray(g.freq));
 });
 
@@ -107,8 +94,7 @@ test('with only a pitch dictionary there is nothing to define, and it says so', 
 });
 
 test('a dictionary is recognised by its banks, not by its name', () => {
-  // This is what makes all of the above work: the builder never reads a
-  // filename to decide what an archive is.
+  // The builder never reads a filename to decide what an archive is.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'yomi-cls-'));
   const cases = [
     ['zzz-unknown-name.zip', (f) => mk.termDictionary(f, { title: 'x' }), 'term'],

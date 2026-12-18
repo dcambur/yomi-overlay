@@ -15,30 +15,18 @@ struct Options {
     var requestPerm = false
     var quitAnki = false
     var dumpPath: String?
-    // Recognize a PNG from disk instead of capturing. Exists for the CER
-    // harness (test/cer.py) and engine head-to-heads: same recognizer, same
-    // output shape, but reproducible input — no window, no permission, no SCK.
+    // Recognize a PNG from disk: reproducible input for test harnesses.
     var imagePath: String?
-    // Temporal voting: re-OCR a static page up to `votes` times (every
-    // `voteEvery`th unchanged pass) and majority-vote per character. 0 or 1
-    // disables. JSON watch mode only.
+    // Temporal voting on a static page; 0 or 1 disables. JSON watch mode only.
     var votes = 3
     var voteEvery = 2
     // With --image: dump detected tategaki cells as JSON instead of OCR.
-    // Instrumentation for the Phase 5 splitter benchmark — measures the
-    // geometry mechanism with no recognizer in the loop.
     var cellsDump = false
-    // Debug: pre-commit orientation to horizontal. A one-shot --image run
-    // always starts at .unknown (probe path, Live Text), so the
-    // committed-horizontal code paths — Vision, furigana strip, the mixed
-    // vertical-remainder merge — are otherwise untestable headlessly.
+    // Debug: start committed to horizontal, so those paths can be tested
+    // headlessly (an --image run otherwise starts in the probe path).
     var assumeHorizontal = false
-    // Which modifier arms a lookup. Shift is the Yomitan/10ten default but
-    // collides with shift-click and some IME candidate selection, so it is
-    // configurable; the overlay passes whatever the user chose.
+    // Shift is the Yomitan default but collides with shift-click and some IMEs.
     var modifier = "shift"
-    // Which recognizer reads the pixels. Was a file-scope var written by
-    // parseArgs as a side effect; it is a parsed option like any other.
     var engine: EngineMode = .auto
 }
 

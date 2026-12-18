@@ -3,8 +3,7 @@
 #
 #   tools/sign-release.sh "/tmp/release/.../Yomi Overlay.app" "<identity>"
 #
-# Not `codesign --deep`, which skips program files in places it does not know:
-# bin/yomi, ShipIt and two dylibs in v0.6.5. Notarization rejects each of them.
+# Not `codesign --deep`: it skips programs in unusual places (bin/yomi, ShipIt, some dylibs).
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
