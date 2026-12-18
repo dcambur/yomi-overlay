@@ -60,7 +60,8 @@ function guardUserScreen(stage) {
         if (expecting) expecting.samples++;
         else seen.focus.push(new Date().toISOString());
       } else if (front) {
-        userFront = (front.match(/"([^"]+)"/) || [])[1] || userFront;
+        // macOS 15 prints "CFBundleIdentifier"="id", 26 and later bundleID="id".
+        userFront = (front.match(/="([^"]+)"/) || [])[1] || userFront;
       }
       const theirs = new Map(shown.filter((w) => w.bundle !== OURS).map((w) => [w.id, w.app]));
       if (before && before.size && ![...before.keys()].some((id) => theirs.has(id))) {

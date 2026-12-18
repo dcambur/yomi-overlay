@@ -63,9 +63,8 @@ struct Capture {
 /// Where the window is in a capture, in points, measured from its pixels.
 ///
 /// With every other window excluded, only the target's pixels are opaque and
-/// the rest is fully transparent — and premultiplied-transparent pixels are
-/// all-zero whatever the channel order, so "any non-zero byte" identifies
-/// content without having to decode the pixel layout.
+/// the rest is transparent. macOS 15 also draws the window's shadow, a faint
+/// halo about 27pt wide, so only clearly opaque pixels count as the window.
 ///
 /// The size is the window's TRUE size even when the window server is still
 /// reporting its pre-fullscreen frame, which is the whole point: measured on a
@@ -83,11 +82,15 @@ func contentRect(_ image: CGImage, scale: CGFloat) -> CGRect? {
     let bpp = max(1, image.bitsPerPixel / 8)
     guard bpp >= 4 else { return nil }
     let (w, h) = (image.width, image.height)
+    let alpha = alphaByte(image)
     return data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> CGRect? in
         func opaque(_ x: Int, _ y: Int) -> Bool {
             let i = y * bpr + x * bpp
             guard i + 3 < raw.count else { return false }
-            return raw[i] != 0 || raw[i + 1] != 0 || raw[i + 2] != 0 || raw[i + 3] != 0
+            guard let a = alpha else {
+                return raw[i] != 0 || raw[i + 1] != 0 || raw[i + 2] != 0 || raw[i + 3] != 0
+            }
+            return raw[i + a] >= 128
         }
         var (minX, minY, maxX, maxY) = (Int.max, Int.max, -1, -1)
         let step = 8  // coarse: a few thousand samples, not eleven million
@@ -111,6 +114,16 @@ func contentRect(_ image: CGImage, scale: CGFloat) -> CGRect? {
             x: CGFloat(minX) / scale, y: CGFloat(minY) / scale,
             width: CGFloat(min(maxX + step, w) - minX) / scale,
             height: CGFloat(min(maxY + step, h) - minY) / scale)
+    }
+}
+
+/// Which byte of a 4-byte pixel holds alpha, or nil when the image has none.
+func alphaByte(_ image: CGImage) -> Int? {
+    let little = image.byteOrderInfo == .order32Little
+    switch image.alphaInfo {
+    case .premultipliedFirst, .first: return little ? 3 : 0
+    case .premultipliedLast, .last: return little ? 0 : 3
+    default: return nil
     }
 }
 
