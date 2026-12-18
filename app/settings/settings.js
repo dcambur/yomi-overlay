@@ -424,38 +424,38 @@ function renderDictionaries() {
     host.appendChild(p);
   }
   if (strokesInfo) {
-    const h = document.createElement('p');
-    h.className = 'hint group-head';
-    h.textContent = 'Extras';
-    host.append(h, strokesRow(strokesInfo));
+    const heading = document.createElement('p');
+    heading.className = 'hint group-head';
+    heading.textContent = 'Extras';
+    host.append(heading, strokesRow(strokesInfo));
   }
 }
 
 /** Stroke order for the kanji card: a download of its own, not a dictionary. */
 function strokesRow({ installed, mb, credit, job: jobKey }) {
-  const el = document.createElement('div');
-  el.className = 'dict';
-  el.append(document.createElement('span'), document.createElement('span'));
-  const mid = document.createElement('span');
-  mid.className = 'grow';
-  const what = installed ? credit : `Shown on the kanji card · ${mb} MB · ${credit}`;
-  mid.innerHTML = '<div class="app">Kanji stroke order</div>'
-    + `<div class="title">${esc(what)}</div>`;
-  el.appendChild(mid);
+  const row = document.createElement('div');
+  row.className = 'dict';
+  row.append(document.createElement('span'), document.createElement('span'));
+  const text = document.createElement('span');
+  text.className = 'grow';
+  const detail = installed ? credit : `Shown on the kanji card · ${mb} MB · ${credit}`;
+  text.innerHTML = '<div class="app">Kanji stroke order</div>'
+    + `<div class="title">${esc(detail)}</div>`;
+  row.appendChild(text);
 
   const job = dictJobs.get(jobKey);
   if (job) {
-    const parts = progressBar(job);
-    bars.set(jobKey, parts);
-    el.appendChild(parts.wrap);
+    const bar = progressBar(job);
+    bars.set(jobKey, bar);
+    row.appendChild(bar.wrap);
   }
-  const act = document.createElement('button');
-  act.disabled = !!job;
-  act.textContent = installed ? 'Remove' : 'Download';
-  act.onclick = () => dictAction(jobKey, installed
+  const button = document.createElement('button');
+  button.disabled = !!job;
+  button.textContent = installed ? 'Remove' : 'Download';
+  button.onclick = () => dictAction(jobKey, installed
     ? () => window.settings.strokesRemove() : () => window.settings.strokesDownload());
-  el.appendChild(act);
-  return el;
+  row.appendChild(button);
+  return row;
 }
 
 // --- anki -------------------------------------------------------------------

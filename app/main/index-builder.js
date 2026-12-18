@@ -175,39 +175,41 @@ function glossaryTable(db) {
 }
 
 /** KANJIDIC banks: [character, onyomi, kunyomi, tags, meanings, stats]. */
-function loadKanji(zipPath, ins, dict, onBank = () => {}) {
-  const z = zip.open(zipPath);
+function loadKanji(zipPath, inserts, dict, onBank = () => {}) {
+  const archive = zip.open(zipPath);
   try {
-    return readKanji(z, ins, dict, onBank);
+    return readKanji(archive, inserts, dict, onBank);
   } finally {
-    z.close();
+    archive.close();
   }
 }
 
-function readKanji(z, ins, dict, onBank) {
-  let n = 0;
-  for (const bank of banks(z, 'kanji_bank')) {
-    for (const e of z.readJSON(bank)) {
-      if (!Array.isArray(e) || e.length < 5 || !e[0]) continue;
-      const stats = e[5] && typeof e[5] === 'object' && !Array.isArray(e[5]) ? e[5] : {};
-      ins.kanji.run(String(e[0]), String(e[1] || ''), String(e[2] || ''),
-                    JSON.stringify(e[4] || []), dict, String(e[3] || ''),
-                    JSON.stringify(stats));
-      n++;
+function readKanji(archive, inserts, dict, onBank) {
+  let count = 0;
+  for (const bank of banks(archive, 'kanji_bank')) {
+    for (const entry of archive.readJSON(bank)) {
+      if (!Array.isArray(entry) || entry.length < 5 || !entry[0]) continue;
+      const [character, onyomi, kunyomi, tags, meanings, stats] = entry;
+      const isObject = stats && typeof stats === 'object' && !Array.isArray(stats);
+      inserts.kanji.run(String(character), String(onyomi || ''), String(kunyomi || ''),
+                        JSON.stringify(meanings || []), dict, String(tags || ''),
+                        JSON.stringify(isObject ? stats : {}));
+      count++;
     }
     onBank();
   }
-  readKanjiTags(z, ins.tag, dict);
-  return n;
+  readKanjiTags(archive, inserts.tag, dict);
+  return count;
 }
 
 /** Tag banks: [name, category, order, notes, score]. Labels for a kanji card. */
-function readKanjiTags(z, insert, dict) {
-  for (const bank of banks(z, 'tag_bank')) {
-    for (const t of z.readJSON(bank)) {
-      if (!Array.isArray(t) || !t[0]) continue;
-      insert.run(dict, String(t[0]), String(t[1] || ''), String(t[3] || ''),
-                 Number.isFinite(t[2]) ? t[2] : 0);
+function readKanjiTags(archive, insert, dict) {
+  for (const bank of banks(archive, 'tag_bank')) {
+    for (const tag of archive.readJSON(bank)) {
+      if (!Array.isArray(tag) || !tag[0]) continue;
+      const [name, category, order, notes] = tag;
+      insert.run(dict, String(name), String(category || ''), String(notes || ''),
+                 Number.isFinite(order) ? order : 0);
     }
   }
 }
@@ -215,7 +217,7 @@ function readKanjiTags(z, insert, dict) {
 /** Load every kanji dictionary in `sources`; returns entries per archive. */
 function loadAllKanji(db, dictsDir, sources, opts = {}) {
   const { onStart = () => {}, tick = () => () => {} } = opts;
-  const ins = {
+  const inserts = {
     kanji: db.prepare('INSERT INTO kanji VALUES (?,?,?,?,?,?,?)'),
     tag: db.prepare('INSERT INTO kanji_tags VALUES (?,?,?,?,?)'),
   };
@@ -224,7 +226,7 @@ function loadAllKanji(db, dictsDir, sources, opts = {}) {
     onStart(name);
     // A savepoint, so this also works inside the upgrade's own transaction.
     db.exec('SAVEPOINT kanji');
-    counts[name] = loadKanji(path.join(dictsDir, name), ins, sources.labels.get(name),
+    counts[name] = loadKanji(path.join(dictsDir, name), inserts, sources.labels.get(name),
                              tick(name));
     db.exec('RELEASE kanji');
   }
@@ -238,8 +240,8 @@ function upgradeKanji(dictsDir, indexPath) {
   if (!fs.existsSync(indexPath)) return false;
   const db = new DatabaseSync(indexPath, { timeout: 5000 });
   try {
-    const cols = db.prepare('PRAGMA table_info(kanji)').all().map((c) => c.name);
-    if (cols.includes('stats')) return false;
+    const columns = db.prepare('PRAGMA table_info(kanji)').all().map((column) => column.name);
+    if (columns.includes('stats')) return false;
     const sources = discover(dictsDir);
     // All or nothing: a half-done upgrade would look finished and never run again.
     db.exec('BEGIN');

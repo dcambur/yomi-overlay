@@ -16,32 +16,33 @@ const MB = 12;
 const CREDIT = 'KanjiVG by Ulrich Apel, CC BY-SA 3.0';
 
 let db = null;
-let get = null;
+let selectStrokes = null;
+
+const STROKE_PATH = /<path\b[^>]*\bid="kvg:[0-9a-f]+-s(?<number>\d+)"[^>]*\bd="(?<d>[^"]+)"/g;
+const KANJI_FILE = /^kanji\/(?<hex>[0-9a-f]+)\.svg$/;
 
 /** Stroke paths in drawing order, from one KanjiVG SVG. */
 function fromSvg(svg) {
-  const paths = [];
-  for (const m of svg.matchAll(/<path\b[^>]*\bid="kvg:[0-9a-f]+-s(\d+)"[^>]*\bd="([^"]+)"/g)) {
-    paths.push([Number(m[1]), m[2]]);
-  }
-  paths.sort((a, b) => a[0] - b[0]);
-  return { p: paths.map((s) => s[1]) };
+  const strokeList = [...svg.matchAll(STROKE_PATH)]
+    .map((match) => ({ number: Number(match.groups.number), d: match.groups.d }));
+  strokeList.sort((a, b) => a.number - b.number);
+  return { paths: strokeList.map((stroke) => stroke.d) };
 }
 
 /** Write every kanji in the zip into a new database at `file`; returns how many. */
-function writeStrokes(z, file) {
+function writeStrokes(archive, file) {
   const out = new DatabaseSync(file);
   try {
     out.exec('CREATE TABLE strokes (cp INTEGER PRIMARY KEY, data TEXT)');
-    const ins = out.prepare('INSERT OR REPLACE INTO strokes VALUES (?, ?)');
+    const insert = out.prepare('INSERT OR REPLACE INTO strokes VALUES (?, ?)');
     let count = 0;
     out.exec('BEGIN');
-    for (const name of z.names()) {
-      const m = /^kanji\/([0-9a-f]+)\.svg$/.exec(name);
-      if (!m) continue;
-      const s = fromSvg(z.read(name).toString('utf8'));
-      if (!s.p.length) continue;
-      ins.run(parseInt(m[1], 16), JSON.stringify(s));
+    for (const name of archive.names()) {
+      const kanjiFile = KANJI_FILE.exec(name);
+      if (!kanjiFile) continue;
+      const kanjiStrokes = fromSvg(archive.read(name).toString('utf8'));
+      if (!kanjiStrokes.paths.length) continue;
+      insert.run(parseInt(kanjiFile.groups.hex, 16), JSON.stringify(kanjiStrokes));
       count++;
     }
     out.exec('COMMIT');
@@ -53,47 +54,50 @@ function writeStrokes(z, file) {
 
 /** Turn the release zip into strokes.db; written beside it first, so a failure leaves none. */
 function convert(zipPath, dest = STROKES_PATH) {
-  const tmp = dest + '.part';
-  fs.rmSync(tmp, { force: true });
-  const z = zip.open(zipPath);
+  const partPath = dest + '.part';
+  fs.rmSync(partPath, { force: true });
+  const archive = zip.open(zipPath);
   let count;
   try {
-    count = writeStrokes(z, tmp);
+    count = writeStrokes(archive, partPath);
     if (!count) throw new Error('the KanjiVG download held no strokes');
   } catch (e) {
-    fs.rmSync(tmp, { force: true });
+    fs.rmSync(partPath, { force: true });
     throw e;
   } finally {
-    z.close();
+    archive.close();
   }
   close();
-  fs.renameSync(tmp, dest);
+  fs.renameSync(partPath, dest);
   return count;
 }
 
 /** The newest release's main zip, streamed to a .part file and converted. */
 async function download(onProgress = () => {}) {
-  const head = { headers: { 'User-Agent': 'yomi-overlay' } };
-  const rel = await fetch(RELEASE, head);
-  if (!rel.ok) throw new Error(`KanjiVG: could not find the latest version (${rel.status})`);
-  const asset = ((await rel.json()).assets || []).find((a) => ASSET.test(a.name));
+  const request = { headers: { 'User-Agent': 'yomi-overlay' } };
+  const release = await fetch(RELEASE, request);
+  if (!release.ok) {
+    throw new Error(`KanjiVG: could not find the latest version (${release.status})`);
+  }
+  const assets = (await release.json()).assets || [];
+  const asset = assets.find((candidate) => ASSET.test(candidate.name));
   if (!asset) throw new Error('KanjiVG: no main zip in the latest release');
 
-  const res = await fetch(asset.browser_download_url, head);
-  if (!res.ok || !res.body) throw new Error(`download failed (${res.status})`);
-  const total = Number(res.headers.get('content-length')) || 0;
+  const response = await fetch(asset.browser_download_url, request);
+  if (!response.ok || !response.body) throw new Error(`download failed (${response.status})`);
+  const total = Number(response.headers.get('content-length')) || 0;
   fs.mkdirSync(USER_DIR, { recursive: true });
-  const part = path.join(USER_DIR, 'kanjivg.zip.part');
+  const zipPart = path.join(USER_DIR, 'kanjivg.zip.part');
   let got = 0;
   try {
-    const counted = Readable.fromWeb(res.body).on('data', (chunk) => {
+    const counted = Readable.fromWeb(response.body).on('data', (chunk) => {
       got += chunk.length;
       onProgress({ got, total });
     });
-    await pipeline(counted, fs.createWriteStream(part));
-    return convert(part);
+    await pipeline(counted, fs.createWriteStream(zipPart));
+    return convert(zipPart);
   } finally {
-    fs.rmSync(part, { force: true });
+    fs.rmSync(zipPart, { force: true });
   }
 }
 
@@ -106,16 +110,16 @@ function strokes(ch) {
   if (!available()) return null;
   if (!db) {
     db = new DatabaseSync(STROKES_PATH, { readOnly: true });
-    get = db.prepare('SELECT data FROM strokes WHERE cp = ?');
+    selectStrokes = db.prepare('SELECT data FROM strokes WHERE cp = ?');
   }
-  const row = get.get(ch.codePointAt(0));
+  const row = selectStrokes.get(ch.codePointAt(0));
   return row ? JSON.parse(row.data) : null;
 }
 
 function close() {
   if (db) { try { db.close(); } catch { /* already closed */ } }
   db = null;
-  get = null;
+  selectStrokes = null;
 }
 
 function remove() {

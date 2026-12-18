@@ -647,7 +647,7 @@ async function run() {
   });
 
   await test('with stroke data, the strip has a frame per stroke, the newest lit', async () => {
-    STROKES_REPLY = { p: ['M54,10L54,100', 'M20,50L90,50'] };
+    STROKES_REPLY = { paths: ['M54,10L54,100', 'M20,50L90,50'] };
     const reply = { surface: '輩', base: null, matchLength: 1, kanji: true,
                     entries: KANJI_REPLY, pitch: [], freq: [] };
     reply.groups = [reply];
@@ -657,11 +657,12 @@ async function run() {
     assert.strictEqual(await js(`${strip}.hidden`), false);
     assert.strictEqual(await js(`${strip}.open`), true, 'a short strip starts open');
     assert.deepStrictEqual(await js("[...document.querySelectorAll('#popup .kstrip svg')]"
-      + ".map((f) => [f.querySelectorAll('path').length, f.querySelectorAll('.new').length])"),
+      + ".map((frame) => [frame.querySelectorAll('path').length,"
+      + " frame.querySelectorAll('.new').length])"),
                            [[1, 1], [2, 1]]);
     send('dismiss'); await settle();
 
-    STROKES_REPLY = { p: Array.from({ length: 29 }, () => 'M10,10L90,90') };
+    STROKES_REPLY = { paths: Array.from({ length: 29 }, () => 'M10,10L90,90') };
     await openOn(reply);
     await settle(120);
     assert.strictEqual(await js(`${strip}.open`), false, 'a long strip starts folded');

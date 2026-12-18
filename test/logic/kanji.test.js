@@ -41,9 +41,9 @@ function fresh() {
     title: 'KANJIDIC', chars: ['亜', '一'], stats: STATS, tags: 'jouyou', tagBank: TAG_BANK,
   });
   mk.kanjiDictionary(path.join(DICTS, 'other.zip'), { title: 'Other', chars: ['亜'] });
-  const r = build(DICTS, DB);
+  const built = build(DICTS, DB);
   fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({
-    dictionaries: r.labels.map((n) => ({ name: n, enabled: true })),
+    dictionaries: built.labels.map((label) => ({ name: label, enabled: true })),
   }));
   cfg.refreshDictionaries();
   assert.ok(lookup.open(DB));
@@ -53,19 +53,19 @@ after(() => { lookup.close(); fs.rmSync(HOME, { recursive: true, force: true });
 
 test('a kanji entry keeps its tags, and stats grouped by the tag bank', () => {
   fresh();
-  const [k] = lookup.kanji('亜');
-  assert.strictEqual(k.dict, 'KANJIDIC');
-  assert.deepStrictEqual(k.tags.map((t) => t.name), ['jouyou']);
-  assert.match(k.tags[0].notes, /regular-use/);
-  assert.deepStrictEqual(k.stats.misc.map((s) => [s.name, s.value]),
+  const [entry] = lookup.kanji('亜');
+  assert.strictEqual(entry.dict, 'KANJIDIC');
+  assert.deepStrictEqual(entry.tags.map((tag) => tag.name), ['jouyou']);
+  assert.match(entry.tags[0].notes, /regular-use/);
+  assert.deepStrictEqual(entry.stats.misc.map((stat) => [stat.name, stat.value]),
                          [['freq', '1509'], ['strokes', '7']], 'in the bank\'s order');
-  assert.strictEqual(k.stats.misc[1].notes, 'Stroke count');
-  assert.deepStrictEqual(Object.keys(k.stats).sort(), ['class', 'code', 'index', 'misc']);
+  assert.strictEqual(entry.stats.misc[1].notes, 'Stroke count');
+  assert.deepStrictEqual(Object.keys(entry.stats).sort(), ['class', 'code', 'index', 'misc']);
 });
 
 test('every kanji dictionary that has the character answers', () => {
   fresh();
-  assert.deepStrictEqual(lookup.kanji('亜').map((k) => k.dict), ['KANJIDIC', 'Other']);
+  assert.deepStrictEqual(lookup.kanji('亜').map((entry) => entry.dict), ['KANJIDIC', 'Other']);
   assert.deepStrictEqual(lookup.kanji('鬱'), []);
 });
 
@@ -76,14 +76,14 @@ test('a switched-off kanji dictionary is left out', () => {
                    { name: 'Other', enabled: true }],
   }));
   cfg.refreshDictionaries();
-  assert.deepStrictEqual(lookup.kanji('亜').map((k) => k.dict), ['Other']);
+  assert.deepStrictEqual(lookup.kanji('亜').map((entry) => entry.dict), ['Other']);
 });
 
 test('a word card names the kanji in its headword that have an entry', () => {
   fresh();
-  const r = lookup.lookup(Array.from('亜鉛'));
-  assert.ok(r);
-  assert.deepStrictEqual(r.groups[0].kanjiIn, ['亜'], '鉛 has no entry, so it is no link');
+  const result = lookup.lookup(Array.from('亜鉛'));
+  assert.ok(result);
+  assert.deepStrictEqual(result.groups[0].kanjiIn, ['亜'], '鉛 has no entry, so it is no link');
 });
 
 test('the single-kanji fallback carries the full entry', () => {
@@ -94,9 +94,9 @@ test('the single-kanji fallback carries the full entry', () => {
   lookup.close();
   build(DICTS, DB);
   assert.ok(lookup.open(DB));
-  const r = lookup.lookup(['鬱']);
-  assert.ok(r && r.kanji);
-  assert.ok(r.entries[0].stats.misc.length, 'stats reach the fallback card');
+  const result = lookup.lookup(['鬱']);
+  assert.ok(result && result.kanji);
+  assert.ok(result.entries[0].stats.misc.length, 'stats reach the fallback card');
 });
 
 test('an index from before kanji stats is upgraded in place, once', () => {
@@ -146,7 +146,7 @@ test('a tag category named like an object property is still just a category', ()
   db.exec("UPDATE kanji_tags SET category = 'constructor' WHERE name = 'strokes'");
   db.close();
   assert.ok(lookup.open(DB));
-  const entry = lookup.kanji('亜').find((e) => e.dict === 'KANJIDIC');
+  const entry = lookup.kanji('亜').find((entry) => entry.dict === 'KANJIDIC');
   assert.strictEqual(entry.stats.constructor[0].value, '7');
 });
 

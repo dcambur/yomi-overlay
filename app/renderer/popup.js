@@ -264,12 +264,12 @@
   }
 
   /** The headword, with each character that has a kanji entry as a button. */
-  function linkedKanji(word, chars) {
-    const set = new Set(chars || []);
-    if (!set.size) return esc(word);
-    return Array.from(word).map((c) => (set.has(c)
-      ? `<button class="kj" data-k="${esc(c)}" title="Show kanji">${esc(c)}</button>`
-      : esc(c))).join('');
+  function linkedKanji(word, kanjiWithEntry) {
+    const linked = new Set(kanjiWithEntry || []);
+    if (!linked.size) return esc(word);
+    const link = (char) => `<button class="kj" data-k="${esc(char)}" title="Show kanji">`
+      + `${esc(char)}</button>`;
+    return Array.from(word).map((char) => (linked.has(char) ? link(char) : esc(char))).join('');
   }
 
   /** Headword block: dictionary form, reading, pitch, frequency. */
@@ -429,11 +429,11 @@
 
   // KANJIDIC kun readings mark okurigana with a dot: つ.ぐ is つぐ, ぐ in kana.
   function readingsHtml(list, kun) {
-    return list.split(/\s+/).filter(Boolean).map((r) => {
-      const dot = kun ? r.indexOf('.') : -1;
-      if (dot < 0) return `<span class="kr">${esc(r)}</span>`;
-      return `<span class="kr">${esc(r.slice(0, dot))}`
-        + `<span class="oku">${esc(r.slice(dot + 1))}</span></span>`;
+    return list.split(/\s+/).filter(Boolean).map((reading) => {
+      const dot = kun ? reading.indexOf('.') : -1;
+      if (dot < 0) return `<span class="kr">${esc(reading)}</span>`;
+      const stem = reading.slice(0, dot), okurigana = reading.slice(dot + 1);
+      return `<span class="kr">${esc(stem)}<span class="oku">${esc(okurigana)}</span></span>`;
     }).join('');
   }
 
@@ -443,23 +443,24 @@
     ['class', 'Classifications'], ['code', 'Codepoints'], ['index', 'Dictionary indices'],
   ];
 
-  function statChip(s) {
-    const label = STAT_LABEL[s.name] || s.notes || s.name;
-    return `<span class="kstat" title="${esc(s.notes)}">`
-      + `<span class="kstat-l">${esc(label)}</span>${esc(s.value)}</span>`;
+  function statChip(stat) {
+    const label = STAT_LABEL[stat.name] || stat.notes || stat.name;
+    return `<span class="kstat" title="${esc(stat.notes)}">`
+      + `<span class="kstat-l">${esc(label)}</span>${esc(stat.value)}</span>`;
   }
 
-  function statTable(title, list) {
-    const row = (s) => `<tr><td>${esc(s.notes || s.name)}</td><td>${esc(s.value)}</td></tr>`;
+  function statTable(title, stats) {
+    const row = (stat) => `<tr><td>${esc(stat.notes || stat.name)}</td>`
+      + `<td>${esc(stat.value)}</td></tr>`;
     return `<div class="kmore-h">${title}</div>`
-      + `<table class="ktable">${list.map(row).join('')}</table>`;
+      + `<table class="ktable">${stats.map(row).join('')}</table>`;
   }
 
   /** Everyday stats as chips; the rest folded under More. */
   function statsHtml(stats) {
     const chips = (stats.misc || []).map(statChip).join('');
-    const tables = MORE.filter(([cat]) => (stats[cat] || []).length)
-      .map(([cat, title]) => statTable(title, stats[cat])).join('');
+    const tables = MORE.filter(([category]) => (stats[category] || []).length)
+      .map(([category, title]) => statTable(title, stats[category])).join('');
     return (chips ? `<div class="kstats">${chips}</div>` : '')
       + (tables ? `<details class="kmore"><summary>More</summary>${tables}</details>` : '');
   }
@@ -470,25 +471,31 @@
     if (withBack) parts.push('<button class="kj-back" title="Back to the word">‹</button>');
     parts.push(`<div class="kglyph ja">${esc(ch)}</div>`);
     const tags = new Map();
-    for (const t of entries.flatMap((en) => en.tags || [])) {
-      if (!tags.has(t.name)) tags.set(t.name, t);
+    for (const tag of entries.flatMap((entry) => entry.tags || [])) {
+      if (!tags.has(tag.name)) tags.set(tag.name, tag);
     }
-    const tag = (t) => `<span class="chip ktag" title="${esc(t.notes)}">${esc(t.name)}</span>`;
-    const chips = [...tags.values()].map(tag).join('');
+    const chip = (tag) => `<span class="chip ktag" title="${esc(tag.notes)}">`
+      + `${esc(tag.name)}</span>`;
+    const chips = [...tags.values()].map(chip).join('');
     if (chips) parts.push(`<span class="chips">${chips}</span>`);
     parts.push('</div>');
     return parts.join('');
   }
 
   /** One kanji dictionary's block: meanings, readings, stats. */
-  function kanjiEntryHtml(en) {
+  function kanjiEntryHtml(entry) {
     const parts = ['<div class="ent kanji"><div class="ent-hd">'
-      + `<span class="src kanji">${esc(en.dict)}</span></div>`];
-    const meanings = (en.glosses || []).map((g) => glossItem(g, en.dict)).join(', ');
+      + `<span class="src kanji">${esc(entry.dict)}</span></div>`];
+    const meanings = (entry.glosses || [])
+      .map((gloss) => glossItem(gloss, entry.dict)).join(', ');
     if (meanings) parts.push(`<div class="kmean">${meanings}</div>`);
-    if (en.on) parts.push(`<div class="kv ja"><b>音</b>${readingsHtml(en.on, false)}</div>`);
-    if (en.kun) parts.push(`<div class="kv ja"><b>訓</b>${readingsHtml(en.kun, true)}</div>`);
-    parts.push(statsHtml(en.stats || {}), '</div>');
+    if (entry.on) {
+      parts.push(`<div class="kv ja"><b>音</b>${readingsHtml(entry.on, false)}</div>`);
+    }
+    if (entry.kun) {
+      parts.push(`<div class="kv ja"><b>訓</b>${readingsHtml(entry.kun, true)}</div>`);
+    }
+    parts.push(statsHtml(entry.stats || {}), '</div>');
     return parts.join('');
   }
 
@@ -507,33 +514,33 @@
   const STRIP_OPEN_MAX = 12;   // longer strips start folded, so the card stays short
 
   function svgEl(name, attrs) {
-    const el = document.createElementNS(SVG, name);
-    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
-    return el;
+    const node = document.createElementNS(SVG, name);
+    for (const [attr, value] of Object.entries(attrs)) node.setAttribute(attr, value);
+    return node;
   }
 
-  /** KanjiVG strokes as a strip: frame k shows strokes 1..k, the newest one lit. */
+  /** KanjiVG strokes as a strip: frame n shows strokes 1..n, stroke n lit. */
   function drawStrokes(box, data) {
     const strip = document.createElement('div');
     strip.className = 'kstrip';
-    data.p.forEach((_, k) => {
+    data.paths.forEach((_, newest) => {
       const frame = svgEl('svg', { viewBox: '0 0 109 109', role: 'img',
-                                   'aria-label': `Stroke ${k + 1}` });
-      for (let i = 0; i <= k; i++) {
-        const path = svgEl('path', { d: data.p[i] });
-        if (i === k) path.classList.add('new');
+                                   'aria-label': `Stroke ${newest + 1}` });
+      data.paths.slice(0, newest + 1).forEach((d, stroke) => {
+        const path = svgEl('path', { d });
+        if (stroke === newest) path.classList.add('new');
         frame.appendChild(path);
-      }
+      });
       strip.appendChild(frame);
     });
     const summary = document.createElement('summary');
     summary.textContent = 'Stroke order ';
     const count = document.createElement('span');
     count.className = 'kstrokes-n';
-    count.textContent = String(data.p.length);
+    count.textContent = String(data.paths.length);
     summary.appendChild(count);
     box.replaceChildren(summary, strip);
-    box.open = data.p.length <= STRIP_OPEN_MAX;
+    box.open = data.paths.length <= STRIP_OPEN_MAX;
     box.hidden = false;
   }
 

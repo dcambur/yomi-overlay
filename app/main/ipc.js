@@ -28,7 +28,7 @@ function reject(channel, why) {
 }
 
 const isStr = (v, max) => typeof v === 'string' && v.length <= max;
-const isChar = (v) => isStr(v, 4) && Array.from(v).length === 1;
+const isChar = (value) => isStr(value, 4) && Array.from(value).length === 1;
 
 /** The glyph array the renderer sends, or a plain string. */
 function validGlyphs(v) {
@@ -252,7 +252,8 @@ function register({ overlayWindow, ocrChild, eventsChild, tray, anki }) {
   }));
   ipcMain.handle('strokes:download', () => enqueue(STROKES_JOB, async (report) => {
     try {
-      const count = await strokes.download((p) => report({ phase: 'downloading', ...p }));
+      const onProgress = (progress) => report({ phase: 'downloading', ...progress });
+      const count = await strokes.download(onProgress);
       report({ phase: 'done', labels: [STROKES_JOB] });
       return { ok: true, count };
     } catch (e) {

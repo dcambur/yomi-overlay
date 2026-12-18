@@ -338,15 +338,15 @@
     if (!box || box.childNodes.length) return;
     const seq = lookupSeq;
     const data = await window.overlay.strokes(box.dataset.k);
-    if (seq !== lookupSeq || !box.isConnected || !data || !data.p.length) return;
+    if (seq !== lookupSeq || !box.isConnected || !data || !data.paths.length) return;
     popupView.drawStrokes(box, data);
   }
 
   document.getElementById('popup').addEventListener('click', (e) => {
-    const k = e.target.closest('button.kj');
-    if (k) {
+    const kanjiLink = e.target.closest('button.kj');
+    if (kanjiLink) {
       e.stopPropagation();
-      openKanji(k.dataset.k);
+      openKanji(kanjiLink.dataset.k);
       return;
     }
     if (e.target.closest('button.kj-back')) {

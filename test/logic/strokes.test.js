@@ -31,8 +31,8 @@ const svg = (hex) => `<svg viewBox="0 0 109 109">
 </g></svg>`;
 
 test('strokes come out in drawing order', () => {
-  const s = strokes.fromSvg(svg('06c34'));
-  assert.deepStrictEqual(s.p, ['M54,10L54,100', 'M20,50L90,50', 'M30,80L80,80']);
+  const parsed = strokes.fromSvg(svg('06c34'));
+  assert.deepStrictEqual(parsed.paths, ['M54,10L54,100', 'M20,50L90,50', 'M30,80L80,80']);
 });
 
 test('a release becomes a table, and each kanji is found by its character', () => {
@@ -46,7 +46,7 @@ test('a release becomes a table, and each kanji is found by its character', () =
   assert.strictEqual(strokes.strokes('水'), null, 'nothing before the download');
   assert.strictEqual(strokes.convert(zip), 2);
   assert.strictEqual(strokes.available(), true);
-  assert.strictEqual(strokes.strokes('水').p.length, 3);
+  assert.strictEqual(strokes.strokes('水').paths.length, 3);
   assert.strictEqual(strokes.strokes('木'), null, 'a kanji KanjiVG lacks');
   assert.ok(!fs.existsSync(strokes.STROKES_PATH + '.part'));
 });
@@ -55,7 +55,7 @@ test('an archive with no strokes leaves the installed data alone', () => {
   const zip = path.join(HOME, 'empty.zip');
   writeZip(zip, { 'README.md': 'nothing here' });
   assert.throws(() => strokes.convert(zip), /no strokes/);
-  assert.strictEqual(strokes.strokes('水').p.length, 3);
+  assert.strictEqual(strokes.strokes('水').paths.length, 3);
   assert.ok(!fs.existsSync(strokes.STROKES_PATH + '.part'));
 });
 

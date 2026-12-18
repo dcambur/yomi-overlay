@@ -339,10 +339,10 @@ async function run() {
   await test('stroke order is offered with its size and credit, and downloads', async () => {
     await js("document.querySelector('[data-tab=\"dicts\"]').click()");
     const row = () => js("[...document.querySelectorAll('#dictlist .dict')]"
-      + ".find((r) => r.textContent.includes('Kanji stroke order')).textContent");
+      + ".find((row) => row.textContent.includes('Kanji stroke order')).textContent");
     assert.match(await row(), /12 MB · KanjiVG, CC BY-SA 3\.0\s*Download/);
     await js("[...document.querySelectorAll('#dictlist .dict')]"
-      + ".find((r) => r.textContent.includes('Kanji stroke order'))"
+      + ".find((row) => row.textContent.includes('Kanji stroke order'))"
       + ".querySelector('button').click()");
     await settle(150);
     assert.strictEqual(strokesAsked, 1);
