@@ -22,5 +22,7 @@ mkdir -p "$BIN_DIR"
 SWIFT=()
 while IFS= read -r f; do SWIFT+=("$f"); done < <(find "$OCR_SRC" -name '*.swift' | sort)
 [ "${#SWIFT[@]}" -gt 0 ] || { echo "no Swift sources under $OCR_SRC" >&2; exit 1; }
-swiftc -O -parse-as-library "${SWIFT[@]}" -o "$OCR_BIN"
+# Pinned: without -target the helper only runs on the build machine's macOS.
+# 14 is the floor: screen capture uses SCScreenshotManager.
+swiftc -O -parse-as-library -target arm64-apple-macos14.0 "${SWIFT[@]}" -o "$OCR_BIN"
 echo "built $OCR_BIN"

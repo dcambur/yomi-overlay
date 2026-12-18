@@ -3,6 +3,7 @@
 <plist version="1.0">
 <dict>
   <key>LSUIElement</key><true/>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSAppleEventsUsageDescription</key><string>Yomi Overlay reads the target window's position.</string>
 </dict>
 </plist>

@@ -12,7 +12,7 @@ It uses Yomitan's dictionary files, and the results should feel familiar if you 
 
 ## Install
 
-You need a Mac with Apple silicon and macOS 13 or later. I only test on recent versions (26 and 27).
+You need a Mac with Apple silicon and macOS 14 or later. I only test on recent versions (26 and 27).
 
 1. Download the DMG from the [latest release](https://github.com/dcambur/yomi-overlay/releases/latest).
 2. Drag the app to Applications and open it.
