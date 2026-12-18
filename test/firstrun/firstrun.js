@@ -167,7 +167,7 @@ async function appCases(D, A) {
     } finally { await app.quit(); }
   });
 
-  await test('a window put off: Setup stays shut, and the menu offers it', async () => {
+  await test('a window put off: Setup stays shut, and the menu opens the picker', async () => {
     const app = await firstLaunch(D, A, 'wrap',
                                   { config: { windowLater: true }, dir: withDictionary() });
     try {
@@ -176,9 +176,9 @@ async function appCases(D, A) {
       check(!(await windows(app)).length, `windows: ${await windows(app)}`);
       check(!app.watches().length, 'capture started before a window was chosen');
       await app.eval("menuClick('No window chosen — choose one…');");
-      const page = await app.page('/setup/setup.html');
-      await waitFor('the window step', () =>
-        page.eval("document.querySelector('h1')?.textContent === 'Choose a window'"));
+      const page = await app.page('/settings/settings.html');
+      await waitFor('the Target window tab', () =>
+        page.eval("document.getElementById('p-window')?.classList.contains('on')"));
       page.close();
     } finally { await app.quit(); }
   });

@@ -24,6 +24,9 @@ let windowListCalls = 0;
 // What anki:install does: resolves when the test says so, with what it says.
 let installGate = null;
 let installs = 0;
+const strokesInfo = { installed: false, mb: 12, credit: 'KanjiVG, CC BY-SA 3.0',
+                      job: 'Stroke order' };
+let strokesAsked = 0;
 
 const results = [];
 async function test(name, fn) {
@@ -101,8 +104,8 @@ async function run() {
   });
 
   await test('the script ran and rendered what the bridge returned', async () => {
-    assert.strictEqual(await js("document.querySelectorAll('#dictlist .dict').length"), 2,
-                       'one row per dictionary');
+    assert.strictEqual(await js("document.querySelectorAll('#dictlist .dict').length"), 3,
+                       'one row per dictionary, and one for stroke order');
     assert.strictEqual(await js("document.querySelectorAll('#winlist .win').length"), 2,
                        'one row per window');
     assert.strictEqual(await js("document.getElementById('modifier').value"), 'shift',
@@ -333,6 +336,19 @@ async function run() {
     assert.match(apply, /not saved.*disk full/, `the footer says: ${apply}`);
   });
 
+  await test('stroke order is offered with its size and credit, and downloads', async () => {
+    await js("document.querySelector('[data-tab=\"dicts\"]').click()");
+    const row = () => js("[...document.querySelectorAll('#dictlist .dict')]"
+      + ".find((row) => row.textContent.includes('Kanji stroke order')).textContent");
+    assert.match(await row(), /12 MB · KanjiVG, CC BY-SA 3\.0\s*Download/);
+    await js("[...document.querySelectorAll('#dictlist .dict')]"
+      + ".find((row) => row.textContent.includes('Kanji stroke order'))"
+      + ".querySelector('button').click()");
+    await settle(150);
+    assert.strictEqual(strokesAsked, 1);
+    assert.match(await row(), /Remove$/, 'the row did not show it as installed');
+  });
+
   await test('the window list is polled only while its tab is shown', async () => {
     await js("document.querySelector('[data-tab=\"anki\"]').click()");
     const before = windowListCalls;
@@ -375,6 +391,10 @@ module.exports = async () => {
   ipcMain.handle('anki:install', () => { installs++; return installGate; });
   ipcMain.handle('dict:catalogue', () => CATALOGUE);
   ipcMain.handle('dict:installed', () => INSTALLED);
+  ipcMain.handle('strokes:status', () => strokesInfo);
+  ipcMain.handle('strokes:download', () => {
+    strokesAsked++; strokesInfo.installed = true; return { ok: true };
+  });
   ipcMain.on('cfg:close', () => {});
 
   win = new BrowserWindow({

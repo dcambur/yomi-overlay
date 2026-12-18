@@ -6,7 +6,10 @@ const path = require('path');
 const { fork } = require('child_process');
 const { USER_DIR } = require('../paths.js');
 const { DatabaseSync } = require('node:sqlite');
-const { build, classify, freqLabel, KNOWN_LABELS } = require('./index-builder.js');
+const { hasTable } = require('./db-util.js');
+const {
+  build, classify, freqLabel, upgradeKanji: upgradeKanjiAt, KNOWN_LABELS,
+} = require('./index-builder.js');
 
 const DICTS_DIR = path.join(USER_DIR, 'dicts');
 const INDEX_PATH = path.join(USER_DIR, 'index.db');
@@ -266,6 +269,9 @@ function prune(label, onProgress = () => {}) {
     db.exec('BEGIN');
     db.prepare('DELETE FROM terms WHERE dict = ?').run(label);
     db.prepare('DELETE FROM kanji WHERE dict = ?').run(label);
+    if (hasTable(db, 'kanji_tags')) {
+      db.prepare('DELETE FROM kanji_tags WHERE dict = ?').run(label);
+    }
     db.prepare('DELETE FROM pitch WHERE dict = ?').run(label);
     db.prepare('DELETE FROM freq  WHERE source = ?').run(label);
     db.exec('COMMIT');
@@ -365,9 +371,14 @@ function pruneAsync(label, onProgress = () => {}) {
   return inWorker({ type: 'prune', label }, onProgress);
 }
 
+/** Bring an older index's kanji tables up to date; true if it did. */
+function upgradeKanji() {
+  return upgradeKanjiAt(DICTS_DIR, INDEX_PATH);
+}
+
 module.exports = {
   importFiles, namesOf,
   CATALOGUE, catalogue, installed, download, importFile, remove, rebuild,
-  rebuildAsync, pruneAsync, prune, labelOf, writeManifest, dropDuplicates,
+  rebuildAsync, pruneAsync, prune, upgradeKanji, labelOf, writeManifest, dropDuplicates,
   DICTS_DIR, INDEX_PATH,
 };

@@ -62,10 +62,6 @@
         Click the card mark next to a word to add it to Anki as a
         <b>Lapis</b> note. If the mark is filled, two clicks remove it.
       </p>
-      <label class="row"><span>Anki</span>
-        <input id="anki-on" type="checkbox">
-        <span class="unit">show the card marks in the popup</span>
-      </label>
       <div class="row"><span>Status</span>
         <span class="dot" id="anki-dot"></span>
         <span class="state" id="anki-state">not checked yet</span>
@@ -80,27 +76,39 @@
         </span>
         <button id="anki-install" class="primary">Install Lapis</button>
       </div>
-      <p class="hint group-head">Deck for new notes</p>
-      <div class="tree" id="decklist"></div>
-      <p class="hint group-head">On the card</p>
-      <label class="row"><span>Tags</span>
-        <input id="anki-tags" type="text" spellcheck="false">
-        <span class="unit">separated by spaces</span>
+      <label class="row"><span>Card marks</span>
+        <input id="anki-on" type="checkbox">
+        <span class="unit">next to each word in the popup</span>
       </label>
-      <label class="row"><span>Picture</span>
-        <input id="anki-picture" type="checkbox">
-        <span class="unit">the part of the page with the sentence</span>
-      </label>
+      <!-- Dimmed while the marks are off: nothing adds notes then. -->
+      <div id="anki-notes">
+        <p class="hint group-head">New notes</p>
+        <div class="row top"><span>Deck</span>
+          <div class="tree grow" id="decklist"></div>
+        </div>
+        <label class="row"><span>Tags</span>
+          <input id="anki-tags" type="text" spellcheck="false">
+          <span class="unit">separated by spaces</span>
+        </label>
+        <label class="row"><span>Picture</span>
+          <input id="anki-picture" type="checkbox">
+          <span class="unit">the part of the page with the sentence</span>
+        </label>
+      </div>
     </div>
 
     <div class="panel" id="p-dicts">
       <p class="hint">
         The popup shows dictionaries in this order. Uncheck one to hide it.
       </p>
-      <div id="dictlist"></div>
-      <div class="row gap">
-        <button id="import">Import a .zip you own…</button>
-        <span id="dictstatus" class="unit"></span>
+      <div id="dictlist">
+        <div id="dict-installed"></div>
+        <!-- Under the installed list: an import lands there. -->
+        <div class="dict-import">
+          <button id="import">Import a .zip you own…</button>
+          <span id="dictstatus" class="unit"></span>
+        </div>
+        <div id="dict-more"></div>
       </div>
     </div>
   </main>

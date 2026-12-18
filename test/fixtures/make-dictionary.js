@@ -180,12 +180,17 @@ function termDictionary(dest, {
 }
 
 /** A kanji dictionary: [character, onyomi, kunyomi, tags, meanings, stats]. */
-function kanjiDictionary(dest, { title = 'Test Kanji', chars = ['一', '二', '三'] } = {}) {
-  return writeZip(dest, {
+// `stats` and `tags` give every character KANJIDIC-shaped extras; `tagBank` names them.
+function kanjiDictionary(dest, {
+  title = 'Test Kanji', chars = ['一', '二', '三'], stats = {}, tags = '', tagBank = null,
+} = {}) {
+  const files = {
     'index.json': JSON.stringify({ title, format: 3, revision: 'test' }),
     'kanji_bank_1.json': JSON.stringify(
-      chars.map((c, i) => [c, `オン${i}`, `くん${i}`, '', [`meaning ${i}`], {}])),
-  });
+      chars.map((c, i) => [c, `オン${i}`, `くん${i}`, tags, [`meaning ${i}`], stats])),
+  };
+  if (tagBank) files['tag_bank_1.json'] = JSON.stringify(tagBank);
+  return writeZip(dest, files);
 }
 
 /** A frequency list: [term, "freq", value]. */

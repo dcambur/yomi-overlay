@@ -12,6 +12,8 @@ contextBridge.exposeInMainWorld('settings', {
   // Resolves to {ok, error?}; never rejects.
   ankiInstall: () => ipcRenderer.invoke('anki:install'),
   onShowTab: (fn) => ipcRenderer.on('settings:tab', (_e, name) => fn(name)),
+  // The menu-bar menu switched the app it reads from.
+  onTargetChanged: (fn) => ipcRenderer.on('settings:target', () => fn()),
   listWindows: () => ipcRenderer.invoke('cfg:windows'),
   close: () => ipcRenderer.send('cfg:close'),
 
@@ -23,4 +25,9 @@ contextBridge.exposeInMainWorld('settings', {
   dictImport: (job) => ipcRenderer.invoke('dict:import', job),
   dictRemove: (file) => ipcRenderer.invoke('dict:remove', file),
   onDictProgress: (fn) => ipcRenderer.on('dict:progress', (_e, p) => fn(p)),
+
+  // Stroke order: one download of its own, not a dictionary.
+  strokesStatus: () => ipcRenderer.invoke('strokes:status'),
+  strokesDownload: () => ipcRenderer.invoke('strokes:download'),
+  strokesRemove: () => ipcRenderer.invoke('strokes:remove'),
 });

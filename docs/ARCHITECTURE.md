@@ -292,8 +292,17 @@ serving it through a narrow custom protocol.
 
 The popup still renders per **dictionary kind** (bilingual / monolingual /
 grammar / names / kanji): bulleted English for bilingual, own ①❶ numbering with
-hanging indent for monolingual, labelled 音/訓 rows for kanji. Plain-string
-glossaries keep that formatting; structured ones are built as DOM inside it.
+hanging indent for monolingual. Plain-string glossaries keep that formatting;
+structured ones are built as DOM inside it.
+
+Kanji get their own card, as in Yomitan: the glyph, meanings, 音/訓, the
+dictionary's stats (strokes, grade, JLPT, frequency) and, folded, its
+classifications, codepoints and dictionary indices. A word card's headword links
+each kanji that has an entry; the single-kanji fallback uses the same card.
+
+Stroke order is an optional download from KanjiVG (CC BY-SA 3.0), kept apart
+from the index: `strokes.js` turns the release zip into `strokes.db`, one row of
+SVG paths per kanji, and the card shows them as a strip, one frame per stroke.
 
 ## Data flow, one pass
 

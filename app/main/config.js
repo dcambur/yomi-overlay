@@ -32,7 +32,10 @@ const DEFAULTS = {
   voting: { passes: 3, everyN: 2 },
   images: true,
   anki: DEFAULT_ANKI,
+  // Apps read from before, newest first, for the menu's Read from list.
+  recentTargets: [],
 };
+const MAX_RECENT = 5;
 
 let cached = null;
 // config.json as written, without DEFAULTS, so a later default change still
@@ -148,9 +151,24 @@ function sanitize(next, current) {
   return out;
 }
 
+/** The app a target belongs to; a pinned window's label is "App — title". */
+function appOf(target) {
+  const label = String(target.label || '').split(' — ')[0] || target.bundle || target.app;
+  return { bundle: target.bundle, app: target.app, windowId: null, label };
+}
+
+const sameApp = (a, b) => (a.bundle || a.app) === (b.bundle || b.app);
+
+function withRecent(recent, target) {
+  const app = appOf(target);
+  const others = (Array.isArray(recent) ? recent : []).filter((old) => !sameApp(old, app));
+  return [app, ...others].slice(0, MAX_RECENT);
+}
+
 function save(next) {
   const current = load();
   const written = { ...chosen, ...sanitize(next, current) };
+  if (next.target) written.recentTargets = withRecent(current.recentTargets, written.target);
   // A release install writes to Application Support, which may not exist yet.
   fs.mkdirSync(path.dirname(CONFIG_PATH), { recursive: true });
   // Write-then-rename, so a crash mid-write can't lose the user's settings.
@@ -202,7 +220,7 @@ function manifestPath() {
 }
 
 module.exports = {
-  load, save, targetChosen, enabledDictionaries, targetArgs, trigger, anki,
+  load, save, sameApp, targetChosen, enabledDictionaries, targetArgs, trigger, anki,
   refreshDictionaries,
   manifestPath,
   CONFIG_PATH, DEFAULT_TRIGGER, DEFAULT_ANKI, sanitize,

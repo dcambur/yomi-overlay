@@ -202,6 +202,18 @@ footer .grow { flex: 1 1 auto; }
 /* Installed but unchecked: still listed, not consulted. */
 .dict.off { opacity: .45; }
 
+/* Rows without a checkbox or arrows keep their columns, so every name lines up. */
+.dict > :first-child { flex: 0 0 16px; }
+.dict > :nth-child(2) { flex: 0 0 22px; }
+.dict > input[type=checkbox] { margin: 0; }
+
+.dict-import {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0 4px;
+}
+
 .dict .move {
   display: flex;
   flex-direction: column;
@@ -285,6 +297,14 @@ footer .grow { flex: 1 1 auto; }
   flex: 1 1 auto;
   min-width: 0;
 }
+
+/* A row whose control is taller than one line: the label stays at the top. */
+.row.top { align-items: flex-start; }
+.row.top > span:first-child { padding-top: 6px; }
+
+/* While the card marks are off, nothing adds notes. */
+#anki-notes.off { opacity: .45; }
+.row .tree .deck { padding-top: 4px; padding-bottom: 4px; }
 
 /* One surface for the deck tree, so indentation reads clearly. */
 .tree {
@@ -383,10 +403,12 @@ footer .grow { flex: 1 1 auto; }
 
 /* --- controls -------------------------------------------------------------- */
 
-/* A labelled setting: name on the left, control after it. */
+/* A labelled setting: name on the left, control after it. One height for every
+   row, whether it holds a checkbox, a text field or a button. */
 .row {
   display: flex;
   align-items: center;
+  min-height: 40px;
   gap: 10px;
   margin-bottom: 6px;
   padding: 7px 9px;

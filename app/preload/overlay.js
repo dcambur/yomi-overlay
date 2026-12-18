@@ -20,6 +20,10 @@ contextBridge.exposeInMainWorld('overlay', {
   // `glyphs` is one string per glyph, so match lengths index spans directly.
   // `hint` is the furigana printed beside the line, if any.
   lookup: (glyphs, hint) => ipcRenderer.invoke('lookup', glyphs, hint || null),
+  // Every kanji dictionary's entry for one character; [] when none has it.
+  kanji: (ch) => ipcRenderer.invoke('kanji', ch),
+  // KanjiVG strokes for one character, or null.
+  strokes: (ch) => ipcRenderer.invoke('strokes', ch),
   setInteractive: (v) => ipcRenderer.send('set-interactive', !!v),
   // Anki calls resolve to {ok, ...} and never reject. `find` gives each word's
   // existing note id in the deck, or null.

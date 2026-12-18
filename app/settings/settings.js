@@ -13,6 +13,7 @@ let lastWinJson = '';     // to skip no-op redraws
 
 let lastCatalogue = [];
 let lastInstalled = [];
+let strokesInfo = null;
 // An import has no row yet, so each gets its own job key; a shared key would
 // refuse the second import as already running.
 const IMPORT = 'import:';
@@ -62,6 +63,8 @@ function showTab(name) {
   }
   // Only the target needs applying: it restarts capture. Other tabs save live.
   $('save').classList.toggle('hidden', name !== 'window');
+  // It counts windows and names the target: news only on that tab.
+  $('status').classList.toggle('hidden', name !== 'window');
   // Ask Anki when the tab is shown, not on a timer.
   if (name === 'anki') refreshAnki();
 }
@@ -221,8 +224,9 @@ function saveDictionaryOrder() {
 }
 
 async function refreshDictionaries() {
-  [lastCatalogue, lastInstalled] = await Promise.all([
+  [lastCatalogue, lastInstalled, strokesInfo] = await Promise.all([
     window.settings.dictCatalogue(), window.settings.dictInstalled(),
+    window.settings.strokesStatus(),
   ]);
   config = await window.settings.getConfig();
   renderDictionaries();
@@ -384,8 +388,10 @@ function group(host, title, rows, shown) {
 }
 
 function renderDictionaries() {
-  const host = $('dictlist');
-  host.innerHTML = '';
+  const mine = $('dict-installed');
+  const more = $('dict-more');
+  mine.innerHTML = '';
+  more.innerHTML = '';
   bars.clear();
 
   const byCatalogue = new Map(lastCatalogue.map((c) => [c.label, c]));
@@ -413,14 +419,50 @@ function renderDictionaries() {
   const shown = installed.filter((r) => priority(r.label) < Number.MAX_SAFE_INTEGER)
     .map((r) => r.label);
 
-  group(host, 'Installed', installed, shown);
-  group(host, 'Free to download', available, shown);
+  group(mine, 'Installed', installed, shown);
   if (!installed.length) {
-    const p = document.createElement('p');
-    p.className = 'hint';
-    p.textContent = 'No dictionary yet — download one above, or import a .zip you own.';
-    host.appendChild(p);
+    const empty = document.createElement('p');
+    empty.className = 'hint';
+    empty.textContent = 'No dictionary yet — download one below, or import a .zip you own.';
+    mine.appendChild(empty);
   }
+  group(more, 'Free to download', available, shown);
+  if (strokesInfo) {
+    const heading = document.createElement('p');
+    heading.className = 'hint group-head';
+    heading.textContent = 'Extras';
+    more.append(heading, strokesRow(strokesInfo));
+  }
+}
+
+/** Stroke order for the kanji card: a download of its own, not a dictionary. */
+function strokesRow({ installed, mb, credit, job: jobKey }) {
+  const row = document.createElement('div');
+  row.className = 'dict';
+  row.append(document.createElement('span'), document.createElement('span'));
+  // Name over detail, as in the dictionary rows.
+  const text = document.createElement('span');
+  text.className = 'grow';
+  const detail = installed ? credit : `Shown on the kanji card · ${mb} MB · ${credit}`;
+  const lines = document.createElement('span');
+  lines.innerHTML = '<div class="app">Kanji stroke order</div>'
+    + `<div class="title">${esc(detail)}</div>`;
+  text.appendChild(lines);
+  row.appendChild(text);
+
+  const job = dictJobs.get(jobKey);
+  if (job) {
+    const bar = progressBar(job);
+    bars.set(jobKey, bar);
+    row.appendChild(bar.wrap);
+  }
+  const button = document.createElement('button');
+  button.disabled = !!job;
+  button.textContent = installed ? 'Remove' : 'Download';
+  button.onclick = () => dictAction(jobKey, installed
+    ? () => window.settings.strokesRemove() : () => window.settings.strokesDownload());
+  row.appendChild(button);
+  return row;
 }
 
 // --- anki -------------------------------------------------------------------
@@ -443,6 +485,7 @@ function saveAnki() {
 function renderAnki() {
   const a = ankiConfig();
   $('anki-on').checked = !!a.enabled;
+  $('anki-notes').classList.toggle('off', !a.enabled);
   $('anki-tags').value = (a.tags || []).join(' ');
   $('anki-picture').checked = a.picture !== false;
   renderAnkiStatus();
@@ -630,6 +673,7 @@ function renderDecks() {
 
 $('anki-on').onchange = () => {
   ankiConfig().enabled = $('anki-on').checked;
+  $('anki-notes').classList.toggle('off', !$('anki-on').checked);
   saveAnki();
 };
 $('anki-picture').onchange = () => {
@@ -646,6 +690,11 @@ $('anki-refresh').onclick = () => refreshAnki();
 $('anki-install').onclick = () => installLapis();
 // The popup's Anki marks open this window on a given tab.
 window.settings.onShowTab((name) => { if (PANELS[name]) showTab(name); });
+window.settings.onTargetChanged(async () => {
+  config = await window.settings.getConfig();
+  selected = { ...(config.target || {}) };
+  renderWindows();
+});
 
 for (const id of ['mode', 'modifier', 'delay']) {
   $(id).onchange = () => { syncTriggerRows(); saveTrigger(); };

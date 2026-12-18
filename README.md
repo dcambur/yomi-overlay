@@ -28,8 +28,9 @@ Open the window you picked, hold Shift and point. The popup stays open when you 
 
 The app has no Dock icon. Look for 読 in the menu bar:
 
+- The top line says what it is doing, and anything missing (a window, a dictionary, Screen Recording) is listed under it with a link to fix it.
+- **Read from** switches between the apps you have read from, in one click. **Choose another window…** opens the full list in Settings.
 - **Settings…** (⌘⌥S) changes the window, the dictionaries and their order, the key, and Anki. You can also turn the key off and look words up by resting the mouse on them.
-- **Setup…** opens the first-run window again.
 - **Restart capture** is the first thing to try if the popup stops appearing.
 
 ## Dictionaries
@@ -69,4 +70,4 @@ The installed app loads its code from your checkout, so after a change you only 
 
 ## License
 
-MIT, see [LICENSE](LICENSE). The conjugation rules come from [jp-verb-deconjugator](https://github.com/mistval/jp-verb-deconjugator) by mistval, also MIT ([what was changed](app/vendor/jp-verbs/PROVENANCE.md)). The dictionaries have their own licenses and aren't part of this repository.
+MIT, see [LICENSE](LICENSE). The conjugation rules come from [jp-verb-deconjugator](https://github.com/mistval/jp-verb-deconjugator) by mistval, also MIT ([what was changed](app/vendor/jp-verbs/PROVENANCE.md)). The dictionaries have their own licenses and aren't part of this repository. Stroke order, an optional download, comes from [KanjiVG](https://kanjivg.tagaini.net) by Ulrich Apel, under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/).

@@ -58,7 +58,9 @@ function load(config) {
   const host = fakeElement('div');
   // One element per id: the script sets state on several elements (import
   // button, footer button) and a shared stub cannot tell them apart.
-  const elements = new Map([['dictlist', host]]);
+  // The installed list and the downloads are two containers in the page, one
+  // after the other; read as one, the order is the page's own.
+  const elements = new Map([['dictlist', host], ['dict-installed', host], ['dict-more', host]]);
   const byId = (id) => {
     if (!elements.has(id)) elements.set(id, fakeElement('div'));
     return elements.get(id);
@@ -93,6 +95,7 @@ function load(config) {
     dictImport: async (job) => { imported.push(job); return { ok: true }; },
     onDictProgress: (fn) => { onProgress = fn; },
     onShowTab: () => {},
+    onTargetChanged: () => {},
     close: () => {},
   };
   // A page's window has a location; the script reads a ?tab= from it.
