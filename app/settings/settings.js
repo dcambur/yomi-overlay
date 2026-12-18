@@ -13,6 +13,7 @@ let lastWinJson = '';     // to skip no-op redraws
 
 let lastCatalogue = [];
 let lastInstalled = [];
+let strokesInfo = null;
 // An import has no row yet, so each gets its own job key; a shared key would
 // refuse the second import as already running.
 const IMPORT = 'import:';
@@ -221,8 +222,9 @@ function saveDictionaryOrder() {
 }
 
 async function refreshDictionaries() {
-  [lastCatalogue, lastInstalled] = await Promise.all([
+  [lastCatalogue, lastInstalled, strokesInfo] = await Promise.all([
     window.settings.dictCatalogue(), window.settings.dictInstalled(),
+    window.settings.strokesStatus(),
   ]);
   config = await window.settings.getConfig();
   renderDictionaries();
@@ -421,6 +423,41 @@ function renderDictionaries() {
     p.textContent = 'No dictionary yet — download one above, or import a .zip you own.';
     host.appendChild(p);
   }
+  if (strokesInfo) host.appendChild(strokesRow(strokesInfo));
+}
+
+/** Stroke order for the kanji card: a download of its own, not a dictionary. */
+function strokesRow({ installed, mb, credit, job: label }) {
+  const el = document.createElement('div');
+  el.className = 'dict';
+  el.append(document.createElement('span'), document.createElement('span'));
+  const mid = document.createElement('span');
+  mid.className = 'grow';
+  const what = installed ? credit
+    : `Animated strokes on the kanji card · ${mb} MB · ${credit}`;
+  mid.innerHTML = '<div class="app">Kanji stroke order</div>'
+    + `<div class="title">${esc(what)}</div>`;
+  el.appendChild(mid);
+
+  const job = dictJobs.get(label);
+  if (job) {
+    const parts = progressBar(job);
+    bars.set(label, parts);
+    el.appendChild(parts.wrap);
+  }
+  const act = document.createElement('button');
+  act.disabled = !!job;
+  act.textContent = installed ? 'Remove' : 'Download';
+  act.onclick = () => dictAction(label, installed
+    ? () => window.settings.strokesRemove() : () => window.settings.strokesDownload());
+  el.appendChild(act);
+
+  const wrap = document.createElement('div');
+  const h = document.createElement('p');
+  h.className = 'hint group-head';
+  h.textContent = 'Extras';
+  wrap.append(h, el);
+  return wrap;
 }
 
 // --- anki -------------------------------------------------------------------

@@ -7,6 +7,7 @@ const cfg = require('./config.js');
 const { lookup, kanji, MAX_CARDS } = require('./lookup.js');
 const { listWindows } = require('./window-list.js');
 const dictionaries = require('./dictionaries.js');
+const strokes = require('./strokes.js');
 const { createQueue } = require('./job-queue.js');
 const media = require('./media.js');
 const lookupModule = require('./lookup.js');
@@ -68,6 +69,12 @@ function register({ overlayWindow, ocrChild, eventsChild, tray, anki }) {
   ipcMain.handle('kanji', (_e, ch) => {
     if (!isStr(ch, 4) || Array.from(ch).length !== 1) return reject('kanji', 'not a character');
     try { return kanji(ch); } catch { return []; }
+  });
+  ipcMain.handle('strokes', (_e, ch) => {
+    if (!isStr(ch, 4) || Array.from(ch).length !== 1) {
+      return reject('strokes', 'not a character');
+    }
+    try { return strokes.strokes(ch); } catch { return null; }
   });
 
   ipcMain.on('set-interactive', (_e, want) => overlayWindow.setInteractive(!!want));
@@ -238,6 +245,27 @@ function register({ overlayWindow, ocrChild, eventsChild, tray, anki }) {
     report({ phase: 'error', message: failure.message });
   });
   registerSetup({ anki, jobs, fetchDictionaries });
+
+  // Stroke order is not a dictionary: no index, so only its own file changes.
+  const STROKES_JOB = 'Stroke order';
+  ipcMain.handle('strokes:status', () => ({
+    installed: strokes.available(), mb: strokes.MB, credit: strokes.CREDIT, job: STROKES_JOB,
+  }));
+  ipcMain.handle('strokes:download', () => enqueue(STROKES_JOB, async (report) => {
+    try {
+      const count = await strokes.download((p) => report({ phase: 'downloading', ...p }));
+      report({ phase: 'done', labels: [STROKES_JOB] });
+      return { ok: true, count };
+    } catch (e) {
+      logf('[strokes] download failed: ' + e.message);
+      report({ phase: 'error', message: e.message });
+      return { ok: false, error: e.message };
+    }
+  }));
+  ipcMain.handle('strokes:remove', () => {
+    try { strokes.remove(); return { ok: true }; }
+    catch (e) { return { ok: false, error: e.message }; }
+  });
 
   ipcMain.handle('dict:import', async (_e, job) => {
     const picked = await dialog.showOpenDialog({

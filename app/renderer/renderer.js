@@ -251,6 +251,7 @@
     // Place by the hit line's orientation; vertical pages have horizontal titles.
     const lineVertical = line.vertical !== undefined ? !!line.vertical : pageVertical;
     popupView.render(res, el.getBoundingClientRect(), lineVertical);
+    strokesFor();
     pinned = true;
     lastHit = { li, ci };
     lastAnswer = res;
@@ -328,9 +329,26 @@
     if (seq !== lookupSeq || !popupView.visible()) return;
     ankiSeq++;              // marks from the word cards must not land on this one
     popupView.showKanji(ch, entries || []);
+    strokesFor();
+  }
+
+  /** Fill the kanji card's stroke box, if it has one and stroke data is installed. */
+  async function strokesFor() {
+    const box = document.querySelector('#popup .kdraw');
+    if (!box || box.childNodes.length) return;
+    const seq = lookupSeq;
+    const data = await window.overlay.strokes(box.dataset.k);
+    if (seq !== lookupSeq || !box.isConnected || !data || !data.p.length) return;
+    popupView.drawStrokes(box, data);
   }
 
   document.getElementById('popup').addEventListener('click', (e) => {
+    const draw = e.target.closest('button.kdraw');
+    if (draw) {
+      e.stopPropagation();
+      popupView.replayStrokes(draw);
+      return;
+    }
     const k = e.target.closest('button.kj');
     if (k) {
       e.stopPropagation();

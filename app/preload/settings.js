@@ -23,4 +23,8 @@ contextBridge.exposeInMainWorld('settings', {
   dictImport: (job) => ipcRenderer.invoke('dict:import', job),
   dictRemove: (file) => ipcRenderer.invoke('dict:remove', file),
   onDictProgress: (fn) => ipcRenderer.on('dict:progress', (_e, p) => fn(p)),
+
+  strokesStatus: () => ipcRenderer.invoke('strokes:status'),
+  strokesDownload: () => ipcRenderer.invoke('strokes:download'),
+  strokesRemove: () => ipcRenderer.invoke('strokes:remove'),
 });

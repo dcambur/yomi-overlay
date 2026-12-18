@@ -305,6 +305,8 @@
     const parts = ['<div class="card kcard"><div class="hd khd">'];
     if (withBack) parts.push('<button class="kj-back" title="Back to the word">‹</button>');
     parts.push(`<div class="kglyph ja">${esc(ch)}</div>`);
+    // Filled by drawStrokes once main answers; hidden without stroke data.
+    parts.push(`<button class="kdraw" data-k="${esc(ch)}" title="Draw again" hidden></button>`);
     const tags = [];
     for (const en of entries) {
       for (const t of en.tags || []) {
@@ -485,6 +487,46 @@
   }
 
   /** A kanji card in place of the words, at the same spot; back() returns. */
+  const SVG = 'http://www.w3.org/2000/svg';
+  const STROKE_S = 0.42;   // per stroke; the last one ends at n * STROKE_S
+
+  function svgEl(name, attrs) {
+    const el = document.createElementNS(SVG, name);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+    return el;
+  }
+
+  /** KanjiVG strokes into the card's box: the faint kanji, each stroke drawn over it. */
+  function drawStrokes(box, data) {
+    const svg = svgEl('svg', { viewBox: '0 0 109 109', 'aria-hidden': 'true' });
+    const ghost = svgEl('g', { class: 'kghost' });
+    const ink = svgEl('g', { class: 'kink' });
+    const nums = svgEl('g', { class: 'knum' });
+    data.p.forEach((d, i) => {
+      ghost.appendChild(svgEl('path', { d }));
+      const path = svgEl('path', { d, pathLength: '1' });
+      path.style.animationDelay = `${i * STROKE_S}s`;
+      ink.appendChild(path);
+      const at = data.n[i];
+      if (!at) return;
+      const t = svgEl('text', { x: at[0], y: at[1] });
+      t.textContent = String(i + 1);
+      t.style.animationDelay = `${i * STROKE_S}s`;
+      nums.appendChild(t);
+    });
+    svg.append(ghost, ink, nums);
+    box.replaceChildren(svg);
+    box.setAttribute('aria-label', `Stroke order, ${data.p.length} strokes`);
+    box.hidden = false;
+  }
+
+  /** Start the drawing over: the animations run again once the class comes back. */
+  function replayStrokes(box) {
+    box.classList.add('again');
+    void box.offsetWidth;
+    box.classList.remove('again');
+  }
+
   function showKanji(ch, entries) {
     if (!shown) return;
     show(kanjiCardHtml(ch, entries, true));
@@ -498,6 +540,8 @@
   window.popupView = {
     render,
     showKanji,
+    drawStrokes,
+    replayStrokes,
     back,
     setAnkiState,
     noteFor,

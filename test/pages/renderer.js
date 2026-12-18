@@ -35,6 +35,7 @@ let ankiAddRefusal = null;
 let ankiIds = [];
 // What main answers for a kanji: set by the kanji tests.
 let KANJI_REPLY = [];
+let STROKES_REPLY = null;
 
 const results = [];
 async function test(name, fn) {
@@ -620,6 +621,8 @@ async function run() {
     assert.strictEqual(await js("document.querySelector('#popup .oku')"), null,
                        'no okurigana dot, no okurigana span');
     assert.strictEqual(await ankiButtons(), 0, 'a kanji card has no Anki mark');
+    assert.strictEqual(await js("document.querySelector('#popup .kdraw').hidden"), true,
+                       'without stroke data there is no empty stroke box');
     assert.strictEqual(await popupShown(), true);
   });
 
@@ -640,6 +643,25 @@ async function run() {
     await openOn(reply);
     assert.strictEqual(await js("document.querySelector('#popup .kglyph').textContent"), '輩');
     assert.strictEqual(await js("document.querySelector('#popup .kj-back')"), null);
+    send('dismiss'); await settle();
+  });
+
+  await test('with stroke data, each stroke is drawn; a click draws again', async () => {
+    STROKES_REPLY = { p: ['M54,10L54,100', 'M20,50L90,50'], n: [[48, 12], null] };
+    const reply = { surface: '輩', base: null, matchLength: 1, kanji: true,
+                    entries: KANJI_REPLY, pitch: [], freq: [] };
+    reply.groups = [reply];
+    await openOn(reply);
+    await settle(120);
+    assert.strictEqual(await js("document.querySelector('#popup .kdraw').hidden"), false);
+    assert.strictEqual(await js("document.querySelectorAll('#popup .kink path').length"), 2);
+    assert.strictEqual(await js("document.querySelectorAll('#popup .knum text').length"), 1,
+                       'a stroke without a number position gets none');
+    await js("document.querySelector('#popup .kdraw').click()");
+    await settle();
+    assert.strictEqual(await popupShown(), true, 'drawing again closed the popup');
+    assert.strictEqual(await js("document.querySelectorAll('#popup .kink path').length"), 2);
+    STROKES_REPLY = null;
     send('dismiss'); await settle();
   });
 
@@ -665,6 +687,7 @@ module.exports = async () => {
     ipcSeen.kanji.push(ch);
     return KANJI_REPLY;
   });
+  ipcMain.handle('strokes', () => STROKES_REPLY);
   ipcMain.handle('anki:find', (_e, words) => {
     ipcSeen.ankiFind.push(words);
     if (ankiFindRefusal) return ankiFindRefusal;
