@@ -1,17 +1,5 @@
-// Everything the renderer can ask the main process to do.
-//
-// This is the trust boundary. CONVENTIONS says to treat everything crossing
-// IPC as untrusted, and until now nothing did: `lookup` forwarded whatever
-// arrived straight into a query loop, and `cfg:save` merged an arbitrary
-// object into the file that supplies the capture child's argv.
-//
-// Nothing here is defending against a hostile renderer — it runs our own code
-// behind contextIsolation and a sandbox. It defends against a BUG in that
-// code arriving as a shape nobody expected, which is the failure that costs an
-// afternoon because it surfaces three layers away.
-//
-// Rejections are logged once per channel. A silently ignored message is
-// exactly the thing that costs the afternoon.
+// Everything the renderer can ask the main process to do. Payloads are checked
+// to catch renderer bugs early; rejections are logged once per channel.
 
 const { ipcMain } = require('electron');
 const { logf } = require('./log.js');
@@ -26,8 +14,7 @@ const { openSettings, closeSettings, sendSettings } = require('./settings-window
 const { sendSetup } = require('./setup-window.js');
 const { registerSetup } = require('./setup-ipc.js');
 
-// Lookup scans at most 12 glyphs; the renderer sends the rest of the line.
-// A cap well above that is a guard against a runaway payload, not a limit.
+// Guards against a runaway payload; lookup itself scans at most 12 glyphs.
 const MAX_GLYPHS = 256;
 const MAX_TEXT = 512;
 
@@ -48,9 +35,8 @@ function validGlyphs(v) {
          v.every((g) => isStr(g, 8));
 }
 
-// What the popup sends for one Anki note (docs/ANKI.md). The definitions are
-// HTML the renderer built from what it drew; they go into the user's own
-// collection, so only their size is bounded here.
+// Definitions are renderer-built HTML for the user's own collection, so only
+// their size is bounded.
 const MAX_FIELD = 256 * 1024;
 const finite = (v) => typeof v === 'number' && Number.isFinite(v);
 function validNote(n) {
@@ -79,18 +65,10 @@ function register({ overlayWindow, ocrChild, eventsChild, tray, anki }) {
     try { return lookup(text, 12, hint ?? null); } catch { return null; }
   });
 
-  // The renderer grabs the mouse only while the cursor is over the popup, so
-  // everything else keeps falling through to the target.
   ipcMain.on('set-interactive', (_e, want) => overlayWindow.setInteractive(!!want));
 
   ipcMain.handle('cfg:get', () => {
-    // Re-read first. The index can change without this process doing it — a
-    // rebuild from the command line, a second window, a restore from backup —
-    // and the config's list of dictionaries is bounded by the manifest, so a
-    // cached copy silently drops every dictionary whose label the rebuild
-    // changed. In the settings window that shows up as a row with no checkbox
-    // and no arrows, which looks exactly like a dictionary that failed to
-    // index.
+    // Re-read: the index can be rebuilt outside this process.
     cfg.refreshDictionaries();
     return cfg.load();
   });
@@ -101,24 +79,16 @@ function register({ overlayWindow, ocrChild, eventsChild, tray, anki }) {
       reject('cfg:save', 'not an object');
       return cfg.load();
     }
-    // config.js clamps the values it knows; this only guarantees it is handed
-    // something object-shaped to merge. The window's footer sends only the
-    // target — the trigger has its own channel, below.
     cfg.save(next);
     tray.refresh();
-    // Retarget: drop the stale glyph layer, then restart capture. The old
-    // process must be gone before the new one starts, or both stream payloads
-    // and fight over the overlay's bounds.
+    // Retarget: drop the stale glyph layer, then restart capture.
     overlayWindow.reset();
     ocrChild.restart();
     return cfg.load();
   });
 
-  // How a lookup fires. Like the dictionaries below, this is saved as it
-  // changes rather than behind a button — mode and hover delay are renderer
-  // state and apply the moment they are pushed. The modifier is the one
-  // exception: it is baked into the event monitor's argv, so THAT child (not
-  // the capture child, and not the overlay) is restarted when it changes.
+  // Applies live; only a modifier change restarts the events child, whose argv
+  // holds it.
   ipcMain.handle('cfg:trigger', (_e, next) => {
     if (!next || typeof next !== 'object' || Array.isArray(next)) {
       reject('cfg:trigger', 'not an object');
@@ -132,8 +102,6 @@ function register({ overlayWindow, ocrChild, eventsChild, tray, anki }) {
     return cfg.load();
   });
 
-  // What the popup draws. Like the trigger, this needs nothing restarted: the
-  // overlay is told and the next popup is drawn the new way.
   ipcMain.handle('cfg:view', (_e, next) => {
     if (!next || typeof next !== 'object' || Array.isArray(next)) {
       reject('cfg:view', 'not an object');
@@ -144,12 +112,8 @@ function register({ overlayWindow, ocrChild, eventsChild, tray, anki }) {
     return cfg.load();
   });
 
-  // Which dictionaries are on, and in what order. Deliberately NOT cfg:save:
-  // that one restarts the capture and event children, because the target
-  // window and the modifier are baked into their argv. Neither is affected by
-  // a dictionary, and lookup.js re-reads the order on every lookup
-  // (refreshOrder), so writing the file IS the apply — which is what lets the
-  // settings window make these changes live instead of behind a button.
+  // Not cfg:save, which restarts capture. lookup.js re-reads the order per
+  // lookup, so saving the file is enough.
   ipcMain.handle('cfg:dictionaries', (_e, list) => {
     if (!Array.isArray(list)) {
       reject('cfg:dictionaries', 'not an array');
@@ -160,8 +124,6 @@ function register({ overlayWindow, ocrChild, eventsChild, tray, anki }) {
   });
 
   // --- Anki -------------------------------------------------------------
-  // Settings saves live, like the trigger: the overlay is told, and the next
-  // popup draws its card marks or stops drawing them. Nothing restarts.
   ipcMain.handle('cfg:anki', (_e, next) => {
     if (!next || typeof next !== 'object' || Array.isArray(next)) {
       reject('cfg:anki', 'not an object');
@@ -190,25 +152,18 @@ function register({ overlayWindow, ocrChild, eventsChild, tray, anki }) {
     }
     return anki.remove(noteId);
   });
-  // Settings' "Install Lapis": the note type, fetched from its project at a
-  // pinned tag and made with createModel (anki.js says why not the .apkg).
   ipcMain.handle('anki:install', () => anki.installLapis());
-  // A card mark that cannot make a card ("no Lapis", "no deck") opens the
-  // place where that is fixed.
+  // A card mark that cannot make a card opens the tab that fixes it.
   ipcMain.on('settings:open', (_e, tab) => {
     if (tab !== 'anki') return reject('settings:open', 'unknown tab');
     openSettings(tab);
   });
 
   // --- dictionaries ---------------------------------------------------
-  // Adding or removing one changes the index the overlay reads, so every path
-  // here ends the same way: rebuild, reopen, and tell the window what the
-  // popup will now show.
   const { dialog } = require('electron');
 
-  // Dictionary work is serialized: these jobs all write one index. See
-  // job-queue.js for why that cannot be the settings window's job.
-  // What each is doing is kept for a window opened in the middle of one.
+  // Serialized, since every job writes one index. Progress is kept for a window
+  // opened mid-job.
   const jobs = new Map();
   const enqueue = createQueue((p) => {
     if (p.phase === 'done') jobs.delete(p.job); else jobs.set(p.job, p);
@@ -221,12 +176,9 @@ function register({ overlayWindow, ocrChild, eventsChild, tray, anki }) {
     const result = await dictionaries.rebuildAsync((p) => {
       report({ phase: 'indexing', name: p.name, done: p.done, total: p.total });
     });
-    // The handle held since startup points at the old file; drop it so the
-    // next lookup opens what was just written.
+    // Drop open handles to the old index and archives.
     lookupModule.close();
     cfg.refreshDictionaries();
-    // The media handler holds archives open to serve images out of them; a
-    // rebuild can have replaced or removed any of them.
     media.forget();
     report({ phase: 'done', labels: result.labels });
     return result;
@@ -289,20 +241,15 @@ function register({ overlayWindow, ocrChild, eventsChild, tray, anki }) {
       properties: ['openFile', 'multiSelections'],
     });
     if (picked.canceled || !picked.filePaths.length) return { ok: false, cancelled: true };
-    // The dialog is opened BEFORE queueing, because it needs the user now; the
-    // copying and the rebuild are what wait their turn. The window names the
-    // job, so two imports asked for in a row are two jobs and not one.
+    // The dialog opens before queueing; only the copy and rebuild wait.
     return enqueue(isStr(job, 64) ? job : 'import:1', async (report) => {
       const { added, failed } = dictionaries.importFiles(picked.filePaths);
       for (const f of failed) logf(`[dict] import failed: ${f.file}: ${f.error}`);
-      // Index whatever DID land, even if something else did not. Returning
-      // early left the archives already copied on disk and out of the index.
+      // Index whatever did land, even if something else failed.
       if (added.length) {
         try {
           await rebuildAndReopen(added.map((a) => a.file).join(', '), report);
         } catch (e) {
-          // A rejection here reached the window as an exception nobody
-          // caught: the row stayed busy and nothing said why.
           logf('[dict] import build failed: ' + e.message);
           report({ phase: 'error', message: e.message });
           return { ok: false, added, failed, error: e.message };
@@ -320,8 +267,7 @@ function register({ overlayWindow, ocrChild, eventsChild, tray, anki }) {
 
   ipcMain.handle('dict:remove', async (_e, file) => {
     if (!isStr(file, 256)) return reject('dict:remove', 'bad file');
-    // Work out what the index calls it BEFORE deleting the archive — the label
-    // comes from the archive's own title when it is not one we know.
+    // Get the label before deleting: it may come from the archive's own title.
     const entry = dictionaries.installed().find((d) => d.file === file);
     if (!entry) return { ok: false, error: `no such dictionary: ${file}` };
     const label = dictionaries.labelOf(file, entry.kind, entry.name);
@@ -329,9 +275,8 @@ function register({ overlayWindow, ocrChild, eventsChild, tray, anki }) {
       try { dictionaries.remove(file); }
       catch (e) { return { ok: false, error: e.message }; }
 
-      // Delete its rows rather than rebuilding the index around it: ~2.6s
-      // against ~80s. An index built before the dict columns existed cannot be
-      // pruned and falls back to the rebuild.
+      // Pruning takes ~2.6s against ~80s for a rebuild; old indexes without
+      // dict columns fall back to the rebuild.
       let result;
       try {
         result = await dictionaries.pruneAsync(label, report);

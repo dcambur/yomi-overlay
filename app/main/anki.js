@@ -1,10 +1,5 @@
-// Anki: the AnkiConnect client and the Lapis note it builds. docs/ANKI.md has
-// the design and the measurements; this file is the contract.
-//
-// Main process only. AnkiConnect allows any request that carries no Origin
-// header (plugin/web.py, allowOrigin), which is what a fetch from here sends,
-// so there is no permission dialog and no CORS list to edit — and the
-// renderer's CSP stays default-src 'none'.
+// The AnkiConnect client and the Lapis note it builds (design in docs/ANKI.md).
+// Main process only: AnkiConnect allows requests with no Origin header.
 
 const crypto = require('crypto');
 const fs = require('fs');
@@ -12,7 +7,7 @@ const os = require('os');
 const path = require('path');
 const { logf } = require('./log.js');
 
-/** The note type, by name. The field names below are Lapis's own. */
+/** The note type, by name. */
 const MODEL = 'Lapis';
 /** Lapis's fields in its own order (build/anki_fields.yaml at 1.7.0). */
 const LAPIS_FIELDS = [
@@ -22,17 +17,8 @@ const LAPIS_FIELDS = [
   'IsWordAndSentenceCard', 'IsClickCard', 'IsSentenceCard', 'IsAudioCard',
   'PitchPosition', 'PitchCategories', 'Frequency', 'FreqSort', 'MiscInfo',
 ];
-// Where the Lapis note type comes from when Settings installs it: the three
-// files its release is built from (build/genapkg.py — one template, "Mining",
-// from front.html and back.html, and styling.css), at a tag, each checked
-// against its digest. Not Lapis.apkg: AnkiConnect's importPackage runs Anki's
-// legacy importer, which reads collection.anki2 from the package, and in
-// 1.7.0 that file holds no Lapis at all — only a note saying "Please update
-// to the latest Anki version" (measured 2026-09-24). The package would also
-// bring a "Lapis" deck with an example note. The files are GPL-3.0 and are
-// fetched from the project, never shipped with the app. Measured the same
-// day: they are the release's note type byte for byte, but for the trailing
-// whitespace Anki trims.
+// The source files the Lapis release is built from, pinned by digest. Not
+// Lapis.apkg: its legacy collection holds no Lapis for importPackage to read.
 const LAPIS_SOURCE = {
   tag: '1.7.0',
   base: 'https://raw.githubusercontent.com/donkuri/lapis/1.7.0/src/',
@@ -42,17 +28,13 @@ const LAPIS_SOURCE = {
     'styling.css': '51590e7545d43896cb15e494db49b611a9c6e7bbf05c8e0debbf1f98f7ae8920',
   },
 };
-// Three files of 3-26 KB from GitHub's raw host.
 const SOURCE_TIMEOUT_MS = 15000;
 /** Yomitan's rank for "no frequency list knows this word"; Lapis sorts on it. */
 const NO_FREQUENCY = 9999999;
-// A running Anki answers deckNames in well under a second; 3s is for a machine
-// under load. addNote can be reading a picture off disk, so it gets longer.
+// addNote may read a picture off disk, so it gets longer.
 const TIMEOUT_MS = 3000;
 const ADD_TIMEOUT_MS = 10000;
-// A crop is served on the next watch pass: up to one interval (0.6s by
-// default) plus an OCR pass on a busy page. Past 3s the card goes without —
-// a card with no picture is still a card; a card that never arrives is not.
+// A crop comes on the next watch pass; past this the card goes without one.
 const CROP_WAIT_MS = 3000;
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) =>
@@ -63,19 +45,8 @@ const KANA = /[぀-ヿㇰ-ㇿｦ-ﾟ]/;
 const toHiragana = (s) =>
   s.replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
 
-/**
- * Bracket furigana, Yomitan's {furigana-plain}: 小遣い稼ぎ/こづかいかせぎ →
- * `小遣[こづか]い 稼[かせ]ぎ`. Kanji runs get their share of the reading in
- * brackets, kana in the term stays as it is, and every bracketed run but the
- * first is preceded by a space so Anki's furigana filter knows where it
- * starts. Lapis reads the field back through that filter and `{{kana:}}`, so
- * this — not <ruby> — is the shape it needs (its README says so too).
- *
- * The reading is split by finding each kana run of the term in it, left to
- * right, each kanji run taking at least one kana. That is what Yomitan does
- * for the common case; when the kana cannot be found where they should be
- * the whole term takes the whole reading, which is still a correct card.
- */
+// Yomitan's {furigana-plain}: 小遣い稼ぎ → `小遣[こづか]い 稼[かせ]ぎ`. If the kana
+// can't be matched in the reading, the whole term takes the whole reading.
 function furiganaPlain(term, reading) {
   const t = String(term), r = String(reading || '');
   if (!r || !Array.from(t).some((c) => !KANA.test(c))) return '';
@@ -108,27 +79,19 @@ function furiganaPlain(term, reading) {
   return pos === rh.length ? parts.join('') : whole;
 }
 
-/**
- * Yomitan's {frequency-harmonic-rank}: the harmonic mean of every list's
- * rank, floored. One very common list and one rare one land nearer the
- * common one, which is what a "how common" number should do.
- */
+/** Yomitan's {frequency-harmonic-rank}: the floored harmonic mean of the ranks. */
 function harmonicRank(values) {
   const ranks = values.filter((v) => Number.isFinite(v) && v > 0);
   if (!ranks.length) return NO_FREQUENCY;
   return Math.floor(ranks.length / ranks.reduce((s, v) => s + 1 / v, 0));
 }
 
-/**
- * A value inside a quoted Anki search term. Backslash escapes; * and _ are
- * wildcards, : separates a field from its value, quotes delimit, parentheses
- * group, and a leading - negates — a headword can contain any of them.
- */
+/** Escapes a value for a quoted Anki search term. */
 function searchValue(s) {
   return String(s).replace(/[\\"*_:()]/g, (c) => '\\' + c).replace(/^-/, '\\-');
 }
 
-/** The Lapis fields for one card the popup described. Empty means empty. */
+/** The Lapis fields for one card the popup described. */
 function lapisFields(note) {
   const expression = String(note.expression);
   const reading = String(note.reading || '');
@@ -143,12 +106,8 @@ function lapisFields(note) {
     MainDefinition: String(note.mainDefinition || ''),
     Sentence: String(note.sentence || ''),
     Glossary: String(note.glossary || ''),
-    // The sentence shows on the front as a hint: every note in the collection
-    // this was measured against is this kind, and a word alone on the front
-    // of a card mined from a page throws the page away.
     IsWordAndSentenceCard: '1',
-    // Lapis takes the digits out of this with /\d+/, so the bare notation is
-    // enough; several accents are several brackets.
+    // Lapis pulls the digits out with /\d+/; one bracket per accent.
     PitchPosition: pitch.map((p) => `[${p}]`).join(' '),
     Frequency: list ? `<ul style="text-align: left;">${list}</ul>` : '',
     FreqSort: String(harmonicRank(freq.map((f) => f.value))),
@@ -158,12 +117,7 @@ function lapisFields(note) {
 const NO_MODEL = `the ${MODEL} note type is not in Anki — install it in Settings → Anki`;
 const noDeck = (deck) => `deck "${deck}" is not in Anki`;
 
-/**
- * What stands between the user and a card, as the popup's mark shows it:
- * `offline` (Anki is not running), `model` (no Lapis), `deck` (no deck
- * chosen, or the chosen one is gone), `off` (Anki is off in Settings), or
- * `error` for anything else, which is shown in the client's own words.
- */
+// Maps an error to the popup mark's reason: offline, model, deck, off or error.
 function failure(e, deck) {
   if (e.reason) return { ok: false, reason: e.reason, error: e.message };
   if (/model was not found/.test(e.message)) return { ok: false, reason: 'model', error: NO_MODEL };
@@ -173,11 +127,8 @@ function failure(e, deck) {
   return { ok: false, reason: 'error', error: e.message };
 }
 
-/**
- * The client. `cfg.anki()` is read per call, so a change in Settings applies
- * to the next request; `requestCrop(rect, file, waitMs)` is the watch
- * process's crop channel (crop.js), and may be absent in a test.
- */
+// cfg.anki() is read per call, so Settings changes apply to the next request.
+// requestCrop is crop.js's channel and may be absent in tests.
 function createAnki({ cfg, requestCrop, lapisSource = LAPIS_SOURCE }) {
   async function invoke(action, params, timeoutMs = TIMEOUT_MS) {
     const a = cfg.anki();
@@ -212,7 +163,7 @@ function createAnki({ cfg, requestCrop, lapisSource = LAPIS_SOURCE }) {
     return reply.result;
   }
 
-  /** Several actions in one round trip. Each needs its own version and key. */
+  /** Several actions in one round trip; each needs its own version and key. */
   async function multi(actions) {
     const a = cfg.anki();
     const replies = await invoke('multi', {
@@ -229,7 +180,7 @@ function createAnki({ cfg, requestCrop, lapisSource = LAPIS_SOURCE }) {
   const query = (deck, expression) =>
     `"deck:${searchValue(deck)}" "note:${MODEL}" "expression:${searchValue(expression)}"`;
 
-  /** Is Anki up, does it have Lapis, and which decks are there. */
+  /** Is Anki up, does it have Lapis, and which decks exist. */
   async function status() {
     const a = cfg.anki();
     const base = { enabled: a.enabled, deck: a.deck };
@@ -251,12 +202,8 @@ function createAnki({ cfg, requestCrop, lapisSource = LAPIS_SOURCE }) {
   const refusal = (why) =>
     ({ ok: false, reason: cfg.anki().enabled ? 'deck' : 'off', error: why });
 
-  /**
-   * The note id each word already has in the chosen deck, or null — or what
-   * stops a card being made at all. That is asked in the same round trip: a
-   * search for `note:Lapis` in a collection without Lapis answers "none", and
-   * the mark would offer an add that can only fail.
-   */
+  // The note id each word already has in the deck, or null. Also checks Lapis
+  // exists: without it the search answers "none" and offers an add that fails.
   async function find(expressions) {
     const refused = gate();
     if (refused) return refusal(refused);
@@ -273,9 +220,7 @@ function createAnki({ cfg, requestCrop, lapisSource = LAPIS_SOURCE }) {
     }
   }
 
-  // Two marks clicked within a second are two crops in flight: the file and
-  // the media name both carry a counter, or the second overwrites the first
-  // on disk and AnkiConnect (deleteExisting by default) in the media folder.
+  // Two crops can be in flight within a second; the counter keeps names apart.
   let pictureSeq = 0;
 
   /** The crop the watch process serves, as a file AnkiConnect can read. */
@@ -297,8 +242,7 @@ function createAnki({ cfg, requestCrop, lapisSource = LAPIS_SOURCE }) {
     const picture = wantPicture ? await pictureFor(note.region) : null;
     const body = {
       deckName: a.deck, modelName: MODEL, fields, tags: a.tags,
-      // Per deck: the same word in another deck is a different course of
-      // study. A duplicate here is answered with the note that already exists.
+      // A duplicate is answered with the note that already exists.
       options: { allowDuplicate: false, duplicateScope: 'deck' },
     };
     if (picture) {
@@ -324,9 +268,7 @@ function createAnki({ cfg, requestCrop, lapisSource = LAPIS_SOURCE }) {
   }
 
   async function remove(noteId) {
-    // Gated like add and find (ANKI.md, decision 5): a popup still open when
-    // Anki was switched off keeps its marks, and its remove must not reach
-    // the collection.
+    // A popup open since Anki was switched off must not reach the collection.
     const refused = gate();
     if (refused) return refusal(refused);
     try {
@@ -359,8 +301,6 @@ function createAnki({ cfg, requestCrop, lapisSource = LAPIS_SOURCE }) {
       } finally {
         clearTimeout(timer);
       }
-      // A file that changed under the tag is not the note type this client's
-      // fields were checked against: refuse it rather than install it.
       if (crypto.createHash('sha256').update(body).digest('hex') !== digest) {
         throw new Error(`${name} is not the one Lapis ${lapisSource.tag} released`);
       }
@@ -369,11 +309,8 @@ function createAnki({ cfg, requestCrop, lapisSource = LAPIS_SOURCE }) {
     return out;
   }
 
-  /**
-   * Put the Lapis note type in Anki: fields, template, and stylesheet — no
-   * deck, no note. Resolves to what happened; never rejects. Asked for by a
-   * button in Settings, so it is not gated on Anki being on.
-   */
+  // Adds the Lapis note type only (no deck, no note); never rejects. Not gated:
+  // it is an explicit Settings button.
   async function installLapis() {
     try {
       if ((await invoke('modelNames')).includes(MODEL)) return { ok: true, existed: true };

@@ -24,7 +24,7 @@
   --radius-card: 20px; --radius-part: 6px; --radius-pill: 999px; --rule-hair: 1px;
   --shadow-card: none;
   --tracking-display: -0.035em; --display-weight: 400;
-  /* ribbon: two-in-the-morning, plus the night canvas and the app's own popup */
+  /* Night scene and demo page colors */
   --night-top: oklch(11.5% 0.022 258); --night-horizon: oklch(21% 0.04 250); --night-land: oklch(9% 0.018 258);
   --night-rain: oklch(88% 0.02 250); --night-box: oklch(86% 0.03 80); --night-lamp: oklch(90% 0.025 90);
   --page: oklch(89% 0.032 82); --page-ink: oklch(26% 0.03 60); --page-ruby: oklch(46% 0.035 60);

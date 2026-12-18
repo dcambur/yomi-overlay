@@ -1,6 +1,5 @@
-// Anki itself, as setup meets it: is it on this Mac, does it have AnkiConnect,
-// and what can be done about that — get Anki (anki-download.js), put the add-on
-// in its folder, restart it. Talking to a running Anki is anki.js.
+// Anki as setup sees it: installed, has AnkiConnect, running. Talking to a
+// running Anki is anki.js.
 
 const { execFile } = require('child_process');
 const fs = require('fs');
@@ -15,16 +14,14 @@ const ADDON = '2055492159';
 const ADDON_URL = `https://ankiweb.net/shared/download/${ADDON}`;
 const DOWNLOAD_PAGE = 'https://apps.ankiweb.net';
 const DOWNLOAD_TIMEOUT_MS = 30000;
-// The add-on is 123 KB packed (measured 2026-12-16). Far past that is not it.
+// The add-on is ~123 KB packed; anything far past that is not it.
 const MAX_PACKED = 5 * 1024 * 1024;
 
 const execute = (bin, args, timeout = 5000) => new Promise((resolve) =>
   execFile(bin, args, { timeout }, (e, out) => resolve({ ok: !e, out: String(out || '') })));
 
-/**
- * Anki's version as AnkiWeb counts it: 25.09.2 is 250902, and the 2.1 series
- * went by its last number. AnkiWeb picks the add-on's build by this.
- */
+// Anki's version as AnkiWeb counts it (25.09.2 is 250902; 2.1.x is x), which
+// picks the add-on build.
 function pointVersion(version) {
   const [a, b, c] = String(version).split('.').map((n) => parseInt(n, 10));
   if (a === 2 && b === 1) return c || 0;
@@ -68,12 +65,8 @@ function createAnkiApp({
     return !!app && (await run('/usr/bin/pgrep', ['-f', `${app}/Contents/`])).ok;
   }
 
-  /**
-   * Put AnkiConnect where Anki looks for it, as Anki's own "Get Add-ons" does:
-   * the archive from AnkiWeb, unpacked, and a meta.json that lets Anki update
-   * it later. Unpacked beside the folder and moved in whole, so Anki never
-   * starts on half of it.
-   */
+  // Installs AnkiConnect as "Get Add-ons" does. Unpacked beside the folder and
+  // moved in whole, so Anki never starts on half of it.
   async function installAddon() {
     const version = pointVersion(await info('CFBundleShortVersionString'));
     const res = await fetch(`${url}?v=2.1&p=${version}`, {
@@ -120,8 +113,7 @@ function createAnkiApp({
     logf(`[anki] put AnkiConnect in ${folder}`);
   }
 
-  // macOS pauses an app nobody looks at, and a paused Anki answers no add-on:
-  // AnkiConnect's own README asks for this setting on a Mac.
+  // App Nap pauses a hidden Anki, and then AnkiConnect does not answer.
   async function keepAwake() {
     const id = await info('CFBundleIdentifier');
     if (!id) return;
@@ -168,11 +160,8 @@ function createAnkiApp({
       installed: !!appPath(), addon: hasAddon(), running: await isRunning(),
       getting, mb: ANKI_MB,
     }),
-    /**
-     * Get Anki if there is none, AnkiConnect in place and Anki started. An Anki
-     * already running has to restart to load it, which is the user's call:
-     * `restart` says so. Asked twice, it is done once.
-     */
+    // Gets Anki and AnkiConnect, then starts Anki. A running Anki must restart,
+    // which is the user's call (`restart`). Concurrent calls share one run.
     prepare() {
       preparing = preparing || prepare().finally(() => { preparing = null; });
       return preparing;

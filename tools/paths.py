@@ -1,12 +1,6 @@
 """Where everything lives, for the Python build scripts.
 
-The counterpart to paths.js, and it exists for the same reason: a literal path
-only ever describes one machine. Every root is derived from this file's own
-location, so a clone or a move needs no edit.
-
-*** The only line that knows the layout is PROJECT_ROOT. *** If this file moves
-to a different depth, that is the one line to change; nothing else here or in
-any consumer refers to a directory name.
+Every root derives from this file's location; if it moves, change PROJECT_ROOT only.
 """
 
 from pathlib import Path

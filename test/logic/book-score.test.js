@@ -1,6 +1,4 @@
-// The book lane's scorer, scored: a number the lane reports is only as good as
-// the arithmetic behind it, and a scorer that is wrong in the lane's favour
-// passes every book.
+// The book lane's scorer: a scorer wrong in the lane's favour would pass every book.
 
 const test = require('node:test');
 const assert = require('node:assert');

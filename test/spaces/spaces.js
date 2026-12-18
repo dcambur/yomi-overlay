@@ -1,13 +1,5 @@
-// Switching Spaces, slowly, quickly and aggressively — on the invisible display
-// only, so the user's own Spaces never move.
-//
-// What a switch is, to this app, was measured before (ARCHITECTURE §2-3): the
-// window server stops listing a window on another Space at all, or parks it off
-// the desktop with a sliver left on screen, and a Space transition slides. So a
-// switch is played here as the target window leaving the on-screen list (hide),
-// being parked, sliding, and — the real thing — getting a fullscreen Space of
-// its own on the invisible display. After each, the overlay must have left
-// with the target, come back with it, and be lying on the real text again.
+// Switching Spaces slowly, quickly and aggressively, on the invisible display only.
+// After each switch the overlay must leave and return with the target, on its text.
 //
 //   test/run.sh spaces
 
@@ -24,9 +16,8 @@ const { runLane } = require(path.join(STAGE, 'lane.js'));
 const { listAll } = require(path.join(STAGE, 'yomi.js'));
 const { takingFocus } = require(path.join(STAGE, 'user-screen.js'));
 
-// How long "with the target" may take, either way (ARCHITECTURE §3): the idle
-// marker comes 68-224 ms after the target leaves (2.3 s at load 8), and the
-// next pass puts the panel back.
+// How long "with the target" may take: the idle marker comes 68-224 ms after the
+// target leaves (2.3 s at load 8), and the next pass puts the panel back.
 const CEILING_MS = 4000;
 
 // In the app's main process.
@@ -56,9 +47,8 @@ runLane(async (D) => {
     const pid = watchPid(app);
 
     /**
-     * The layer lies on the page's text, as it is now. The truth is read
-     * again on every try: just after leaving fullscreen the page is still
-     * laying itself out, and a truth read then was 120,90 off for good.
+     * The layer lies on the page's text as it is now. Truth is re-read each try:
+     * just after leaving fullscreen the page is still laying itself out.
      */
     async function onTheText(label) {
       const measure = async () => {
@@ -114,8 +104,8 @@ runLane(async (D) => {
     });
 
     await test('Shift held before the overlay is back is answered when it is', async () => {
-      // What the Shift listener would print, put into its pipe; the cursor is
-      // the user's and stays where it is.
+      // What the Shift listener would print, into its pipe; the user's cursor
+      // stays where it is.
       const say = (type) => app.eval(`
         const c = process._getActiveHandles().find((h) =>
           h.spawnargs && h.spawnargs.includes('--events'));
@@ -204,8 +194,7 @@ runLane(async (D) => {
     });
 
     await test('a Space slide: the target arrives from off the display', async () => {
-      // A transition moves the window in steps; a pass mid-slide reads a
-      // transient x, and the layer must end where the window ends.
+      // A pass mid-slide reads a transient x; the layer must end where the window ends.
       for (let k = 10; k >= 0; k--) {
         A.win.setBounds({ ...home, x: home.x - k * 110 });
         await sleep(30);
@@ -214,9 +203,8 @@ runLane(async (D) => {
       await onTheText('after the slide');
     });
 
-    // Twice: the second exit is where a stale truth read first showed. macOS
-    // makes an app whose window goes fullscreen the active one, so this takes
-    // focus for its length, and gives it back.
+    // Twice: a stale truth read showed on the second exit. macOS activates the
+    // app going fullscreen, so this takes focus for its length and gives it back.
     await test('a real Space: fullscreen on the invisible display, twice', () =>
       takingFocus('a window entering fullscreen', async () => {
         for (let i = 0; i < 2; i++) {

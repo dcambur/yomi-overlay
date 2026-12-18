@@ -5,9 +5,7 @@ import CoreGraphics
 import Foundation
 import ImageIO
 
-/// Writes a captured frame to disk. Diagnostic only: what ScreenCaptureKit
-/// actually hands back — image size and where the window sits inside it — is
-/// the one thing the coordinate math depends on and cannot be inferred.
+/// Write a captured frame to disk, to check the frame size the coordinate math assumes.
 func dumpImage(_ image: CGImage, to path: String) {
     let url = URL(fileURLWithPath: path) as CFURL
     guard let dest = CGImageDestinationCreateWithURL(url, "public.png" as CFString, 1, nil)
@@ -26,9 +24,7 @@ func inkMask(_ image: CGImage, step: Int) -> (w: Int, h: Int, ink: [Bool])? {
     let h = image.height / step
     guard w > 4, h > 4 else { return nil }
     var ink = [Bool](repeating: false, count: w * h)
-    // Through the raw buffer: Data's subscript made a full-resolution mask
-    // 67 ms where this is 22 ms (measured on a 2880x1800 frame), and it runs
-    // on every horizontal read, twice per tategaki pass.
+    // Raw buffer, not Data's subscript: ~3x faster, and this runs on every read.
     data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
         let n = raw.count
         for gy in 0..<h {
@@ -40,11 +36,8 @@ func inkMask(_ image: CGImage, step: Int) -> (w: Int, h: Int, ink: [Bool])? {
                 let b1 = raw[i + 1]
                 let b2 = raw[i + 2]
                 let b3 = raw[i + 3]
-                // Transparent pixels are all-zero when premultiplied, which
-                // reads as pure black to a naive luminance test — and the area
-                // of the capture not covered by the window is entirely
-                // transparent, so without this the whole page is "ink" and
-                // every column merges.
+                // Skip transparent pixels outside the window: premultiplied
+                // they are all-zero and would read as black ink.
                 if b0 == 0 && b1 == 0 && b2 == 0 && b3 == 0 { continue }
                 // Darkest channel, so the test works whatever the channel order.
                 let darkest = min(min(b0, b1), min(b2, b3))
@@ -55,18 +48,9 @@ func inkMask(_ image: CGImage, step: Int) -> (w: Int, h: Int, ink: [Bool])? {
     return (w, h, ink)
 }
 
-/// Marks that stand out from the page, whatever the page's polarity.
-///
-/// NOT `inkMask`, which asks a different question — "where is the dark ink" —
-/// for column and band segmentation, and is calibrated for dark-on-light.
-/// Reusing it here mismarked an entire dark-mode block as ink: measured on a
-/// white-on-black rendering of 狼と香辛料, 671 of 3,133 cells survived as
-/// "unexplained" when every one of them was background, and the reader's dark
-/// mode would have defeated the gate on every page.
-///
-/// The background is taken per tile rather than per page, because a page can
-/// hold both polarities at once — a dark illustration on a light page is the
-/// case that produced the measurement above.
+/// Marks that stand out from the page, whatever its polarity. Not `inkMask`,
+/// which assumes dark-on-light. Background is taken per tile, since one page
+/// can hold both polarities.
 func standoutMask(_ image: CGImage, step: Int) -> (w: Int, h: Int, mark: [Bool])? {
     guard let data = image.dataProvider?.data as Data? else { return nil }
     let bpr = image.bytesPerRow
@@ -76,11 +60,8 @@ func standoutMask(_ image: CGImage, step: Int) -> (w: Int, h: Int, mark: [Bool])
     let h = image.height / step
     guard w > 4, h > 4 else { return nil }
 
-    // Which byte of a pixel is red, green and blue. The weights below are not
-    // symmetric, so the order matters: --image PNGs decode RGBA, but a
-    // ScreenCaptureKit frame is 32-bit little-endian with alpha first — BGRA
-    // in memory (measured 2026-09-24) — and read as RGB, light-cyan text on
-    // white scored 0 cells in production where golden saw 37.
+    // Byte order matters for the weights: PNGs decode RGBA, but ScreenCaptureKit
+    // frames are BGRA in memory.
     let alphaFirst = [.premultipliedFirst, .first, .noneSkipFirst].contains(image.alphaInfo)
     let little = image.bitmapInfo.intersection(.byteOrderMask) == .byteOrder32Little
     let (ro, go, bo) =
@@ -137,19 +118,8 @@ func standoutMask(_ image: CGImage, step: Int) -> (w: Int, h: Int, mark: [Bool])
     return (w, h, mark)
 }
 
-/// Ink cells no recognised line accounts for.
-///
-/// The mixed-content merge (`verticalRemainder`) exists because Vision reads
-/// no vertical Japanese at all, so a page committed horizontal can hold whole
-/// columns it never saw. It costs one full Live Text pass — measured 1.35 s
-/// against the 0.85 s Vision read it supplements on a 37-line page, i.e. it
-/// more than doubled every changed pass whether or not there was anything to
-/// find, and on an ordinary novel page there never is.
-///
-/// This is the "or not" test, and it is a measurement rather than a guess
-/// about the app: paint out every cell a recogniser already explained, and
-/// whatever ink survives is something it could not read. Only then is the
-/// second engine worth its second and a half.
+/// Count ink cells no recognised line accounts for. Used to skip the slow
+/// Live Text pass for vertical columns when nothing is left unread.
 func unexplainedInkCells(
     _ image: CGImage, explainedBy lines: [RecognizedLine],
     step: Int = 8
@@ -157,8 +127,7 @@ func unexplainedInkCells(
     guard let mask = standoutMask(image, step: step) else { return nil }
     var ink = mask.mark
     for l in lines {
-        // One cell of slack around each box: engines box text tightly, the
-        // mask is downsampled, and a line's edge cells straddle both.
+        // One cell of slack: boxes are tight and the mask is downsampled.
         let x0 = max(0, Int(l.box.minX * Double(mask.w)) - 1)
         let x1 = min(mask.w - 1, Int(l.box.maxX * Double(mask.w)) + 1)
         let y0 = max(0, Int(l.box.minY * Double(mask.h)) - 1)

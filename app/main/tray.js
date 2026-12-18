@@ -1,6 +1,4 @@
-// The menu-bar item. The app is LSUIElement — no Dock icon, no menu bar — so
-// this is the only discoverable way in; a global shortcut alone is not
-// findable.
+// The menu-bar item, the only discoverable way into an LSUIElement app.
 
 const { app, Menu, Tray } = require('electron');
 const path = require('path');
@@ -11,17 +9,12 @@ const permissions = require('./permissions.js');
 let tray = null;
 let actions = {};
 
-// What capture is doing, in the words the menu uses. The overlay is invisible
-// by design — hidden while the target is not on screen, and nothing to see on
-// a page until a lookup — so without this line every way it can be idle
-// looked the same from outside: Shift over the page, and nothing.
-let capture = { state: null };     // until the capture child first starts
+// Capture state shown in the menu, since the overlay itself is invisible.
+let capture = { state: null };
 let slowTimer = null;
-// A first read normally lands in 1-3 s. A helper never run before spends its
-// first one compiling Vision's model: 29-64 s, measured (FOUND-BUGS 2).
+// A first read takes 1-3 s, but a fresh helper compiles Vision's model (~30-60 s).
 const SLOW_START_MS = 10000;
-// Exits in a row with no good payload between them: a helper that cannot read
-// at all, not one that stumbled once (a rebuilt one is refused once, measured).
+// Exits in a row with no good payload: failing, not one stumble.
 const FAILING_EXITS = 3;
 let exitsInARow = 0;
 
@@ -38,13 +31,7 @@ function captureLine(label) {
   }
 }
 
-/**
- * What capture is doing now: 'starting', 'reading', 'away' (the target has no
- * window on screen), 'unstartable' (the helper could not be spawned),
- * 'stopped' (the overlay page was given up), 'revived' (it was loaded again),
- * or an exit of the capture child. Redraws the menu only when the answer
- * changes.
- */
+/** Sets the capture state; redraws the menu only when it changes. */
 function setCapture(state) {
   if (state === 'exited') {
     exitsInARow++;
@@ -52,13 +39,10 @@ function setCapture(state) {
     state = 'failing';
   }
   if (state === 'reading' || state === 'away') exitsInARow = 0;
-  // Only reloading the page ends "stopped": the child restarting on its own —
-  // a crash, the watchdog — leaves the page dead, and the menu read "Reading"
-  // over it (test/idle).
+  // Only a page reload ends "stopped"; a child restart leaves the page dead.
   if (capture.state === 'stopped' && state !== 'revived') return;
   if (state === 'revived') state = 'starting';
-  // A child that keeps stopping is failing until it reads: each backoff
-  // restart put "Starting capture…" back for as long as it lived.
+  // Failing stays failing until a read, not just a backoff restart.
   if (capture.state === 'failing' && state === 'starting') return;
   if (state === capture.state) return;
   capture = { state };
@@ -93,8 +77,7 @@ function refreshTrayMenu() {
   }
   tray.setContextMenu(Menu.buildFromTemplate([
     ...items,
-    // Until a window is chosen, capture follows the default (Kindle), and the
-    // menu must not claim the user picked it.
+    // The default target (Kindle) was not picked by the user.
     cfg.targetChosen() ? { label: `Target: ${label}`, enabled: false }
       : { label: 'No window chosen — choose one…', click: () => actions.onSetup() },
     { label: dicts.length ? `Dictionaries: ${dicts.length} enabled`

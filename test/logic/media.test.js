@@ -1,9 +1,5 @@
-// Serving a dictionary's images out of its own archive.
-//
-// Nothing is extracted: the handler seeks into the zip and inflates one entry
-// (see app/main/media.js for why). That makes three things worth pinning — the
-// right bytes come back, a path that is not an entry cannot reach the
-// filesystem, and the archives held open to do it stay bounded.
+// Serving a dictionary's images straight out of its archive: right bytes, no
+// path escapes to the filesystem, and a bounded number of archives held open.
 
 const { test, after } = require('node:test');
 const assert = require('node:assert');
@@ -67,19 +63,15 @@ test('the content type follows the file, not the dictionary', async () => {
 });
 
 test('a path that is not an entry cannot reach the filesystem', async () => {
-  // The path comes from dictionary data, so it is not trusted. It is only ever
-  // looked up in the archive's own directory — it never touches a real path —
-  // so traversal is not a thing that can happen, and this proves it stays that
-  // way.
+  // The path comes from dictionary data, so it is untrusted. It is only looked
+  // up inside the archive, never on disk.
   const secret = path.join(HOME, 'secret.txt');
   fs.writeFileSync(secret, 'do not serve me');
   for (const name of ['../secret.txt', '../../secret.txt', '/etc/hosts',
                       'icons/../../secret.txt']) {
     const res = media.serve(url('Alpha', name), dictionaries);
-    // Refused, by whichever of the two guards gets there first: the URL parser
-    // normalises ../ away before the handler sees it, and what survives is
-    // looked up in the archive's directory rather than on disk. Both are
-    // refusals; which one fires is not the property worth pinning.
+    // Refused by either guard: the URL parser drops ../, and what survives is
+    // looked up in the archive. Which one fires does not matter.
     assert.notStrictEqual(res.status, 200, `${name} must not be served`);
     assert.ok(!(await res.text()).includes('do not serve me'),
               `${name} did not reach the filesystem`);
@@ -104,8 +96,8 @@ test('a malformed request is refused', () => {
 });
 
 test('the open archives stay bounded', async () => {
-  // Serving images is a handle held open per dictionary. Unbounded, a scroll
-  // through a large set ends where the descriptor leak this replaced ended.
+  // Each served dictionary holds a handle open; unbounded, a long scroll would
+  // run out of file descriptors.
   const count = require('../fixtures/open-files.js').openFiles;
   media.forget();
   const before = count();

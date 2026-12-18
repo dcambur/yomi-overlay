@@ -1,12 +1,9 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('setup', {
-  // Everything the steps start from: the permission, what is installed, what
-  // is being downloaded, what was chosen before.
   state: () => ipcRenderer.invoke('setup:state'),
-  // Something in it changed without this window doing it.
+  // State changed outside this window.
   onChanged: (fn) => ipcRenderer.on('setup:changed', () => fn()),
-  // Have macOS list the app under Screen Recording, and open that list.
   allow: () => ipcRenderer.send('setup:allow'),
   reopen: () => ipcRenderer.send('setup:reopen'),
 
@@ -21,7 +18,7 @@ contextBridge.exposeInMainWorld('setup', {
 
   anki: () => ipcRenderer.invoke('setup:anki'),
   ankiGet: () => ipcRenderer.send('setup:anki-get'),
-  // Anki if there is none, AnkiConnect in its folder, Anki started. Never rejects.
+  // Installs what is missing and starts Anki. Never rejects.
   ankiPrepare: () => ipcRenderer.invoke('setup:anki-prepare'),
   ankiCancel: () => ipcRenderer.send('setup:anki-cancel'),
   onAnkiProgress: (fn) => ipcRenderer.on('setup:anki-progress', (_e, p) => fn(p)),
@@ -29,7 +26,7 @@ contextBridge.exposeInMainWorld('setup', {
   ankiInstall: () => ipcRenderer.invoke('anki:install'),
   saveAnki: (next) => ipcRenderer.invoke('cfg:anki', next),
 
-  // As the overlay asks: one string per glyph, and the furigana printed beside them.
+  // Same shape as the overlay's lookup.
   lookup: (glyphs, hint) => ipcRenderer.invoke('lookup', glyphs, hint || null),
   close: () => ipcRenderer.send('setup:close'),
 });

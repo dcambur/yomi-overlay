@@ -4,8 +4,7 @@ import CoreGraphics
 import Foundation
 import Vision
 
-/// CJK symbols, kana, ideographs and full-width forms — what a tategaki
-/// column is made of; used by the one-character-per-line artifact check.
+/// CJK symbols, kana, ideographs and full-width forms.
 func isCJK(_ u: Unicode.Scalar) -> Bool {
     switch u.value {
     case 0x3000...0x303F, 0x3040...0x309F, 0x30A0...0x30FF,
@@ -15,8 +14,7 @@ func isCJK(_ u: Unicode.Scalar) -> Bool {
     }
 }
 
-/// The Vision path, normalized to the shared intermediate shape (top-left
-/// normalized boxes, one entry per character).
+/// The Vision path: top-left normalized boxes, one entry per character.
 func visionLines(
     _ subject: CGImage, wantChars: Bool
 )
@@ -25,8 +23,7 @@ func visionLines(
     let request = VNRecognizeTextRequest()
     request.recognitionLanguages = ["ja-JP", "en-US"]
     request.recognitionLevel = .accurate
-    // Language correction rewrites Japanese badly (it assumes word-delimited
-    // text); off gives cleaner raw output for dictionary lookup.
+    // Language correction assumes word-delimited text and mangles Japanese.
     request.usesLanguageCorrection = false
 
     let handler = VNImageRequestHandler(cgImage: subject, options: [:])

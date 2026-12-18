@@ -1,22 +1,11 @@
-// Every dictionary's own vocabulary, translated to one the stylesheet knows.
-//
-// This is the difference between styling ONE dictionary and styling all of
-// them. Jitendex marks a sense `data.content = "sense"`; 三省堂 marks the same
-// thing `data.name = "語釈"`; 明鏡 uses `data.meikyo`. The stylesheet was
-// written against Jitendex's names alone, so every rule in it fired for
-// Jitendex and for nothing else — examples, cross-references and notes in the
-// monolinguals all rendered identically to definitions.
-//
-// The node shapes below are real: they were read out of the installed
-// archives, not invented. What is pinned here is that each one comes out
-// carrying the role the stylesheet expects.
+// Each dictionary's own sense/example/note names, mapped to the roles the
+// stylesheet knows. The node shapes are copied from real archives.
 
 const test = require('node:test');
 const assert = require('node:assert');
 const path = require('path');
 
-// The module is a browser IIFE hanging itself off window; give it one, and a
-// document just big enough to build elements with.
+// The module is a browser IIFE on window; give it one and a minimal document.
 function fakeDoc() {
   const el = (tag) => ({
     tag, children: [], className: '', textContent: '', title: '', src: '', alt: '',
@@ -82,15 +71,13 @@ test('the roles the stylesheet depends on all arrive', () => {
 });
 
 test('a node claiming a role by the image it stands in for', () => {
-  // 三省堂 names these nodes "img" and puts the meaning in the filename: the
-  // core-vocabulary rank arrived as two asterisks glued to the headword.
+  // 三省堂 names these nodes "img" and puts the meaning in the filename.
   const core = { tag: 'span', data: { name: 'img', src: 'svg-logo/最重要語.svg' },
                  style: { fontSize: '0.6em', verticalAlign: 'super' },
                  content: '＊＊' };
   const el = render(doc, core, 'test');
   assert.strictEqual(el.dataset.role, 'core');
-  // Not overridden — never applied. There is nothing to override an inline
-  // style with from a stylesheet.
+  // Inline styles are never applied: a stylesheet could not override them.
   assert.ok(!el.style.fontSize, 'the dictionary\'s own sizing is dropped');
   assert.ok(!el.style.verticalAlign, 'and its superscript with it');
   assert.ok(el.title, 'and it says what it means');
@@ -102,10 +89,8 @@ test('a name no dictionary here uses simply has no role', () => {
 });
 
 test('a named monochrome mark is set as text, not drawn', () => {
-  // 三省堂 draws its 一 二 三 divisions and its part-of-speech tags as 128px
-  // glyphs meant to be tinted to the text colour. As text they align with the
-  // line and stay legible at 11px; as images they are a grey smudge, and the
-  // tinting is not available to a page whose policy refuses a CSS mask URL.
+  // 三省堂's division and part-of-speech glyphs read better as text than as
+  // tinted images, which a CSS-mask-blocking page policy cannot draw anyway.
   const mark = { tag: 'img', appearance: 'monochrome', title: '一',
                  path: 'sankoku8/一-fill.svg' };
   const el = render(doc, mark, 'd');
@@ -127,8 +112,7 @@ test('a picture is drawn, and says what it is if it cannot be', () => {
 });
 
 test('line art with no name is drawn, and made visible', () => {
-  // Black on transparent, on a dark panel. Nothing names it, so there is no
-  // text to fall back to — it has to be shown, and shown inverted.
+  // Black on transparent with no name to fall back to: shown, inverted for the dark panel.
   const el = render(doc, { tag: 'img', appearance: 'monochrome',
                            path: 'meikyo/B92D.png' }, 'd');
   assert.strictEqual(el.tag, 'img');
@@ -136,9 +120,7 @@ test('line art with no name is drawn, and made visible', () => {
 });
 
 test('with images turned off, a picture becomes what it is called', () => {
-  // The setting exists because a dictionary is already big and not everyone
-  // wants pictures in a reading popup. What survives is the label, which for
-  // a sense mark is its whole meaning.
+  // With pictures turned off, the label survives; for a sense mark that is its meaning.
   global.window.viewOptions = { images: false };
   const el = render(doc, { tag: 'img', path: 'img/plant.avif', title: 'Cannabis' }, 'd');
   assert.strictEqual(el.tag, 'span', 'no image is built at all');

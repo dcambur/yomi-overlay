@@ -1,5 +1,4 @@
-// Argument parsing to command dispatch, and nothing else. Every subcommand
-// lives in CLI/.
+// Parses arguments and dispatches; every subcommand lives in CLI/.
 
 import AppKit
 import CoreGraphics
@@ -11,16 +10,12 @@ struct Main {
     static func main() async {
         let opts = parseArgs()
 
-        // Establish a window-server connection. Without this a plain CLI
-        // process has no CGS connection and the capture path aborts with
-        // "Assertion failed: (did_initialize) ... CGS_REQUIRE_INIT".
-        // .accessory keeps it off the Dock and out of the app switcher.
+        // A plain CLI process has no window-server connection without this, and
+        // capture aborts with CGS_REQUIRE_INIT. .accessory keeps it off the Dock.
         let nsApp = NSApplication.shared
         nsApp.setActivationPolicy(.accessory)
 
-        // These need no ScreenCaptureKit call, and must run before one:
-        // without Screen Recording permission SCShareableContent stalls for
-        // seconds before failing, which made the settings picker look hung.
+        // These run before any SCK call, which stalls without Screen Recording.
         if opts.checkPerm { runPermissionCheck() }
         if opts.requestPerm { runPermissionRequest() }
         if opts.quitAnki { await runQuitAnkiCommand() }
@@ -32,12 +27,8 @@ struct Main {
             let windows = try await targetWindows()
             if opts.list { runListCommand(windows) }
 
-            // Watch mode must not die here: launched before the target app
-            // (or while it is still opening), exiting put the supervisor into
-            // its restart backoff — measured up to 30s of dead overlay per
-            // retry, in a loop, until the app happened to be up during a
-            // spawn (/tmp/yomi-overlay.log 2026-08-10 08:50→08:57). The watch
-            // loop re-resolves the window every pass anyway; let it wait.
+            // Watch mode waits for the window instead of exiting: an exit put the
+            // supervisor into restart backoff, and the loop re-resolves the window anyway.
             guard !windows.isEmpty || opts.watch else {
                 FileHandle.standardError.write(
                     "No matching window found. Use --list-all to see candidates.\n"

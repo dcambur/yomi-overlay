@@ -6,16 +6,9 @@ import Foundation
 
 // MARK: - Tategaki reflow
 //
-// Rotating a vertical page does NOT work, and this is measured, not assumed:
-// rotating makes the columns horizontal but leaves every glyph on its side,
-// because CJK characters are upright inside a vertical column. Vision returns
-// zero lines for both the original and the rotated image (189 characters on a
-// real vertical page, 0 recognised either way).
-//
-// So instead of rotating, re-flow: find the columns, cut each into character
-// cells, and paint those already-upright cells side by side into an ordinary
-// horizontal strip. Vision reads that natively, and because we know which cell
-//每 character came from, per-glyph boxes map straight back to the page.
+// Vision reads zero lines from a vertical page, rotated or not: rotation leaves
+// each glyph on its side. So cut columns into upright cells and lay them out as
+// a horizontal strip, keeping each cell's page position.
 
 /// A character cell on the page, in image pixels.
 struct Cell { let rect: CGRect }
@@ -31,10 +24,8 @@ func tategakiCells(_ image: CGImage) -> [[Cell]] {
     let colRuns = runs(colInk, minInk: 1, minGap: 2)
     guard !colRuns.isEmpty else { return [] }
 
-    // Cells are found at PIXEL resolution. The coarse mask that finds
-    // columns loses every gap under `step` pixels, which below ~20px glyphs
-    // is every real gap — measured: recall 0.39 at 14px, 0.55 at 18px, with
-    // fragments and merges both. One fine mask serves all columns.
+    // Cells need pixel resolution: the coarse column mask loses every gap
+    // under `step` pixels, which is most real gaps below ~20px glyphs.
     guard let f = inkMask(image, step: 1) else { return [] }
 
     var columns: [[Cell]] = []
@@ -50,19 +41,11 @@ func tategakiCells(_ image: CGImage) -> [[Cell]] {
             for x in px0...px1 where f.ink[y * f.w + x] { n += 1 }
             rowInk[y] = n
         }
-        // Character cells are ink runs along the column, NOT fixed-pitch
-        // slices — line spacing is a reader setting, and pitch-slicing cut
-        // glyphs in half (measured, 45% placement). Three stages:
-        //
-        // 1. Fine runs. The gap threshold only needs to skip antialiasing
-        //    haze; real structure is decided by the merge below.
+        // Cells are ink runs, not fixed-pitch slices, since line spacing is a
+        // reader setting. 1. Fine runs; the gap only skips antialiasing haze.
         let raw = runs(rowInk, minInk: 0, minGap: max(1, Int(em * 0.08)))
-        // 2. Merge stroke runs into glyphs. 二 and 川 split into strokes at
-        //    pixel resolution (intra-glyph gaps reach ~0.45em — larger than
-        //    the inter-char gap at tight pitch, so gap size alone cannot
-        //    decide). The em cap is what distinguishes: strokes of one glyph
-        //    combine to ≤ ~1 em, merging across a char boundary would exceed
-        //    it.
+        // 2. Merge stroke runs (二, 川) into glyphs. Intra-glyph gaps can beat
+        //    the inter-char gap, so the ~1em cap decides, not gap size.
         var merged: [(Int, Int)] = []
         for r in raw {
             if let last = merged.last,
@@ -83,12 +66,8 @@ func tategakiCells(_ image: CGImage) -> [[Cell]] {
             let each = hgt / Double(n)
             for k in 0..<n { spans.append((Double(a) + Double(k) * each, each)) }
         }
-        // 4. Normalize small cells toward the em box. A cell is the CHAR's
-        //    box, not its ink bounds: 、。っ ink occupies a corner of the em
-        //    square, and a tight ink box misses where the glyph actually
-        //    lives (measured as the small-kana/punctuation placement
-        //    failures). Expand to ~0.9em centered on the ink, taking at most
-        //    half of each neighboring gap so cells never overlap.
+        // 4. Grow small cells (、。っ) to ~0.9em around their ink, taking at
+        //    most half of each neighbouring gap so cells never overlap.
         var cells: [Cell] = []
         for (i, s) in spans.enumerated() {
             var top = s.0
@@ -153,21 +132,12 @@ func reflowStrip(
     return (out, columns, cell, pad)
 }
 
-// MARK: - Native-vertical re-anchoring (Phase 5 seed)
+// MARK: - Native-vertical re-anchoring
 
-/// Replace Live Text's per-char geometry on native-vertical pages with
-/// measured ink cells. Measured against a known render grid: LT quads on
-/// dense columns come back ~1.7x the true pitch and drift up to two rows by
-/// mid-column — text right, geometry wrong — which misplaces spans AND puts
-/// the neighbour character into every crop taken from them.
-///
-/// The circularity trap, paid for in three failed designs: any per-LINE crop
-/// or alignment derived FROM the quads re-derives their drift (nearest-cell
-/// and monotonic DTW both did, measured). So columns come from page-level
-/// ink only; an LT line maps to its column by mean x (the one reliable quad
-/// axis), a column's lines partition its cells in reading order, and cells
-/// assign by pure index — but ONLY when the column's char count equals its
-/// cell count. Any mismatch keeps the quads: degrade, don't guess.
+/// Replace Live Text's per-char boxes on native-vertical pages with measured
+/// ink cells; LT quads on dense columns drift up to two rows by mid-column.
+/// Columns come from page ink only, since anything derived from the quads
+/// inherits their drift. Cells assign by index only when counts match.
 func reanchorVerticalChars(_ lines: inout [Line], image: CGImage, geometry: Geometry) {
     let r = geometry.region
     let W = Double(image.width)
@@ -211,12 +181,8 @@ func reanchorVerticalChars(_ lines: inout [Line], image: CGImage, geometry: Geom
             (lines[$0].chars.first?.y ?? 0) < (lines[$1].chars.first?.y ?? 0)
         }
         let total = ordered.reduce(0) { $0 + lines[$1].chars.count }
-        // Repair marginal splitter decisions toward the recognizer's char
-        // count (measured off by ±1–2 per column: an intra-glyph gap right
-        // at the 0.45em boundary, e.g. 二 at 18px). The em cap keeps this
-        // honest — merging across a real char boundary needs ~2em and is
-        // refused, so a column where Live Text itself dropped or merged a
-        // character still falls through to keep its quads.
+        // Fix splitter decisions that are off by 1–2. The em cap refuses merges
+        // across a real char boundary, so true mismatches still keep the quads.
         var cells = col.cells
         let em = col.x1 - col.x0
         var attempts = 0

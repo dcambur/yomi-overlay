@@ -1,10 +1,6 @@
-// Runs inside a book chapter's page (injected as a string): the chapter as
-// lines, a page of them shown with everything else masked, and the page's
-// ground truth — every visible character's own rect, in reading order.
-//
-// A "line" is a column in vertical text and a row in horizontal text. Pages
-// are whole lines: a line cut by the page edge would be half-read by any OCR
-// and would score as an error in the reader, not in the recogniser.
+// Injected into a book chapter's page: lays the chapter out as lines, shows one
+// page of whole lines, and returns each visible character's rect in reading order.
+// A "line" is a column in vertical text and a row in horizontal text.
 
 module.exports = String.raw`(() => {
   const mode = getComputedStyle(document.documentElement).writingMode;

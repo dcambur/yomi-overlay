@@ -3,9 +3,8 @@
 import AppKit
 import Foundation
 
-/// Anki reads its add-ons at startup only, so a new one needs a restart. This
-/// is a request: Anki saves, syncs or asks first, as it would for its own menu.
-/// `terminate()` needs no Automation permission, which AppleScript would.
+/// Anki loads add-ons only at startup. terminate() lets Anki save or ask first,
+/// and needs no Automation permission.
 func runQuitAnkiCommand() async -> Never {
     let running = NSWorkspace.shared.runningApplications.filter {
         $0.bundleURL?.lastPathComponent == "Anki.app"

@@ -1,23 +1,15 @@
-// Which window the user is actually looking at, and how much of it they
-// can see. ARCHITECTURE section 2 and 3 live here.
+// Picks the window the user is reading and measures how much of it is visible.
 
 import AppKit
 import CoreGraphics
 import Foundation
 import ScreenCaptureKit
 
-// Default target when none is specified. Any window can be targeted instead —
-// BOOK☆WALKER in a browser, a manga reader, a PDF viewer — via --bundle/--window.
+// Default target. --bundle/--window can point at any other window.
 let defaultBundleIDs: Set<String> = ["com.amazon.Lassen", "com.amazon.Kindle"]
 
-/// What the capture is pinned to. A specific window ID is exact (survives the
-/// app having several windows); a bundle ID follows whichever window that app
-/// currently shows. An app with no bundle id — a bare executable, which is
-/// what every CrossOver .exe is — is followed by the name LaunchServices gives
-/// it instead, the one on its Dock tile (see --list-all).
-///
-/// An ID dies with its window and can later be another app's. So a pinned ID
-/// must belong to the app given with it, which is followed once the ID is gone.
+/// An exact window ID, or an app by bundle ID or by name (for bare executables).
+/// IDs get reused, so a pinned ID must belong to the given app.
 struct Target {
     var bundleIDs: Set<String> = defaultBundleIDs
     var appNames: Set<String> = []
@@ -41,14 +33,7 @@ struct Target {
 
 var target = Target()
 
-/// SCShareableContent, raced against a deadline.
-///
-/// Discovery stalls the same way the capture itself does (same WindowServer
-/// connection), and unlike capture() nothing timeboxed it: the watch loop's
-/// only discovery call could hang forever with no output at all. Measured:
-/// 40 minutes of total silence from a live watch process
-/// (/tmp/yomi-overlay.log 2026-08-09 20:14→20:54), ended only by a manual
-/// "Restart capture".
+/// SCShareableContent with a deadline; discovery can stall just like capture.
 func shareableContent(timeout: Double = sckDeadline) async throws -> SCShareableContent {
     try await withDeadline(timeout, orThrow: CaptureError.discoveryTimedOut(timeout)) {
         try await SCShareableContent.excludingDesktopWindows(
@@ -56,34 +41,15 @@ func shareableContent(timeout: Double = sckDeadline) async throws -> SCShareable
     }
 }
 
-/// SCShareableContent, cached across passes and invalidated by measurement.
-///
-/// The call costs ~150 ms (measured: a `--bundle X` run that only enumerates
-/// and exits takes 0.16 s against a 0.01 s process floor), and the watch loop
-/// paid it TWICE per pass — once to choose the window, once inside
-/// `captureOnce` to build the filter. That was 0.3 s of the ~0.9 s separating
-/// a page turn from the recognition that reads it, spent re-deriving something
-/// that had not changed.
-///
-/// Only two things are actually taken from the result: the target's `SCWindow`
-/// handle, and the list of OTHER windows to exclude from the capture. Both are
-/// functions of the set of windows the server is compositing, and CGWindowList
-/// reports that set in 0.5 ms.
-///
-/// So the cache is invalidated by that set changing — NOT by a timer alone. A
-/// window that appeared between two timed refreshes would be missing from the
-/// exclusion list and would be composited straight into the capture, breaking
-/// the scoping guarantee at the top of Capture.swift. The age limit below is a
-/// second belt for what the on-screen list cannot express (a window changing
-/// identity in place).
+/// Enumeration costs ~150 ms, so it is cached until the on-screen window set
+/// changes. A timer alone would miss new windows that must be excluded.
 private var cachedContent: SCShareableContent? = nil
 private var cachedContentSig: UInt64 = 0
 private var cachedContentAt = Date.distantPast
 private let contentMaxAge: TimeInterval = 10
 
-/// FNV-1a over the window ids the server is compositing, front to back.
-/// Order is part of the signature: the same windows restacked change which one
-/// is frontmost, and frontmost is how the target is chosen.
+/// FNV-1a over on-screen window ids, front to back. Order counts because the
+/// frontmost window is the one chosen.
 func onScreenSignature(_ infos: [[String: Any]]) -> UInt64 {
     var h: UInt64 = 0xcbf2_9ce4_8422_2325
     for info in infos {
@@ -95,8 +61,7 @@ func onScreenSignature(_ infos: [[String: Any]]) -> UInt64 {
     return h
 }
 
-/// The shareable content for this pass: the cached one when the window set is
-/// unchanged, a fresh enumeration otherwise.
+/// Cached content when the window set is unchanged, else a fresh enumeration.
 func sharedContent(matching sig: UInt64) async throws -> SCShareableContent {
     if let c = cachedContent, sig == cachedContentSig,
         Date().timeIntervalSince(cachedContentAt) < (isCurrent(c) ? contentMaxAge : 1)
@@ -106,8 +71,8 @@ func sharedContent(matching sig: UInt64) async throws -> SCShareableContent {
     return try await refreshedContent(sig: sig)
 }
 
-/// Does the enumeration, 0.2-0.3 s late (measured), know every window and display?
-/// The wallpaper's counts: one it does not know ends up in every capture.
+/// Does the enumeration (it lags 0.2-0.3 s) know every on-screen window and
+/// display? One it misses ends up in every capture.
 func isCurrent(_ content: SCShareableContent) -> Bool {
     let known = Set(content.windows.map { Int($0.windowID) })
     let shown =
@@ -117,37 +82,27 @@ func isCurrent(_ content: SCShareableContent) -> Bool {
         && shown.allSatisfy { known.contains($0[kCGWindowNumber as String] as? Int ?? 0) }
 }
 
-/// Force a fresh enumeration and adopt it as the cache. Used when a capture
-/// falls back to the window-scoped filter, which resolves geometry through the
-/// SCWindow itself — a stale handle there would reintroduce the section-1 bug.
+/// Fresh enumeration, adopted as the cache. The window-scoped fallback needs a
+/// current SCWindow handle.
 @discardableResult
 func refreshedContent(sig: UInt64? = nil) async throws -> SCShareableContent {
     let c = try await shareableContent()
     cachedContent = c
-    // With no signature (the -3811 fallback) keep this pass's: the content is
-    // newer than it, and zeroing it made every pass in a Space that refuses
-    // the display filter pay two ~150 ms enumerations. A changed window set
-    // still changes the signature.
+    // The -3811 fallback passes no signature; keeping the old one avoids a second
+    // enumeration every pass.
     if let sig { cachedContentSig = sig }
     cachedContentAt = Date()
     return c
 }
 
-/// The chosen window, paired with the frame the window server reports for it
-/// on THIS pass, and the content its handle came from.
-///
-/// `SCWindow.frame` is a snapshot from whenever the enumeration ran, and that
-/// enumeration is now cached across passes — so it can be a page-turn stale.
-/// CGWindowList is re-read every pass anyway (`stillVisible`, 0.5 ms) and is
-/// already the authority for which window is visible; take the geometry from
-/// the same place. `window` is kept purely as a capture handle.
+/// The chosen window with its frame from this pass's CGWindowList. The cached
+/// SCWindow.frame can be stale, so `window` is only a capture handle.
 struct TargetWindow {
     let window: SCWindow
     let frame: CGRect
     let content: SCShareableContent
     var windowID: CGWindowID { window.windowID }
-    /// Frame-local regions another window is drawn over — measured in the same
-    /// pass as `frame`, so the two cannot disagree.
+    /// Frame-local regions covered by other windows, measured with `frame`.
     var covers: [CGRect] = []
 }
 
@@ -165,44 +120,21 @@ func targetWindows(in content: SCShareableContent) -> [SCWindow] {
 }
 
 func targetWindows() async throws -> [SCWindow] {
-    // onScreenWindowsOnly must be false: a window living on another macOS Space
-    // is not "on screen", so the target disappears from enumeration the moment you
-    // switch desktops. Enumerate everything, then prefer visible windows.
+    // Includes off-screen windows so one on another Space is still found.
     targetWindows(in: try await shareableContent())
 }
 
-/// The window to capture this pass, or nil when none is on screen.
-///
-/// `--bundle` follows an app, and an app commonly has several windows — three
-/// browser windows, stacked or across Spaces. The deterministic answer to
-/// "which one is the user reading?" is the app's FRONTMOST on-screen window:
-/// CGWindowList enumerates on-screen windows front to back, so the first
-/// candidate it lists wins. Size-based picking flips between same-size
-/// windows; sticky picking latches onto a window that is still on screen but
-/// occluded behind the one actually being read. Both were observed doing
-/// exactly that.
+/// The window to capture this pass, or nil. With several app windows the
+/// frontmost on-screen one wins; size or sticky picking chose the wrong one.
 func chooseWindow() async throws -> TargetWindow? {
-    // The window server's on-screen list: windows it is compositing on the
-    // ACTIVE Space right now, front to back. This is the authority, and
-    // SCWindow.isOnScreen is not a substitute for it — a window sitting on
-    // another Space can still report isOnScreen, which is how the overlay
-    // ended up tracking a windowed browser on Space 1 while the user was
-    // reading the same site fullscreen on Space 2: the page matched, so
-    // lookups "worked", but every glyph was displaced by the difference
-    // between the two windows' frames.
-    //
-    // Deliberately app-agnostic. A fullscreen game, a reader, a browser —
-    // whatever the user is actually looking at is by definition what the
-    // window server is compositing, and anything else is not capturable
-    // anyway (no pixels on an inactive Space).
+    // The on-screen list is the authority: SCWindow.isOnScreen can be true for a
+    // window on another Space.
     let infos =
         CGWindowListCopyWindowInfo(
             [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
         as? [[String: Any]] ?? []
     var rank: [CGWindowID: Int] = [:]
-    // Frames from the same list, not from SCWindow: the enumeration behind
-    // SCWindow is cached across passes now, so its frames lag a move or a
-    // resize by up to one cache lifetime. These are this instant's.
+    // Frames from this list, not the cached SCWindow, so moves show up at once.
     var frames: [CGWindowID: CGRect] = [:]
     var floating: Set<CGWindowID> = []
     for (i, info) in infos.enumerated() {
@@ -216,20 +148,8 @@ func chooseWindow() async throws -> TargetWindow? {
     let windows = target.windows(in: content.windows)
     guard !windows.isEmpty else { return nil }
 
-    // Second guard, for the parked-window case: the window server moves a
-    // window belonging to another Space outside the desktop (x of -1459 and
-    // -367 were both observed). Bare intersection is not enough — such a
-    // window is typically clamped to leave a sliver on screen, and a sliver
-    // still "intersects". Require most of the window to be visible: nobody
-    // reads a window that is 97% off the display.
-    //
-    // "Visible" also means "not buried". Capture excludes every other window,
-    // so a target with a chat app parked on top of it still yields pristine
-    // pixels — on-screen, on the active Space, ≥50% within the display, and
-    // completely hidden from the user. The overlay kept painting glyphs and
-    // popups on top of whatever the user switched to (measured: a popup for
-    // ほど still sitting over a Telegram window that fully covered the reader).
-    // Ask the window server what it is actually drawing in front instead.
+    // Windows on other Spaces get parked mostly off-screen, and capture ignores
+    // windows on top, so at least half the window must really be visible.
     let live: [TargetWindow] = windows.compactMap { w in
         // Skip tiny helper/utility windows; the reader window is the big one.
         guard rank[w.windowID] != nil, let f = frames[w.windowID],
@@ -258,22 +178,15 @@ func chooseWindow() async throws -> TargetWindow? {
         var chosen = candidates.filter({ !beside($0) })
             .min(by: { rank[$0.windowID] ?? .max < rank[$1.windowID] ?? .max })
     else { return nil }
-    // Partial cover is the common case — a chat window over half the reader.
-    // The consumer needs the regions themselves, not just the verdict, so it
-    // can refuse lookups on glyphs that are behind another window.
+    // The consumer gets the covered regions so it can refuse lookups behind them.
     chosen.covers = occluders(
         of: chosen.windowID, frame: chosen.frame,
         in: infos, rank: rank)
     return chosen
 }
 
-/// How much of a window the user can actually see: inside a display, and not
-/// painted over by a window in front of it. Out of the window, or of the display
-/// if that is smaller: 2400x1400 on 1440x900 was never followed (measured).
-///
-/// Sampled on a grid rather than by rect subtraction — overlapping occluders
-/// double-count in an area sum, and 400 point tests are exact enough for a
-/// threshold at a cost that does not matter.
+/// Visible share of a window (on a display, not covered), sampled on a grid so
+/// overlaps don't double-count. Measured against the display when it is smaller.
 func visibleFraction(
     of id: CGWindowID, frame f: CGRect,
     in infos: [[String: Any]], rank: [CGWindowID: Int]
@@ -297,12 +210,8 @@ func visibleFraction(
     return CGFloat(shown) / CGFloat(steps * steps) * area / min(area, screen ?? area)
 }
 
-/// The active displays, in the same top-left-origin space as window frames.
-///
-/// CoreGraphics, not NSScreen: this runs off the main thread every 150ms (see
-/// stillVisible) where AppKit is not safe, and NSScreen.frame is
-/// bottom-left-origin — intersecting it with a window rect agrees only by
-/// accident, on one display whose origin is 0,0.
+/// Active display bounds, top-left origin like window frames. CoreGraphics,
+/// not NSScreen, because this runs off the main thread.
 func displayFrames() -> [CGRect] {
     var count: UInt32 = 0
     guard CGGetActiveDisplayList(0, nil, &count) == .success, count > 0 else { return [] }
@@ -311,17 +220,8 @@ func displayFrames() -> [CGRect] {
     return ids.prefix(Int(count)).map { CGDisplayBounds($0) }
 }
 
-/// Regions of the window `id` that the window server is drawing another window
-/// over, in screen points.
-///
-/// Only layer 0 counts. The menu bar, the Dock, notification banners and the
-/// overlay's own panel (screen-saver level) all sit above every ordinary
-/// window, so counting them would report every target as fully buried. A fully
-/// transparent window hides nothing either, and neither does one the pointer
-/// goes through.
-///
-/// Deliberately app-agnostic, like the selection above it: whatever the window
-/// server composites in front of the reader is what the user is looking at.
+/// Parts of window `id` covered by other windows, in screen points. Only layer 0
+/// counts: the menu bar, Dock and our own panel sit above every window.
 func occluders(
     of id: CGWindowID, frame: CGRect,
     in infos: [[String: Any]], rank: [CGWindowID: Int]
@@ -347,8 +247,8 @@ func isTransparent(_ info: [String: Any]) -> Bool {
     ((info[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1) <= 0.05
 }
 
-/// Does a click over most of `r` go through the window `id` to what is behind? The
-/// list gives a clear window full alpha, but clicks pass it. 18-32us a point.
+/// Does a click over most of `r` pass through window `id`? Clear windows report
+/// full alpha but still let clicks through.
 func pointerPasses(
     through id: CGWindowID, over r: CGRect,
     in infos: [[String: Any]], rank: [CGWindowID: Int]
@@ -371,15 +271,8 @@ func pointerPasses(
     return Thread.isMainThread ? ask() : DispatchQueue.main.sync(execute: ask)
 }
 
-/// Is the window the last pass captured still the one the user is looking at?
-///
-/// CGWindowList only — no SCShareableContent, no capture — so it costs 0.5ms
-/// (measured over 500 runs) and can be asked BETWEEN passes. That matters because the
-/// overlay panel lives on every Space (the only way it can float over a reader
-/// in native fullscreen): the moment you swipe to another desktop it is drawn
-/// over whatever is there, and it stays until this process says otherwise.
-/// Waiting for the next capture meant riding along for a whole pass —
-/// measured 0.7s, and up to 1.3s when the pass includes an OCR read.
+/// Is the last captured window still visible? CGWindowList only (~0.5 ms), so it
+/// runs between passes and hides the overlay as soon as the user leaves.
 func stillVisible(_ id: CGWindowID) -> Bool {
     let infos =
         CGWindowListCopyWindowInfo(
@@ -398,9 +291,8 @@ func stillVisible(_ id: CGWindowID) -> Bool {
     return visibleFraction(of: id, frame: frame, in: infos, rank: rank) >= 0.5
 }
 
-/// Bounds of a CGWindowList entry, in the same top-left-origin point space as
-/// `SCWindow.frame`. Bounds bridge as NSNumber, not CGFloat — casting the
-/// dictionary to [String: CGFloat] silently yields nil and drops every window.
+/// Bounds of a CGWindowList entry, top-left origin. Values bridge as NSNumber;
+/// casting to [String: CGFloat] silently yields nil.
 func windowRect(_ info: [String: Any]) -> CGRect? {
     guard let b = info[kCGWindowBounds as String] as? [String: Any],
         let x = (b["X"] as? NSNumber)?.doubleValue,

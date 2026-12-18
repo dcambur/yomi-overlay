@@ -1,10 +1,6 @@
 #!/bin/bash
-# The helper's commands that golden.sh cannot cover. Needs a built bin/yomi.
-#
-# golden.sh needs test/gt/ (~200 MB, gitignored) AND is machine-local: Vision's
-# model version differs between macOS releases, so a byte-exact baseline recorded
-# on a laptop cannot be reproduced on a runner. These need no corpus and no
-# permission, and they are where the multi-line string literals live.
+# Helper commands golden.sh cannot cover, runnable on CI: no corpus, no permission.
+# Needs a built bin/yomi.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

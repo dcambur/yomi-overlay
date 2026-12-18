@@ -1,24 +1,5 @@
-// Building the lookup index from Yomitan dictionary archives.
-//
-// This runs inside the app so that a user can add a dictionary they own from
-// the Settings window — including the commercial monolinguals, which cannot be
-// redistributed and therefore cannot ship with the app. It replaces the Python
-// builder that used to be the only way in, and which needed a checkout and an
-// interpreter macOS has not shipped since 12.3.
-//
-// *** It stores the glossary STRUCTURE, not flattened text. ***
-//
-// The Python flattened structured content into sense strings at index time, per
-// what was ARCHITECTURE section 8, and taught itself the shape of each
-// dictionary it was given: JMdict sense nodes, 三省堂 語義/語釈, the plain-text
-// line formats. That works for dictionaries someone has taught it and degrades
-// to a permissive walk for everything else — the walk that yields 「き」「ぞく」
-// 「［」 as three senses. Since the whole point here is a dictionary nobody
-// anticipated, the structure is kept and rendered at display time instead, the
-// way Yomitan itself does it.
-//
-// Plain-string glossaries (明鏡, 旺文社, 実用, DOJG, どんなとき ship one string
-// per entry) are stored as they are and split at render time.
+// Builds the SQLite lookup index from Yomitan dictionary archives.
+// Glossaries are stored as structured JSON and rendered at display time.
 
 const fs = require('fs');
 const path = require('path');
@@ -27,16 +8,12 @@ const zlib = require('zlib');
 const { DatabaseSync } = require('node:sqlite');
 const zip = require('./zip.js');
 
-// Priority order for dictionaries we know, which is also the order senses
-// appear in the popup. Anything else a user imports is appended, identified by
-// the banks it contains rather than by name — see classify().
+// Known dictionaries in popup priority order; anything else is appended.
 const KNOWN_ORDER = [
   'jitendex-yomitan.zip', 'mono-sankoku8.zip', 'mono-meikyo2.zip',
   'mono-oukoku11.zip', 'mono-jitsuyou.zip', 'gram-dojg.zip', 'gram-donna.zip',
   'kty-ja-ja.zip', 'JMnedict.zip', 'KANJIDIC_english.zip',
 ];
-// lookup.js gates its single-kanji fallback on the label "KANJIDIC", so that
-// name has to survive into the manifest unchanged.
 const KNOWN_LABELS = {
   'jitendex-yomitan.zip': 'Jitendex',
   'JMnedict.zip': 'Names',
@@ -50,15 +27,8 @@ const KNOWN_LABELS = {
   'KANJIDIC_english.zip': 'KANJIDIC',
 };
 
-// Glossaries live in their own table, deflated, and terms point at them.
-//
-// Both halves were measured on the full twelve-dictionary set. Every entry is
-// indexed under its surface form AND its reading, so storing the glossary on
-// the row duplicated it: 1,068 MB of glossary across 2,005,802 rows, of which
-// only 463 MB was distinct. Structured content is also repetitive JSON, and
-// deflates to about 35% of itself. Verbatim structure cost 1,670 MB against
-// the old flattened index's 322 MB, which is not a trade worth making on a
-// user's disk.
+// Glossaries live in their own table, deflated and deduplicated: each entry is
+// indexed under both surface form and reading, which doubled them on the row.
 const SCHEMA = `
   PRAGMA journal_mode = OFF;
   PRAGMA synchronous = OFF;
@@ -73,14 +43,7 @@ const SCHEMA = `
   CREATE TABLE pitch (term TEXT, reading TEXT, position INT, dict TEXT);
 `;
 
-/**
- * What a dictionary is called in the `dict`/`source` columns.
- *
- * Frequency and pitch sources are named by the leading part of their filename
- * rather than by a display label, because their archives carry versions and
- * dates in the name. Removal has to derive the same string the build did, so
- * both go through here.
- */
+/** The `dict`/`source` name; frequency and pitch files carry versions, so use the prefix. */
 function freqLabel(file) {
   return file.replace(/\.zip$/i, '').split('_')[0];
 }
@@ -90,12 +53,7 @@ function banks(z, prefix) {
   return z.names().filter((n) => n.startsWith(prefix)).sort();
 }
 
-/**
- * What kind of dictionary an archive is, and what it calls itself.
- *
- * Frequency and pitch banks share a filename prefix; the kind is the second
- * element of each record, so it has to be read rather than inferred.
- */
+/** What kind of dictionary an archive is, and what it calls itself. */
 function classify(zipPath) {
   let z;
   try {
@@ -103,12 +61,7 @@ function classify(zipPath) {
   } catch (e) {
     return { kind: null, title: '', error: e.message };
   }
-  // The handle belongs to this function, and this function closes it. It used
-  // to be handed back in the result, where no caller ever wanted it, so every
-  // call leaked an open file: installed() classifies every archive and runs on
-  // each settings render — measured at 133 descriptors after twelve calls,
-  // which ends at EMFILE, and a process that cannot open a file cannot read a
-  // dictionary or spawn the capture helper.
+  // Always closed here: installed() classifies every archive on each settings render.
   try {
     return describe(z);
   } finally {
@@ -123,19 +76,15 @@ function describe(z) {
   try {
     title = String(z.readJSON('index.json').title || '').trim();
   } catch { /* no index.json */ }
-  // The bank count travels with the kind: it is the only measure of how much
-  // work an archive is that can be had before doing the work, and progress
-  // reported per ARCHIVE is no progress at all when there is one of them.
+  // The bank count is returned so progress can be reported per bank.
   const kanjiBanks = banks(z, 'kanji_bank');
   if (kanjiBanks.length) return { kind: 'kanji', title, banks: kanjiBanks.length };
   const termBanks = banks(z, 'term_bank');
   if (termBanks.length) return { kind: 'term', title, banks: termBanks.length };
   const metas = banks(z, 'term_meta_bank');
   if (metas.length) {
-    // The kind is the second field of each record, and the first few are
-    // enough — reading the whole bank to find out cost 900 ms on a frequency
-    // list with a million records in it. A prefix is not valid JSON, so this
-    // looks for the tag rather than parsing.
+    // The kind is each record's second field. Read only a prefix (full read ~900 ms)
+    // and search for the tag, since a prefix is not valid JSON.
     const head = z.readPrefix(metas[0], 64 * 1024).toString('utf8');
     const pitch = head.indexOf('"pitch"');
     const freq = head.indexOf('"freq"');
@@ -173,11 +122,7 @@ function discover(dir) {
   return { ...found, labels, banks: banked };
 }
 
-/**
- * Term banks. Stores the glossary field VERBATIM — that is the whole point of
- * this file. Entries are indexed under both surface form and reading so that
- * kana-only text and kanji text both resolve.
- */
+// Stores the glossary as-is, indexed under both surface form and reading.
 function loadTerms(zipPath, db, dict, insert, glossary, onBank = () => {}) {
   const z = zip.open(zipPath);
   try {
@@ -204,14 +149,7 @@ function readTerms(z, dict, insert, glossary, onBank) {
   return entries;
 }
 
-/**
- * Hands out one id per distinct glossary, deflating as it goes.
- *
- * Keyed by digest rather than by the JSON itself: holding a million glossary
- * strings to compare against would cost the 463 MB this exists to avoid. SHA-1
- * over a million items has no realistic collision, and a collision would show
- * as one entry displaying another's senses rather than as corruption.
- */
+// One id per distinct glossary, keyed by SHA-1 so the JSON need not be held in memory.
 function glossaryTable(db) {
   const insert = db.prepare('INSERT INTO glosses (h, blob) VALUES (?,?)');
   const seen = new Map();
@@ -313,14 +251,7 @@ function readFreq(z, onBank) {
   return freq;
 }
 
-/**
- * Build `outPath` from every archive in `dictsDir`.
- *
- * Always a full rebuild rather than a merge: frequency ordering is global, so
- * adding one dictionary changes how senses from the others rank. Imports are
- * rare and a rebuild is minutes; a merge that silently left the ranking stale
- * would be wrong every time after the first.
- */
+// Full rebuild into a temp file; frequency ordering is global, so no merging.
 function build(dictsDir, outPath, onProgress = () => {}) {
   const tmp = outPath + '.building';
   fs.rmSync(tmp, { force: true });
@@ -328,8 +259,7 @@ function build(dictsDir, outPath, onProgress = () => {}) {
   try {
     return buildInto(tmp, dictsDir, outPath, onProgress);
   } finally {
-    // Nothing is left here by a build that worked. A half-built index answers
-    // nothing, and when the disk filled up it is what is filling it.
+    // Never leave a half-built index behind, e.g. after the disk filled up.
     for (const left of [tmp, tmp + '-journal']) fs.rmSync(left, { force: true });
   }
 }
@@ -348,16 +278,12 @@ function buildInto(tmp, dictsDir, outPath, onProgress) {
   const insPitch = db.prepare('INSERT INTO pitch VALUES (?,?,?,?)');
   const insFreq = db.prepare('INSERT INTO freq VALUES (?,?,?)');
 
-  // Bank files, not archives. Progress per archive told the user nothing in
-  // the case that matters — installing ONE dictionary, where the only report
-  // available is "starting the single thing", which the popup drew as a full
-  // bar before any work had happened. A dictionary is many bank files and each
-  // is a comparable slice of the work, so they are the unit.
+  // Progress is counted in bank files, so a single dictionary still shows progress.
   const banked = sources.banks || new Map();
   const all = [...sources.term, ...sources.kanji, ...sources.pitch, ...sources.freq];
   const total = all.reduce((n, name) => n + (banked.get(name) || 1), 0);
   let done = 0;
-  // `done` counts FINISHED banks, so the first report is 0 of n, not 1 of 1.
+  // `done` counts finished banks, so the first report is 0 of n.
   const tick = (name) => () => onProgress({ name, done: ++done, total });
   const step = (name) => onProgress({ name, done, total });
 
@@ -385,10 +311,7 @@ function buildInto(tmp, dictsDir, outPath, onProgress) {
     counts[name] = loadPitch(path.join(dictsDir, name), db, insPitch, label,
                              tick(name));
     db.exec('COMMIT');
-    // Listed like the rest. A pitch or frequency dictionary does not put
-    // senses in the popup, so its position changes nothing — but leaving it
-    // out of the manifest left it out of the settings list too, with no way to
-    // see it was installed or to take it out again.
+    // Listed so it shows in settings and can be removed, though it adds no senses.
     if (counts[name]) labels.push(label);
   }
   for (const name of sources.freq) {
@@ -404,9 +327,7 @@ function buildInto(tmp, dictsDir, outPath, onProgress) {
 
   onProgress({ name: 'building index', done: total, total });
   db.exec('CREATE INDEX idx_terms_key ON terms(key)');
-  // Removing a dictionary deletes its terms and then any glossary nothing
-  // points at any more. Unindexed that anti-join took 4,192 ms on a 2-million
-  // row index; with this it is 1,665 ms, and the index costs 580 ms to build.
+  // Speeds up the orphan-glossary delete when pruning (~4.2 s -> 1.7 s).
   db.exec('CREATE INDEX idx_terms_gloss ON terms(gloss)');
   db.exec('CREATE INDEX idx_freq_term ON freq(term)');
   db.exec('CREATE INDEX idx_pitch_term ON pitch(term)');
@@ -416,8 +337,7 @@ function buildInto(tmp, dictsDir, outPath, onProgress) {
   db.exec('VACUUM');
   db.close();
 
-  // Into place only once it is complete: a half-written index that replaced a
-  // working one would break lookups until the next successful import.
+  // Renamed only once complete, so a failed build never replaces a working index.
   fs.renameSync(tmp, outPath);
   fs.writeFileSync(path.join(path.dirname(outPath), 'dictionaries.json'),
                    JSON.stringify(labels, null, 2) + '\n');

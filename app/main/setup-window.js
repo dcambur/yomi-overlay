@@ -1,6 +1,5 @@
-// Setup: the steps between a fresh install and the first lookup — permission,
-// dictionary, window, and Anki for who wants it. It opens by itself only while
-// something the app cannot work without is missing, and picks up at that step.
+// Setup: permission, dictionary, window and optional Anki. Opens by itself only
+// while something required is missing.
 
 const path = require('path');
 const { SETUP_DIR } = require('../paths.js');

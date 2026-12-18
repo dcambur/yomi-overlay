@@ -10,11 +10,8 @@ const win = appWindow({
   options: { width: 560, height: 520, title: 'Overlay Settings' },
 });
 
-/**
- * Open the window, or bring it forward. `tab` names the tab to show; it is
- * only honoured as a string, because the tray and app.on('activate') call
- * this with an event or a menu item as the first argument.
- */
+// `tab` is honoured only as a string: the tray and 'activate' pass an event
+// or menu item here.
 function openSettings(tab) {
   const show = typeof tab === 'string' ? tab : null;
   const opened = win.open(show ? { tab: show } : undefined);

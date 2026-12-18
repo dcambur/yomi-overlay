@@ -1,20 +1,5 @@
-// Rendering structured content, checked against the thing it replaced.
-//
-// The old builder flattened each glossary to sense strings when it indexed,
-// and did it with per-dictionary knowledge that took real work to get right.
-// That text is therefore an oracle: whatever it displayed, the renderer that
-// replaced it must still display. If a sense the old index showed is missing
-// from the new rendering, the redesign lost something a reader used to see.
-//
-// Deterministic by construction: every key, in key order, out of dictionaries
-// generated for this test — so a failure is reproducible and a pass means the
-// same thing on every machine.
-//
-// The oracle is the old flattener ITSELF, run over those dictionaries
-// (fixtures/legacy-index.js), not a transcript of what it once printed. That
-// also covers more than the old comparison did: the flattener has a separate
-// path per glossary shape, and the fixtures carry all four, where any single
-// real dictionary exercises one.
+// Rendering structured content, checked against the old flattener's text as an
+// oracle (run live via fixtures/legacy-index.js): no word it showed may be lost.
 
 const test = require('node:test');
 const assert = require('node:assert');
@@ -32,43 +17,23 @@ const legacy = require('../fixtures/legacy-index.js');
 const ENTRIES = 25;
 const SHAPES = ['jmdict', 'mono', 'plain', 'sc'];
 
-// The module is a browser IIFE hanging itself off window; give it one.
+// The module is a browser IIFE on window; give it one.
 global.window = global.window || {};
 require(path.join(ROOT, 'app/renderer/structured.js'));
 const { textOf } = global.window.structured;
 
 /**
- * Comparable form: letters and decimal digits only, from BOTH sides.
- *
- * \p{Nd} rather than \p{N} on purpose, so ①②ⓐ go too. The old builder read a
- * sense number out of the node's listStyleType and inlined it as text; the
- * renderer sets it as CSS and lets the browser draw the marker, so it is
- * correctly absent from textContent. Jitendex's Ε and Ω are where that shows.
- *
- * The assertion is that no WORDS were lost, and markers are not words. The old
- * builder synthesised its own sense numbering while flattening; the renderer
- * shows whatever the dictionary itself printed, so the two legitimately differ
- * on ○ in 三省堂 (ⓑ where the dictionary says ⓐ) and on 明鏡's ◆ and → leaders.
- * Stripping punctuation from both sides leaves exactly the claim worth making:
- * every character a reader could read is still there, in order.
+ * Comparable form: letters and decimal digits only, from both sides. Sense markers
+ * (①②ⓐ, ◆, →) differ between the two legitimately and are not words.
  */
 const norm = (s) => String(s).replace(/[^\p{L}\p{Nd}]/gu, '');
 
 /**
- * Is every character of `needle` present in `hay`, in order?
- *
- * Subsequence, not substring, because the new rendering legitimately carries
- * MORE than the old one did. The old flattener dropped the bracketed headword
- * 三省堂 prints between a sense number and its text — it stored 「① 円の形」
- * where the dictionary reads 「①［円］円の形」 — so the old text is interleaved
- * inside the new, not contained in it. Requiring order still catches text that
- * genuinely went missing, which is the whole question.
+ * Is every character of `needle` in `hay`, in order? The new rendering carries
+ * more (e.g. 三省堂's ［円］ headword), so the old text is interleaved, not contained.
  */
 function subsequence(needle, hay) {
-  // By code point on BOTH sides. Indexing a string gives UTF-16 code units, so
-  // comparing an iterated character against needle[i] never matches anything
-  // outside the BMP — 明鏡 defines あいくち with 𠤎 (U+2090E), which is exactly
-  // the character that caught this.
+  // By code point, so characters outside the BMP (明鏡's 𠤎) still match.
   const want = Array.from(needle);
   let i = 0;
   for (const ch of hay) {
@@ -136,8 +101,7 @@ test('structured rendering keeps every sense the old index showed', {
   }
 
   await t.test('the comparison actually compared something', () => {
-    // One sense line per entry per dictionary, and both the surface form and
-    // the reading are indexed — so each entry is reached twice.
+    // Surface form and reading are both indexed, so each entry is reached twice.
     assert.strictEqual(senses, SHAPES.length * ENTRIES * 2,
                        'every sense of every fixture was compared');
   });

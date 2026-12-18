@@ -1,18 +1,5 @@
-// Dictionary work happens one at a time, in the order it was asked for.
-//
-// Every one of these jobs ends up writing index.db — a download rebuilds it, a
-// removal prunes it, an import rebuilds it — and two at once would race over
-// one file: a rebuild writes index.db.building and moves it into place while a
-// prune has the same database open.
-//
-// The settings window used to enforce that by refusing to start anything while
-// something ran, which is not enforcement at all (a second window, or the main
-// process's own rebuild, would sail past it) and which made "Import a .zip you
-// own…" a button that looked clickable and did nothing.
-//
-// This pins the property the queue exists for — no overlap, order preserved,
-// one failure does not take the rest with it — against the queue ipc.js
-// actually uses, with no Electron window needed to host it.
+// Dictionary jobs run one at a time, in order: each writes index.db, and two at
+// once would race. Tests the queue ipc.js uses, with no Electron window.
 
 const test = require('node:test');
 const assert = require('node:assert');
@@ -34,8 +21,7 @@ function timed(log, name, ms, fail = false) {
 test('two jobs never overlap', async () => {
   const log = [];
   const enqueue = createQueue();
-  // The second is deliberately quicker: without a queue it would finish first
-  // and its "end" would land inside the first one's window.
+  // The second is quicker: without a queue it would end inside the first.
   await Promise.all([
     enqueue('a', timed(log, 'a', 40)),
     enqueue('b', timed(log, 'b', 5)),
@@ -69,8 +55,7 @@ test('a job that has to wait is told so, and only then', async () => {
     enqueue('first', timed([], 'first', 20)),
     enqueue('second', timed([], 'second', 5)),
   ]);
-  // The first had nothing in front of it; the second did. Without this the row
-  // sits inert with no explanation until its turn comes.
+  // Only the second is reported queued, so its row is not left inert.
   assert.deepStrictEqual(events.filter((e) => e.phase === 'queued'),
                          [{ job: 'second', phase: 'queued' }]);
 });
@@ -92,8 +77,7 @@ test('every progress event says which job it belongs to', async () => {
     report({ phase: 'downloading', got: 1, total: 2 });
     report({ phase: 'indexing', done: 0, total: 4 });
   });
-  // With a queue the window can no longer assume that whatever is happening is
-  // the thing it last clicked, so an unlabelled event has no row to go to.
+  // With a queue, an unlabelled event has no row to go to.
   assert.deepStrictEqual(events.map((e) => e.job), ['Jitendex', 'Jitendex']);
   assert.deepStrictEqual(events.map((e) => e.phase), ['downloading', 'indexing']);
 });

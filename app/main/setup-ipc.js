@@ -1,6 +1,5 @@
-// What the setup window can ask for. Like ipc.js, payloads are checked here and
-// nowhere later; what setup shares with Settings — saving the window, importing
-// a file, installing Lapis — stays on ipc.js's own channels.
+// What the setup window can ask for. Channels shared with Settings stay in
+// ipc.js.
 
 const { app, ipcMain, shell } = require('electron');
 const { OCR_BIN } = require('../paths.js');
@@ -11,10 +10,8 @@ const permissions = require('./permissions.js');
 const { closeSetup, sendSetup } = require('./setup-window.js');
 const { listApps } = require('./window-list.js');
 
-/**
- * `jobs` is what the dictionary queue is doing, by job; `fetchDictionaries(job,
- * ids)` queues downloads that share one index build.
- */
+// `jobs` is the dictionary queue's progress by job; fetchDictionaries queues
+// downloads that share one index build.
 function registerSetup({ anki, jobs, fetchDictionaries }) {
   const desktop = createAnkiApp({
     helper: OCR_BIN, report: (p) => sendSetup('setup:anki-progress', p),
@@ -44,8 +41,7 @@ function registerSetup({ anki, jobs, fetchDictionaries }) {
   ipcMain.handle('setup:dictionaries', (_e, wanted) => {
     if (!Array.isArray(wanted) || wanted.length > 16) return { ok: false };
     const ids = dictionaries.CATALOGUE.map((c) => c.id).filter((id) => wanted.includes(id));
-    // Jitendex by itself and first: lookups work from the moment it is indexed,
-    // and the rest follow without holding that up.
+    // Jitendex alone and first, so lookups work as soon as it is indexed.
     const first = ids.filter((id) => id === 'jitendex');
     const rest = ids.filter((id) => id !== 'jitendex');
     if (first.length) fetchDictionaries('Jitendex', first);

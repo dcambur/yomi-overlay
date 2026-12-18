@@ -28,7 +28,7 @@ function listWindows() {
   });
 }
 
-const icons = new Map();          // app path -> its icon as a data: URL
+const icons = new Map();          // app path -> icon data: URL
 
 async function iconOf(path) {
   if (!path) return '';
@@ -41,11 +41,8 @@ async function iconOf(path) {
   return icons.get(path);
 }
 
-/**
- * The apps to read in, for setup: one entry each, with the window on screen
- * first. Following an app survives closing the book; pinning one of its windows
- * does not, so that stays a choice in Settings.
- */
+// One entry per app, for setup. Following an app survives closing the book;
+// pinning a window does not, so that stays in Settings.
 async function listApps() {
   const byApp = new Map();
   for (const w of await listWindows()) {

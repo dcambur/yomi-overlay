@@ -1,10 +1,5 @@
-// The sentence slice behind the Anki card (app/renderer/sentence.js).
-//
-// Runs the renderer file in plain node: it is a classic script that hangs one
-// namespace on `window`, so a stand-in window is all it needs. The pages are
-// the captured payloads the renderer suite already uses — real OCR of real
-// pages, one vertical novel page and one horizontal — not lines written to
-// agree with the slicer.
+// The sentence slice behind the Anki card (app/renderer/sentence.js), run in plain
+// node on real OCR payloads of one vertical and one horizontal page.
 
 const { test } = require('node:test');
 const assert = require('node:assert');
@@ -93,7 +88,7 @@ function hline(text, x, y, size = 24) {
 
 test('a heading column is not the start of the sentence below it', () => {
   // page-a: 第1章 綵月宮 / 第1話 プロローグ / 一体どうなってるんだ……。 — the
-  // headings have no 。 and a plain walk read all three as one sentence.
+  // headings have no 。 but must not merge with the sentence.
   const [li, ci] = find(A, '一体');
   const s = around(A.lines, li, ci, true);
   assert.strictEqual(s.text, '一体どうなってるんだ・・・・・・。');
@@ -102,7 +97,7 @@ test('a heading column is not the start of the sentence below it', () => {
 });
 
 test('a metadata row is its own block; the next title does not inherit it', () => {
-  // The syosetu ranking that sent author + stars + tags + date + next title.
+  // A syosetu ranking line: author, stars, tags, date, next title.
   const lines = [
     hline('転移したら山の中だった。', 100, 100),
     hline('選びました。／じゃがバター', 100, 130),

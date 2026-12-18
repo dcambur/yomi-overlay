@@ -1,33 +1,11 @@
-// The entire contents of the .app bundle. Deliberately tiny and deliberately
-// stable.
-//
-// Why this exists: the bundle is signed ad-hoc, so its designated requirement
-// is a bare cdhash of the binary —
-//
-//     designated => cdhash H"749fab8e41c3c56c6de224e4e721d52b1f12146a"
-//
-// TCC keys Screen Recording on that requirement, so every
-// repackage produces a different identity and macOS correctly treats it as a
-// brand-new app that has never been granted anything. Signing with a stable
-// certificate fixes the identity; keeping the bundle byte-identical across code
-// changes means we rarely have to repackage at all.
-//
-// So a development bundle holds only this file, and the real main process is
-// loaded from the project directory — the same place index.db, dicts/ and yomi
-// are already read from (see paths.js). Editing main.js, index.html or
-// lookup.js then needs nothing but a restart of the app.
-//
-// Repackage only when this file, extend.plist, or the Electron version changes.
-//
-// A RELEASE bundle also carries a copy of the app and the helper in
-// Contents/Resources (tools/build-release.sh), and runs only that copy.
+// The whole .app bundle: a loader for main.js in the project directory. Keep it
+// stable; the ad-hoc signature (and Screen Recording grant) changes on repackage.
 
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-// A pointer file means moving the project needs no rebuild either — just edit
-// this one line of text.
+// Moving the project means editing this one-line file, not rebuilding.
 const POINTER = path.join(
   os.homedir(), 'Library', 'Application Support', 'Yomi Overlay', 'project-path');
 
@@ -55,9 +33,7 @@ function resolveProjectDir() {
 const dir = resolveProjectDir();
 
 if (!dir) {
-  // Nothing to load. Say exactly what is missing and where it was looked for,
-  // rather than dying with a stack trace no one will ever see — the app is
-  // LSUIElement, launched from Spotlight, with no terminal attached.
+  // No terminal is attached, so explain in a dialog rather than a stack trace.
   const { app, dialog } = require('electron');
   const detail =
     'Looked for main.js in:\n' +
@@ -77,6 +53,6 @@ if (!dir) {
     app.quit();
   });
 } else {
-  process.env.YOMI_OVERLAY_DIR = dir;   // so the loaded code can find its own home
+  process.env.YOMI_OVERLAY_DIR = dir;
   require(path.join(dir, 'main.js'));
 }

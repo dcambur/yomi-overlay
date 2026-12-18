@@ -5,75 +5,41 @@ const fs = require('fs');
 const path = require('path');
 
 const { ASSET_DIR, USER_DIR } = require('../paths.js');
-// Settings are the user's and get written; the manifest ships with the index
-// that produced it. In a checkout both are data/ and this is a distinction
-// without a difference — in a release build the bundle is signed and read-only.
 const CONFIG_PATH = path.join(USER_DIR, 'config.json');
-// The manifest belongs to whichever index is actually being read, and
-// lookup.js prefers the user's own over the bundled one — so this has to agree
-// with it, or the settings window lists the dictionaries from a bundle that is
-// no longer the one answering lookups.
+// Must match lookup.js, which prefers the user's own index over the bundled one.
 const USER_MANIFEST = path.join(USER_DIR, 'dictionaries.json');
 const MANIFEST_PATH = fs.existsSync(USER_MANIFEST)
   ? USER_MANIFEST : path.join(ASSET_DIR, 'dictionaries.json');
 
-// How a lookup is triggered.
-//   modifier: which key must be held — Shift collides with shift-click and some
-//             IME candidate selection, so it has to be changeable.
-//   mode:     'hold'  — modifier + point (Yomitan/10ten muscle memory)
-//             'hover' — no key; look up after dwelling on a glyph. Good for
-//                       dense scanning, tiring for casual reading; both exist
-//                       in Yomitan, so offer both rather than picking for the user.
+// mode 'hold' is modifier + point; 'hover' looks up after dwelling on a glyph.
 const DEFAULT_TRIGGER = { modifier: 'shift', mode: 'hold', hoverDelayMs: 250 };
 
-// Anki, through the AnkiConnect add-on (docs/ANKI.md). Off until a deck is
-// chosen: the popup draws its card marks only while this is on. `url` and
-// `key` are the add-on's own defaults — edit-and-restart keys for an
-// AnkiConnect that was moved or locked with an API key.
+// Off until a deck is chosen. `url` and `key` are AnkiConnect's own defaults.
 const DEFAULT_ANKI = {
   enabled: false, deck: null, tags: ['yomi-overlay'], picture: true,
   url: 'http://127.0.0.1:8765', key: null,
 };
 
 const DEFAULTS = {
-  // Until a target is chosen (targetChosen) or put off (windowLater), setup
-  // opens at launch.
-  // `app` is the target's name, set only for an app that has no bundle id — a
-  // CrossOver .exe is a bare executable — and yomi follows it with --app.
+  // `app` is set only for a target with no bundle id (e.g. a CrossOver .exe).
   target: { bundle: 'com.amazon.Lassen', app: null, windowId: null, label: 'Amazon Kindle' },
   windowLater: false,
   interval: 0.6,
   trigger: DEFAULT_TRIGGER,
-  // Which recognizer yomi uses: 'auto' prefers Live Text (private
-  // VisionKit — reads tategaki natively) and degrades to Vision on failure;
-  // 'vision' is the one-line revert (INTEGRATION.md Phase 1).
+  // 'auto' prefers Live Text (reads tategaki natively) and falls back to Vision.
   engine: 'auto',
-  // Temporal voting (Phase 2): re-OCR a static page up to `passes` times
-  // (every `everyN`th unchanged capture) and majority-vote per character.
-  // passes: 1 disables.
+  // Re-OCR a static page up to `passes` times and vote per character; 1 disables.
   voting: { passes: 3, everyN: 2 },
-  // Dictionary images. On, because a dictionary that ships them means
-  // them; off for a reader who wants the popup to stay text.
   images: true,
   anki: DEFAULT_ANKI,
 };
 
 let cached = null;
-// What the user has chosen: config.json as read, and as written. Kept apart
-// from `cached`, which fills in DEFAULTS, because a save used to write those
-// too — and a default written out is frozen for that install: a later version
-// that changes it (the documented `engine: 'vision'` revert included) never
-// reaches it.
+// config.json as written, without DEFAULTS, so a later default change still
+// reaches this install.
 let chosen = {};
 
-/**
- * The dictionaries actually present in index.db, in build order.
- *
- * The index builder writes this alongside the index. It is the only list: a
- * hardcoded one meant a dictionary the user dropped into dicts/ was indexed
- * and queryable but absent from the settings window, so it could be neither
- * hidden nor reordered.
- */
+/** The dictionaries in index.db, in build order, from the builder's manifest. */
 function knownDictionaries() {
   try {
     const list = JSON.parse(fs.readFileSync(manifestPath(), 'utf8'));
@@ -82,9 +48,8 @@ function knownDictionaries() {
       : [];
     return names.map(name => ({ name, enabled: true }));
   } catch { /* no index has been built on this machine yet */ }
-  // null, not []: "there is no manifest" and "the manifest is empty" mean
-  // different things. The first must leave a pre-manifest install's own list
-  // alone; the second means every dictionary really has been removed.
+  // null means no manifest, which must leave the saved list alone; [] means
+  // every dictionary was removed.
   return null;
 }
 
@@ -94,30 +59,24 @@ function load() {
   try {
     const raw = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'));
     chosen = raw;
-    // The saved list carries the user's order and which are switched off. The
-    // manifest says what the index actually holds. Keep the first, bounded by
-    // the second: dictionaries added since appear, and a dictionary that has
-    // been REMOVED stops being listed — it used to sit in the priority list
-    // for ever, still reorderable, answering nothing.
+    // Keep the user's order and switches, bounded by what the index holds.
     const saved = raw.dictionaries || [];
     let merged;
     if (known === null) {
-      merged = [...saved];              // no manifest: nothing to bound it by
+      merged = [...saved];
     } else {
       const inIndex = new Set(known.map(d => d.name));
       const have = new Set(saved.map(d => d.name));
       merged = saved.filter(d => inIndex.has(d.name));
       for (const d of known) if (!have.has(d.name)) merged.push({ ...d });
     }
-    // Merge trigger too: a config written before this setting existed has no
-    // `trigger` key, and spreading `raw` over DEFAULTS would leave it undefined
-    // for every consumer rather than falling back.
+    // Older configs may lack these keys entirely.
     cached = { ...DEFAULTS, ...raw, dictionaries: merged,
                trigger: { ...DEFAULT_TRIGGER, ...(raw.trigger || {}) },
                anki: { ...DEFAULT_ANKI, ...(raw.anki || {}) } };
   } catch (e) {
-    // No file is a first run. One that does not parse still holds the user's
-    // choices, and the next save writes over it.
+    // No file is a first run. A file that won't parse is kept as .bad, since
+    // the next save writes over it.
     if (e.code !== 'ENOENT') {
       console.error(`[config] ${CONFIG_PATH} cannot be read (${e.message}); using defaults`);
       try {
@@ -132,16 +91,8 @@ function load() {
 }
 
 
-// Values that reach the capture child's argv, clamped where the schema lives.
-//
-// spawn() is called with an argv ARRAY and no shell, so nothing here can be
-// injected into a command line. This is about keeping a malformed setting from
-// producing a child that fails in a confusing way — a windowId of "abc"
-// becomes --window abc, and yomi exits with a usage error the user then has to
-// trace back to a settings field.
-//
-// Unknown keys pass through untouched: the settings window is allowed to grow
-// without this function having to know about it first.
+// Clamps settings so a bad value can't make the capture child fail confusingly.
+// Unknown keys pass through untouched.
 const MODIFIERS = new Set(['shift', 'control', 'option', 'command']);
 const MODES = new Set(['hold', 'hover']);
 const ENGINES = new Set(['auto', 'vision', 'livetext']);
@@ -202,8 +153,7 @@ function save(next) {
   const written = { ...chosen, ...sanitize(next, current) };
   // A release install writes to Application Support, which may not exist yet.
   fs.mkdirSync(path.dirname(CONFIG_PATH), { recursive: true });
-  // Write-then-rename: a crash partway through a direct write leaves unparseable
-  // JSON, and load() silently falls back to defaults — losing the user's target.
+  // Write-then-rename, so a crash mid-write can't lose the user's settings.
   const tmp = CONFIG_PATH + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(written, null, 2));
   fs.renameSync(tmp, CONFIG_PATH);
@@ -217,13 +167,13 @@ function targetChosen() {
   return !!chosen.target;
 }
 
-/** Ordered list of enabled dictionary names — the popup's display priority. */
+/** Enabled dictionary names, in the popup's display priority. */
 function enabledDictionaries() {
   return load().dictionaries.filter(d => d.enabled).map(d => d.name);
 }
 
-// Arguments selecting the capture target for yomi. A pinned window goes with
-// its app: the id dies with the window, so alone it never matches a reopened one.
+// A pinned window goes with its app: the id dies with the window, so alone it
+// never matches a reopened one.
 function targetArgs() {
   const t = load().target || {};
   const app = t.bundle ? ['--bundle', t.bundle] : t.app ? ['--app', t.app] : [];
@@ -240,20 +190,13 @@ function anki() {
   return { ...DEFAULT_ANKI, ...(load().anki || {}) };
 }
 
-/**
- * Forget the cached settings so the next load() re-reads the manifest.
- *
- * Importing a dictionary rewrites dictionaries.json, and load() merges that
- * into the user's list — but only once, at startup. Without this the settings
- * window keeps showing the dictionaries that existed when the app launched,
- * and a freshly imported one is invisible until a restart.
- */
+/** Drops the cache so an imported dictionary shows without a restart. */
 function refreshDictionaries() {
   cached = null;
   return load();
 }
 
-/** Where the manifest is being read from right now. Diagnostics and tests. */
+/** Where the manifest is read from right now. */
 function manifestPath() {
   return fs.existsSync(USER_MANIFEST) ? USER_MANIFEST : MANIFEST_PATH;
 }

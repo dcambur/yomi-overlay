@@ -4,15 +4,9 @@ import CoreGraphics
 import Foundation
 import ImageIO
 
-/// Recognizes a file. Needs no permission and no ScreenCaptureKit session,
-/// so it runs while the overlay is up — a one-shot capture would stall on
-/// the concurrent SCK session. This is what the CER harness and the
-/// golden-master suite drive.
+/// Recognizes a file. No permission or SCK session needed, so it runs while the
+/// overlay is up; test harnesses drive this.
 func runImageCommand(_ opts: Options, path imgPath: String) async -> Never {
-    // File mode: recognize a PNG from disk. Needs no permission and
-    // no ScreenCaptureKit session, so it runs while the overlay is
-    // up (a one-shot *capture* would stall on the concurrent SCK
-    // session — this path deliberately never opens one).
     guard
         let src = CGImageSourceCreateWithURL(
             URL(fileURLWithPath: imgPath) as CFURL, nil),
@@ -22,9 +16,7 @@ func runImageCommand(_ opts: Options, path imgPath: String) async -> Never {
             "cannot read image: \(imgPath)\n".data(using: .utf8)!)
         exit(1)
     }
-    // Region == window == image bounds: normalised boxes scale
-    // straight to pixel coordinates, origin top-left. There is no
-    // screen involved, so pixels are the coordinate system.
+    // No screen involved: region, window and image bounds are all the same.
     let bounds = CGRect(
         x: 0, y: 0,
         width: image.width, height: image.height)

@@ -1,13 +1,5 @@
-// Removing a dictionary by deleting its rows, not by rebuilding around it.
-//
-// The claim is equivalence: an index with a dictionary pruned out must hold
-// exactly what an index built without that dictionary holds. That is checkable
-// directly — build both and compare — and it is the only thing that justifies
-// not rebuilding, which used to take ~80 seconds against ~2.6 here.
-//
-// The old justification for rebuilding ("frequency ordering is global") was
-// wrong: frequency rows carry the source they came from, so one dictionary's
-// removal cannot disturb another's ranking.
+// Removing a dictionary by deleting its rows: the pruned index must hold exactly
+// what an index built without it holds. Frequency rows carry their source, so this is safe.
 
 const test = require('node:test');
 const assert = require('node:assert');
@@ -26,12 +18,10 @@ const { build } = require(path.join(ROOT, 'app/main/index-builder.js'));
 assert.ok(dictionaries.DICTS_DIR.startsWith(process.env.YOMI_USER_DIR),
           `refusing to run: would write to ${dictionaries.DICTS_DIR}`);
 
-// A term dictionary to remove, another to leave behind, a kanji dictionary and
-// a frequency list — so the comparison covers a removal with neighbours either
-// side of it and a freq source that must survive untouched.
+// A term dictionary to remove, one to keep, a kanji dictionary and a frequency
+// list that must survive untouched.
 const SRC = fs.mkdtempSync(path.join(os.tmpdir(), 'yomi-src-'));
-// Big enough that its rows span many database pages: reclaiming space is only
-// observable when there is a page's worth to reclaim.
+// Big enough to span many pages: reclaimed space only shows with a page's worth.
 mk.termDictionary(path.join(SRC, 'drop.zip'), { title: 'Drop', entries: 3000 });
 mk.termDictionary(path.join(SRC, 'keep.zip'), { title: 'Keep', entries: 10 });
 mk.kanjiDictionary(path.join(SRC, 'kanji.zip'), { title: 'Kanji' });
@@ -121,10 +111,8 @@ test('pruning a dictionary equals never having built it', async (t) => {
   });
 
   await t.test('the pages the dictionary used are given back', () => {
-    // Deleting rows frees pages inside the file without shrinking it, so an
-    // index that has had a dictionary taken out keeps the size it had with the
-    // dictionary in. Free pages rather than bytes on disk: it is the same fact
-    // without depending on the page size or on when SQLite decides to truncate.
+    // Deleting rows frees pages without shrinking the file; count free pages,
+    // which does not depend on page size or when SQLite truncates.
     const db = new DatabaseSync(dictionaries.INDEX_PATH, { readOnly: true });
     const free = db.prepare('PRAGMA freelist_count').get();
     db.close();
@@ -136,9 +124,8 @@ test('pruning a dictionary equals never having built it', async (t) => {
       dictionaries.remove(d.file);
       dictionaries.prune(d.label);
     }
-    // An index of nothing is not a smaller index: it is 448 MB of pages that
-    // answer no lookup, and the app treats a missing index as "none yet",
-    // which is the state the user is actually in.
+    // An empty index is not a smaller index: the app treats a missing index as
+    // "none yet", which is the user's real state.
     assert.ok(!fs.existsSync(dictionaries.INDEX_PATH),
               'the empty index was deleted, not left at full size');
     assert.deepStrictEqual(dictionaries.writeManifest(), [],

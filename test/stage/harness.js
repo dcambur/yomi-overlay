@@ -5,10 +5,8 @@ const { execFileSync } = require('child_process');
 
 // --- harness ----------------------------------------------------------------
 //
-// Every wait is bounded, so a run is either quick or a loud failure: a test
-// that hangs is stopped at TEST_LIMIT_MS, and the whole suite at
-// SUITE_LIMIT_MS. The screen lane takes ~25 s on an idle machine and ~70 s at
-// load 8 (measured), where a 60 s limit failed three passing tests.
+// Every wait is bounded. The screen lane takes ~25 s idle and ~70 s at load 8,
+// which a 60 s suite limit failed.
 const TEST_LIMIT_MS = 20000;
 const SUITE_LIMIT_MS = 150000;
 
@@ -41,9 +39,8 @@ async function test(name, fn, limitMs = TEST_LIMIT_MS) {
 }
 
 /**
- * Poll until `probe` answers something truthy, and return it. A timeout says
- * what the probe last answered: "waited for the layer" and "the layer came
- * back with 288 of 290 glyphs" are different bugs.
+ * Poll until `probe` answers something truthy, and return it. A timeout reports
+ * the probe's last answer.
  */
 async function waitFor(what, probe, timeout = 10000) {
   const end = Date.now() + timeout;
@@ -67,13 +64,8 @@ function track(child) {
 }
 
 /**
- * Kill `child` and everything it started, deepest first. The app's capture
- * children leave on their own when it dies (the screen lane checks that), but
- * a suite must not rely on the code it tests to clean up after it: before they
- * did, a day of runs left five event monitors alive. Walked with pgrep rather
- * than a process group: spawning the app detached (setsid) would start it in a
- * session of its own, a change to how it runs that killing its tree does not
- * need.
+ * Kill `child` and everything it started, deepest first, so cleanup never relies
+ * on the code under test. Walked with pgrep, not a process group.
  */
 function killTree(child) {
   const tree = (pid) => {

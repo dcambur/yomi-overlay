@@ -1,8 +1,5 @@
-// The crop channel (app/main/crop.js): the JS end of the watch process's
-// `crop` command, which the Anki picture is cut through.
-//
-// The capture child is a double that records what it was asked and replies
-// the way CropChannel.swift does — by writing the PNG, then a {crop} line.
+// The crop channel (app/main/crop.js), against a capture-child double that
+// replies like CropChannel.swift: the PNG first, then a {crop} line.
 
 const test = require('node:test');
 const assert = require('node:assert');
@@ -49,9 +46,8 @@ test('a crop that arrives after its caller gave up is deleted', async () => {
 });
 
 test('a crop written but never answered is deleted when its caller gives up', async () => {
-  // The watch process wrote the PNG and its {crop} line, and was stopped — a
-  // retarget, Restart capture, quit — before main read the line: a stopped
-  // child's output is not delivered (supervised-child.js), so no reply comes.
+  // The child wrote the PNG and was stopped before main read its line, so no
+  // reply comes (a stopped child's output is dropped).
   const ch = channel();
   const file = tmp('orphan.png');
   const gaveUp = ch.requestCrop({ x: 1, y: 2, w: 3, h: 4 }, file, 30);

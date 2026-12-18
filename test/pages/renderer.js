@@ -1,23 +1,8 @@
-// Characterization tests for the renderer, in a real hidden Electron window.
+// The overlay renderer driven as a black box in a hidden Electron window, with
+// the real preload, real IPC channels and real captured payloads.
 //
-// Why this exists: the renderer's rebuild gate is the subtlest logic in the
-// project (ARCHITECTURE section 5) and has never had a test. It currently
-// lives inline in app/renderer/index.html, so it cannot be imported — which
-// means tests written AFTER the step-6 extraction could not have guarded the
-// extraction itself.
-//
-// So this drives index.html as a BLACK BOX, exactly the way the real main
-// process does: the real preload, the real IPC channel names, real payloads
-// captured from the ground-truth corpus. Record the behaviour now, extract in
-// step 6, require these to still pass. Same discipline as test/golden.sh.
-//
-// Hidden window (`show: false`), so nothing appears on screen, and no
-// permission of any kind is needed — this never captures anything.
-//
-// The load-bearing trick is markSpan()/spanSurvived(): a rebuild does
-// `layer.innerHTML = ''`, so a property set on a live span vanishes if and
-// only if the layer was rebuilt. That is what makes "kept" and "patched"
-// distinguishable from "rebuilt" from the outside.
+// markSpan()/spanSurvived(): a rebuild does `layer.innerHTML = ''`, so a tag on a
+// live span survives only if the layer was kept or patched, not rebuilt.
 //
 //   test/run.sh pages
 
@@ -28,8 +13,7 @@ const assert = require('assert');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const FIX = path.join(__dirname, '..', 'fixtures');
-// What main accepts, from main itself: a limit copied into this file could
-// not notice the two drifting apart, which is the bug 27c23ac fixed.
+// The limit comes from main itself, so the two cannot drift apart.
 const { validNote } = require(path.join(ROOT, 'app', 'main', 'ipc.js'));
 const load = (n) => JSON.parse(fs.readFileSync(path.join(FIX, n), 'utf8'));
 
@@ -111,8 +95,8 @@ function voted(p, vote = 2) {
   return q;
 }
 
-/** One line's glyphs displaced: how a re-read of an unchanged page comes back
- *  (measured 19–21px on one line under an animated background, 2026-09-10). */
+/** One line's glyphs displaced, as a re-read of an unchanged page can come back
+ *  (19–21px measured under an animated background). */
 function jittered(p, li = 0, d = 20) {
   const q = JSON.parse(JSON.stringify(p));
   for (const c of q.lines[li].chars) { c.x += d; c.y += d; }
@@ -229,9 +213,8 @@ async function run() {
 
   await test('two noisy re-reads do not dismiss an open popup', async () => {
     send('capture', A); await settle();
-    // page-a's glyphs sit at x≈1950, past this window's viewport, and a click
-    // outside the viewport hits nothing. Place the frame so the first glyph
-    // lands at (100,100): the layer is translated by frame − screenX/Y.
+    // page-a's glyphs sit past the viewport, where a click hits nothing. Place
+    // the frame so the first glyph lands at (100,100).
     const c = A.lines[0].chars[0];
     const [sx, sy] = await js('[window.screenX, window.screenY]');
     send('offset', { fx: sx + 100 - c.x, fy: sy + 100 - c.y }); await settle();
@@ -248,8 +231,8 @@ async function run() {
 
   // --- what may and may not start a lookup ------------------------------------
 
-  /** Page B's first glyph at (100,100), and a popup open on it — whatever an
-   *  earlier test left open (a failed one never reaches its own dismiss). */
+  /** Page B's first glyph at (100,100), with a popup open on it. Dismisses
+   *  anything an earlier, failed test left open. */
   async function openOn(reply) {
     send('dismiss');
     send('capture', B); await settle();
@@ -276,9 +259,8 @@ async function run() {
   })()`);
 
   await test('a lookup inside a covered region is refused', async () => {
-    // Page B's first glyph at (100,100), inside the window: aimed at page A's
-    // own coordinates the point sat at x=1977, outside a 1440-wide window,
-    // where nothing is looked up with or without a cover.
+    // Page B's first glyph at (100,100), inside the window; page A's own
+    // coordinates fall outside it.
     send('dismiss');
     send('capture', B); await settle();
     const c = B.lines[0].chars[0];
@@ -326,9 +308,8 @@ async function run() {
     // The popup answers for glyph indices of the layer it was opened on.
     await openOn(X);
     send('capture', A); await settle();       // turn-like: parked, pinned
-    // A trigger applies the parked page first. (-1,-1) is off the page, so
-    // nothing is under it whatever the display: (5,5) is a glyph of page A on
-    // a main display wider than 1440, where the window is placed off (0,0).
+    // A trigger applies the parked page first. (-1,-1) is off the page on any
+    // display, unlike (5,5) on a main display wider than 1440.
     send('trigger', { type: 'click', x: -1, y: -1 }); await settle(120);
     assert.strictEqual(await popupShown(), false,
                        'the popup still answers for a page that is gone');
@@ -641,8 +622,7 @@ module.exports = async () => {
   win = new BrowserWindow({
     show: false, width: 1440, height: 900,
     webPreferences: {
-      // The REAL preload and the real isolation settings: the harness must
-      // exercise the same trust boundary the app does, or it proves nothing.
+      // The real preload and isolation settings, so the trust boundary is the app's.
       preload: path.join(ROOT, 'app', 'preload', 'overlay.js'),
       contextIsolation: true,
       nodeIntegration: false,
@@ -658,10 +638,8 @@ module.exports = async () => {
   return failed;
 };
 
-// Run through pages.js, the accessory app with a time limit. Run directly this
-// file only exports a function, and Electron waits for a window that never
-// comes: one run left a Dock tile up for 20 hours. By argv, not require.main,
-// which under Electron is its own loader (measured).
+// Run through pages.js. Run directly, Electron would wait for a window that never
+// comes. Checked by argv: under Electron, require.main is its own loader.
 if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
   console.error('run the page suites with: test/run.sh pages');
   process.exit(2);

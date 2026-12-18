@@ -1,50 +1,28 @@
-// The settings window: target window, lookup trigger, dictionaries.
-//
-// A classic script, not a module — the same arrangement app/renderer uses, and
-// what lets the page load it under script-src 'self'. Everything outside the
-// page comes through window.settings, the preload bridge (app/preload/settings.js).
-//
-// Layout of this file, and of the window itself:
-//
-//   state and helpers
-//   tabs                the three panels
-//   target window       what the overlay attaches to
-//   lookup trigger      what makes a lookup fire
-//   dictionaries        what is installed, in what order
-//   anki                where a card goes, and whether the popup offers one
-//   wiring              footer buttons, progress events, first load
-//
-// Nothing here touches the filesystem or the index: every action is a request
-// to the main process, which owns both.
+// The settings window: target window, lookup trigger, dictionaries, Anki.
+// A classic script; every action is a request to main via window.settings.
 
 // --- state ------------------------------------------------------------------
 
-let config = null;        // the whole saved config, edited in place until Save
-let windows = [];         // the last window list from the main process
-// The target being chosen: {bundle, app, windowId, label}. `app` is set in
-// place of `bundle` for an app that has no bundle id (a CrossOver .exe is a
-// bare executable); yomi follows it by that name.
+let config = null;
+let windows = [];
+// {bundle, app, windowId, label}. `app` stands in for apps with no bundle id
+// (a CrossOver .exe).
 let selected = null;
 const expanded = new Set(); // apps opened to pin one of their windows
-let lastWinJson = '';     // last rendered window list, to suppress no-op redraws
+let lastWinJson = '';     // to skip no-op redraws
 
-let lastCatalogue = [];   // dictionaries we can fetch
-let lastInstalled = [];   // dictionaries present on disk
-// Job keys for imports. An import has no row — the dictionary is not in the
-// list until the archive has been read — and each one needs a key of its own,
-// or the second is mistaken for the first still running and refused. Which is
-// what happened: importing blocked after the first file.
+let lastCatalogue = [];
+let lastInstalled = [];
+// An import has no row yet, so each gets its own job key; a shared key would
+// refuse the second import as already running.
 const IMPORT = 'import:';
 const isImport = (job) => typeof job === 'string' && job.startsWith(IMPORT);
 let importSeq = 0;
 
-// The progress bar drawn for each job, so an update can be written into the
-// one on screen instead of replacing it. Rebuilt with the list.
+// Progress bar per job, so updates write into the one on screen.
 const bars = new Map();
 
-// What the main process is doing, keyed by the row it belongs to. A map and
-// not a single value: work is queued there, so more than one dictionary can be
-// waiting, and the window must be able to say which.
+// Queued work in main, keyed by row; several dictionaries can be waiting.
 const dictJobs = new Map();
 
 // --- helpers ----------------------------------------------------------------
@@ -54,26 +32,15 @@ const $ = (id) => document.getElementById(id);
 const HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => HTML_ESCAPES[c]);
 
-/** Bytes as the number a person reads: "38.4 MB" is 38.4, not 40265318. */
 const MB = 1024 * 1024;
 const inMB = (bytes) => (bytes / MB).toFixed(1);
 
-/**
- * A progress payload as something to show: what is happening, and how far.
- *
- * `pct` is null when the step cannot be measured — the popup draws a moving
- * bar rather than inventing a number. One function because the row and the
- * status line used to each carry their own copy of this arithmetic, and one
- * copy had an off-by-one that reported every step as finished the moment it
- * started.
- */
+/** A progress payload as {what, pct}; pct is null when it can't be measured. */
 function progressOf(p) {
   const of = (done, total) => (total ? Math.round(100 * done / total) : null);
   switch (p.phase) {
-    // Asked for, but something else is using the index first.
     case 'queued': return { what: 'waiting…', pct: null };
-    // `done` counts units that have FINISHED. Nothing is added to it: a step
-    // that has just begun is 0%, not 1 of 1.
+    // `done` counts finished units, so a step just begun is 0%.
     case 'downloading': return { what: 'downloading', pct: of(p.got, p.total) };
     case 'indexing': return { what: 'indexing', pct: of(p.done || 0, p.total) };
     case 'pruning': return { what: 'removing', pct: of(p.done || 0, p.total) };
@@ -85,14 +52,7 @@ function progressOf(p) {
 
 const PANELS = { window: 'p-window', dicts: 'p-dicts', trigger: 'p-trigger', anki: 'p-anki' };
 
-/**
- * Show the tab, and the footer button only where it means something.
- *
- * The target window and the trigger are baked into the capture child's
- * arguments, so changing them restarts it — that is what the button is for.
- * Dictionaries save themselves the moment they change (saveDictionaryOrder),
- * so on that tab the button had nothing to apply and no way to say so.
- */
+/** Show a tab, and the footer Save button only where it applies. */
 function showTab(name) {
   for (const t of document.querySelectorAll('.tab')) {
     t.classList.toggle('on', t.dataset.tab === name);
@@ -100,13 +60,9 @@ function showTab(name) {
   for (const [tab, id] of Object.entries(PANELS)) {
     $(id).classList.toggle('on', tab === name);
   }
-  // Only the target window needs applying: it is baked into the capture
-  // child's arguments, so changing it restarts capture and drops the glyph
-  // layer. The trigger and the dictionaries save themselves as they change.
+  // Only the target needs applying: it restarts capture. Other tabs save live.
   $('save').classList.toggle('hidden', name !== 'window');
-  // Anki is asked when its tab is looked at, not on a timer: a deck list
-  // changes at human speed, and a closed Anki would otherwise be asked every
-  // few seconds for as long as the window is open.
+  // Ask Anki when the tab is shown, not on a timer.
   if (name === 'anki') refreshAnki();
 }
 
@@ -119,8 +75,7 @@ for (const tab of document.querySelectorAll('.tab')) {
 async function refreshWindows(auto) {
   if (!auto) $('status').textContent = 'scanning windows…';
   const ws = await window.settings.listWindows();
-  // Auto-refresh must not flicker the list (or eat a click mid-render):
-  // re-render only when something actually changed.
+  // Re-render only on change, so auto-refresh doesn't flicker or eat a click.
   const j = JSON.stringify(ws);
   if (auto && j === lastWinJson) return;
   lastWinJson = j;
@@ -131,15 +86,11 @@ async function refreshWindows(auto) {
   }
 }
 
-/**
- * How a window's app is named to yomi: by bundle id, or by the name on its
- * Dock tile when it has none — the same fallback --list-all reports.
- */
+/** An app's identity: bundle id, or its name when it has none (as --list-all). */
 const identity = (w) =>
   (w.bundle ? { bundle: w.bundle, app: null } : { bundle: null, app: w.app });
 const keyOf = (t) => t.bundle || t.app;
 
-/** The windows of one app, grouped under its identity. */
 function byApp(list) {
   const groups = new Map();
   for (const w of list) {
@@ -152,10 +103,7 @@ function byApp(list) {
 
 /** One app: any of its windows, with the option to expand and pin one. */
 function appRow(key, ws) {
-  // Liveness per app: green if any window is on the ACTIVE Space; amber if the
-  // app is running but parked elsewhere (fullscreen on another desktop,
-  // hidden) — the window server cannot see other Spaces' visibility, so
-  // "gray = dead" was simply wrong for those targets.
+  // Amber, not grey, for windows on another Space: their visibility is unknown.
   const anyLive = ws.some((w) => w.onScreen);
   const biggest = ws.reduce((a, b) => (a.width * a.height >= b.width * b.height ? a : b));
   const sub = ws.length === 1
@@ -176,8 +124,6 @@ function appRow(key, ws) {
 
   el.onclick = () => {
     selected = { ...identity(ws[0]), windowId: null, label: ws[0].app };
-    // Toggle. Clicking an expanded app used to re-add it to the set, so once
-    // opened it could never be closed.
     if (ws.length > 1) {
       if (expanded.has(key)) expanded.delete(key);
       else expanded.add(key);
@@ -188,7 +134,6 @@ function appRow(key, ws) {
   return el;
 }
 
-/** One window of an expanded app, indented under it. */
 function windowRow(w, appName) {
   const el = document.createElement('div');
   el.className = 'win subwin';
@@ -235,11 +180,7 @@ function renderTrigger() {
   syncTriggerRows();
 }
 
-/**
- * Say what became of a save once main has answered. Printing "saved" before
- * the answer said so for saves main refused, and a refused footer Save sat on
- * "applying…" for good.
- */
+/** Show the save result only once main has answered; main can refuse. */
 async function report(save, line = 'status', done = 'saved') {
   try {
     await save;
@@ -249,12 +190,10 @@ async function report(save, line = 'status', done = 'saved') {
   }
 }
 
-/** Save the trigger as it changes; nothing here needs the overlay restarting. */
 function saveTrigger() {
   report(window.settings.saveTrigger(currentTrigger()));
 }
 
-/** Only show the setting that applies to the chosen mode. */
 function syncTriggerRows() {
   const hover = $('mode').value === 'hover';
   $('row-mod').classList.toggle('hidden', hover);
@@ -266,38 +205,17 @@ function currentTrigger() {
   return {
     mode: $('mode').value,
     modifier: $('modifier').value,
-    // The input carries min/max, but a typed value can still be anything.
+    // min/max on the input don't stop a typed value.
     hoverDelayMs: Math.min(2000, Math.max(50, delay)),
   };
 }
 
 // --- dictionaries -----------------------------------------------------------
 //
-// Two groups, split by STATE: what the index holds, and what can still be
-// fetched. Every row in the first has a checkbox, arrows and Remove; every row
-// in the second has Download and nothing else. One kind of row per group,
-// which is what the single mixed list got wrong.
-//
-// Splitting them the other way — the ones we offer vs the ones you brought —
-// looks tidier and breaks the arrows: priority is ONE list across every
-// dictionary, so a swap that crosses a group boundary cannot move a row. The
-// order you see has to be the order that is saved, and that only holds if
-// everything installed is in one group. Where a dictionary came from is on its
-// row anyway.
-//
-// Rows are keyed on the LABEL the index uses, never on the archive's own title.
-// Keying on the title showed 明鏡 twice — once from the manifest and once from
-// the file — with a different button on each.
+// Two groups: installed and downloadable. All installed ones share one group
+// because priority is one list. Rows are keyed on the index label, not the title.
 
-/**
- * Write the priority list and the on/off flags, now.
- *
- * These are live: the main process saves them without restarting anything, and
- * lookup.js re-reads the order per lookup. The footer button is for the target
- * window and the trigger, which DO need the capture child restarting — having
- * one button mean "apply" for some tabs and nothing for others was the
- * ambiguity, not the button.
- */
+/** Save priority and on/off flags; live, nothing restarts. */
 function saveDictionaryOrder() {
   report(window.settings.saveDictionaries(config.dictionaries), 'dictstatus');
 }
@@ -310,27 +228,17 @@ async function refreshDictionaries() {
   renderDictionaries();
 }
 
-/**
- * Ask for one install/import/removal. It happens in turn.
- *
- * Nothing is blocked while another job runs: the main process queues them
- * because they all write one index, and refusing the click was the old way of
- * saying so — which left "Import a .zip you own…" looking clickable and doing
- * nothing. Only the row that already has a job outstanding is inert.
- */
+/** Ask for one install/import/removal; main queues them. */
 async function dictAction(label, fn) {
   if (dictJobs.has(label)) return;
   dictJobs.set(label, { phase: 'starting' });
   renderDictionaries();
-  // A request that rejects is still an answer. Without this the row stayed
-  // busy for as long as the window was open, and nothing said what failed.
+  // A rejection must still clear the row's busy state.
   let r;
   try { r = await fn(); } catch (e) { r = { ok: false, error: e.message }; }
   dictJobs.delete(label);
   await refreshDictionaries();
-  // An import of several archives can half-succeed: some went in, one was not
-  // a dictionary. Say so, rather than reporting the whole thing as a failure
-  // or silently swallowing the part that did not work.
+  // An import of several archives can half-succeed.
   if (r && r.failed && r.failed.length) {
     $('dictstatus').textContent = `could not read ${r.failed.map((f) => f.file).join(', ')}`;
   } else if (r && r.ok === false && !r.cancelled) {
@@ -340,12 +248,7 @@ async function dictAction(label, fn) {
   }
 }
 
-/**
- * A row's progress, as a bar and a number, beside the button that started it.
- *
- * Returns the parts as well as the element, so an update can be written into
- * the pieces directly rather than found again.
- */
+/** A progress bar; returns its parts so updates can write into them. */
 function progressBar(p) {
   const text = document.createElement('span');
   text.className = 'pct';
@@ -366,19 +269,7 @@ function progressBar(p) {
   return parts;
 }
 
-/**
- * Write a progress payload into a bar that already exists.
- *
- * Separate from building one because REBUILDING it is the bug: an unmeasurable
- * step is drawn as a sliding fill, and a CSS animation restarts from the
- * beginning every time its element is replaced. A download reports many times
- * a second, so the row behind it redrew that fast and its "waiting…" bar sat
- * frozen at the left edge, never sliding. The determinate bars had the same
- * problem more quietly: their width transition never got to run either.
- *
- * Same lesson as the glyph layer (ARCHITECTURE §5) — do not rebuild what you
- * can write into.
- */
+/** Update an existing bar; rebuilding it would restart its CSS animation. */
 function paintProgress({ text, fill }, p) {
   const { what, pct } = progressOf(p);
   text.textContent = pct === null ? what : `${what} ${pct}%`;
@@ -386,7 +277,6 @@ function paintProgress({ text, fill }, p) {
   fill.style.width = pct === null ? '' : pct + '%';
 }
 
-/** The enable/disable checkbox, for a dictionary that is in the index. */
 function enableBox(cfg) {
   const cb = document.createElement('input');
   cb.type = 'checkbox';
@@ -401,22 +291,13 @@ function enableBox(cfg) {
 }
 
 /**
- * Up/down, for a dictionary that is in the index. Priority is sense order:
- * which dictionary's definition the popup shows first.
- *
- * `shown` is every installed dictionary in the order the window is drawing
- * them, and a press swaps with the neighbour IN THAT ORDER — not with the
- * neighbour in the saved list. The two differ whenever a downloadable-but-
- * absent dictionary sits between two installed ones, and swapping in the saved
- * list then moved nothing the eye could follow. Which is the whole bug: the
- * arrows worked, and looked broken.
+ * Up/down priority arrows. A press swaps with the neighbour in `shown` (the
+ * drawn order), which can differ from the saved list.
  */
 function priorityButtons(label, shown) {
   const move = document.createElement('span');
   move.className = 'move';
   const at = shown.indexOf(label);
-  // Every installed dictionary can be reordered — which one provides a sense
-  // first is a property of all of them, not of a chosen few.
   for (const [glyph, delta] of [['▲', -1], ['▼', 1]]) {
     const b = document.createElement('button');
     b.textContent = glyph;
@@ -436,42 +317,32 @@ function priorityButtons(label, shown) {
   return move;
 }
 
-/** The second line of a row: what the dictionary is, or what it would be. */
 function dictionaryDetail(entry, indexed) {
   const { label, detail, info } = entry;
   if (!info) return detail || '';
   const named = info.title && info.title !== label ? ` · ${info.title}` : '';
-  // On disk, and the index has no rows for it. Say so: without a word for it,
-  // the row simply loses its checkbox and its arrows, which reads as a
-  // dictionary that failed rather than one the index has not caught up with.
+  // On disk but not in the index.
   const orphan = indexed ? '' : ' · not loaded — remove it and import it again';
   return `${info.kind || 'unreadable'} · ${inMB(info.size)} MB${named}${orphan}`;
 }
 
-/** One dictionary. `entry` carries whichever of catalogue/installed applies. */
 function dictionaryRow(entry, shown) {
   const { label, name, info, catalogueId } = entry;
   const idx = config.dictionaries.findIndex((d) => d.name === label);
   const cfg = idx >= 0 ? config.dictionaries[idx] : null;
-  // In the index, not merely on disk: only then is there an order to change or
-  // an enabled flag to set.
+  // In the index, not merely on disk.
   const indexed = !!(info && cfg);
 
   const el = document.createElement('div');
   el.className = 'dict' + (cfg && !cfg.enabled ? ' off' : '')
     + (info && !cfg ? ' orphan' : '');
 
-  // Left to right: on/off, then priority, then what it is, then its one action.
-  // The checkbox leads because it answers the first question about a row — is
-  // this dictionary being consulted at all — and priority only means anything
-  // for the ones that are.
   const cb = indexed ? enableBox(cfg) : document.createElement('span');
   el.appendChild(cb);
   el.appendChild(indexed ? priorityButtons(label, shown)
                          : document.createElement('span'));
 
-  // The name is still a label for the checkbox, so clicking the text toggles
-  // it — the checkbox is no longer inside the label, so it needs saying.
+  // The checkbox is outside the label, so link them by id.
   const mid = document.createElement('label');
   mid.className = 'grow';
   if (indexed) {
@@ -484,7 +355,6 @@ function dictionaryRow(entry, shown) {
   mid.appendChild(txt);
   el.appendChild(mid);
 
-  // Right: progress while this row has work outstanding, then its one action.
   const job = dictJobs.get(label);
   if (job) {
     const parts = progressBar(job);
@@ -492,7 +362,6 @@ function dictionaryRow(entry, shown) {
     el.appendChild(parts.wrap);
   }
   const act = document.createElement('button');
-  // Only this row waits on this row. Anything else can still be asked for.
   act.disabled = !!job;
   if (info) {
     act.textContent = 'Remove';
@@ -520,8 +389,7 @@ function renderDictionaries() {
   bars.clear();
 
   const byCatalogue = new Map(lastCatalogue.map((c) => [c.label, c]));
-  // Priority is the position in the saved list; anything the index does not
-  // hold has none.
+  // Position in the saved list; not in the index sorts last.
   const priority = (label) => {
     const i = config.dictionaries.findIndex((d) => d.name === label);
     return i >= 0 ? i : Number.MAX_SAFE_INTEGER;
@@ -530,8 +398,7 @@ function renderDictionaries() {
   const installed = lastInstalled
     .map((d) => ({
       label: d.label,
-      // What we call it in the catalogue, if we know it — "JPDB frequency"
-      // reads better than the bare label the index uses.
+      // Prefer the catalogue's friendlier name.
       name: (byCatalogue.get(d.label) || {}).name || d.name,
       info: d,
     }))
@@ -542,8 +409,7 @@ function renderDictionaries() {
     .filter((c) => !have.has(c.label))
     .map((c) => ({ label: c.label, name: c.name, detail: c.detail, catalogueId: c.id }));
 
-  // The installed rows, top to bottom as this window draws them — which is the
-  // priority order, so an arrow moves a row to where it looks like it should go.
+  // Installed rows in drawn (priority) order, for the arrows.
   const shown = installed.filter((r) => priority(r.label) < Number.MAX_SAFE_INTEGER)
     .map((r) => r.label);
 
@@ -559,15 +425,12 @@ function renderDictionaries() {
 
 // --- anki -------------------------------------------------------------------
 //
-// Saved as it changes, like the trigger: the overlay draws its card marks from
-// the moment Anki is on and stops when it is off. The deck list is what Anki
-// reports when the tab is shown; with Anki closed the chosen deck is still
-// listed, alone, so the choice can be seen and is not lost.
+// Saved as it changes. The deck list is fetched when the tab is shown.
 
 const DEFAULT_ANKI = { enabled: false, deck: null, tags: ['yomi-overlay'], picture: true };
-let ankiStatus = null;    // the last answer from the main process, or null
+let ankiStatus = null;
 
-/** The saved Anki settings, filled in for a config written before they existed. */
+/** Saved Anki settings, with defaults for older configs. */
 function ankiConfig() {
   config.anki = { ...DEFAULT_ANKI, ...(config.anki || {}) };
   return config.anki;
@@ -586,12 +449,7 @@ function renderAnki() {
   renderDecks();
 }
 
-/**
- * The status row, in the window picker's dot vocabulary: green is ready,
- * amber is running but missing something, grey is not there. The state is
- * a word or two; the detail is what to do about it, and is empty when there
- * is nothing to do — a ready Anki does not need its requirements listed.
- */
+/** Status dot: green ready, amber missing Lapis, grey not there. */
 function renderAnkiStatus() {
   const s = ankiStatus;
   let cls = 'idle', state = 'not checked yet', detail = '';
@@ -605,9 +463,7 @@ function renderAnkiStatus() {
     state = 'No Lapis';
     detail = 'install it below';
   } else if (s) {
-    // Connection refused is the common case and has a plain reading; any
-    // other failure (a timeout, a 403 from a locked AnkiConnect) is shown as
-    // the client reported it, because that is the only clue there is.
+    // Other failures (timeout, 403) are shown as reported.
     const refused = /not running/.test(s.error || '');
     state = refused ? 'Not running' : 'Not answering';
     detail = refused
@@ -620,11 +476,7 @@ function renderAnkiStatus() {
 }
 
 // --- installing Lapis ---
-//
-// Offered only while Anki is running without Lapis. The row says what the
-// button will put in the collection before it is clicked — a note type from
-// someone else's project is a change to the reader's own Anki — and the button
-// keeps its name through the attempt, so "Install Lapis" is what it did.
+// Offered only while Anki runs without Lapis; the row says what it will add.
 const LAPIS_WHAT = 'Adds the card layout from github.com/donkuri/lapis (1.7.0). '
   + 'No decks or notes.';
 let installing = false;
@@ -659,11 +511,7 @@ async function installLapis() {
 async function refreshAnki() {
   $('anki-state').textContent = 'checking…';
   $('anki-detail').textContent = '';
-  // main/anki.js answers every case itself, so a rejection here is the
-  // bridge, not Anki — a main process older than this page, most likely
-  // (measured 2026-09-19: "No handler registered for 'anki:status'", and the
-  // row said "checking…" until the window was closed). Shown as the not-
-  // answering state rather than left hanging.
+  // A rejection here is the bridge (e.g. an older main), not Anki.
   try {
     ankiStatus = await window.settings.ankiStatus();
   } catch (e) {
@@ -674,17 +522,12 @@ async function refreshAnki() {
   renderDecks();
 }
 
-// Anki names a subdeck by its path, `Parent::Child`, and deckNames lists
-// every level. Drawn flat, a collection with a few nested decks is a wall of
-// repeated prefixes (this machine: 18 decks, 3 roots). So the list is the
-// tree Anki's own deck browser shows: a parent folds its subdecks, and the
-// folds start closed except along the path to the chosen deck. Which folds
-// are open lives here, not in config — it is how the list looks right now,
-// not a setting.
+// Decks are drawn as a tree from `Parent::Child` names. Folds start closed
+// except on the path to the chosen deck; fold state is not saved.
 const openDecks = new Set();
 let openDecksSeeded = false;
 
-/** The deck list as a tree: [{ name, path, kids: [...] }], in Anki's order. */
+/** Deck names as a tree: [{ name, path, kids }], in Anki's order. */
 function deckTree(names) {
   const roots = [];
   const byPath = new Map();
@@ -713,12 +556,7 @@ function ancestors(path) {
   return out;
 }
 
-/**
- * One deck, and its subdecks under it. The name chooses; the fold at the
- * left opens and closes, and is drawn (blank) on a leaf too, so names line
- * up down a level. A closed parent says how many it hides, and keeps the
- * accent when the chosen deck is one of them, so a choice is never hidden.
- */
+/** One deck and its subdecks; a closed parent is marked if it holds the choice. */
 function deckNode(node, chosen) {
   const el = document.createElement('div');
   el.className = 'deck-node';
@@ -772,9 +610,7 @@ function renderDecks() {
   host.innerHTML = '';
   const a = ankiConfig();
   const decks = (ankiStatus && ankiStatus.decks) || [];
-  // With Anki closed the chosen deck is still listed, alone, so the choice
-  // can be seen and is not lost. With Anki open and the deck gone from it,
-  // the same: the row is the only place the stale choice is visible.
+  // Keep the chosen deck listed even when Anki is closed or lacks it.
   const listed = decks.slice();
   if (a.deck && !listed.includes(a.deck)) listed.push(a.deck);
   if (!openDecksSeeded) {
@@ -808,21 +644,17 @@ $('anki-tags').onchange = () => {
 };
 $('anki-refresh').onclick = () => refreshAnki();
 $('anki-install').onclick = () => installLapis();
-// The popup's "no Lapis" and "no deck" marks open this window on this tab.
+// The popup's Anki marks open this window on a given tab.
 window.settings.onShowTab((name) => { if (PANELS[name]) showTab(name); });
 
 for (const id of ['mode', 'modifier', 'delay']) {
   $(id).onchange = () => { syncTriggerRows(); saveTrigger(); };
 }
-// Live, like everything else on this tab: the overlay is told, and the next
-// popup is drawn the new way. Nothing is rebuilt and nothing restarts —
-// images are read from the archives at the moment they are shown.
+// Live: images are read from the archives when shown, so nothing restarts.
 $('images').onchange = () => {
   config.images = $('images').checked;
   report(window.settings.saveView({ images: config.images }));
 };
-// Nothing blocks an import: pick as many archives as you like, whenever. Each
-// gets its own key so they queue behind each other rather than colliding.
 $('import').onclick = () => {
   const job = IMPORT + (++importSeq);
   dictAction(job, () => window.settings.dictImport(job));
@@ -830,15 +662,13 @@ $('import').onclick = () => {
 $('close').onclick = () => window.settings.close();
 $('save').onclick = () => {
   $('status').textContent = 'applying…';
-  // Only the target: the other two tabs have already saved themselves.
+  // Only the target: the other tabs save themselves.
   return report(window.settings.saveConfig({ target: selected }), 'status',
                 'now watching ' + (selected.label || 'the chosen window'));
 };
 
-// Every progress event names the job it belongs to (the queue stamps it, and
-// it is the only sender), because with a queue the window can no longer
-// assume that whatever is happening is the thing it last clicked. A job shows
-// its state on its row; the status line says how much is behind it.
+// Each progress event names its job. The row shows its state; the status
+// line says how many are waiting.
 window.settings.onDictProgress((p) => {
   const bar = bars.get(p.job);
   if (p.phase === 'done' || p.phase === 'error') {
@@ -846,8 +676,7 @@ window.settings.onDictProgress((p) => {
     renderDictionaries();
   } else {
     dictJobs.set(p.job, p);
-    // Write into the bar already on screen; only draw the list again when
-    // there is no bar yet — that is, when this job's row is new.
+    // Redraw the list only when this job has no bar yet.
     if (bar) paintProgress(bar, p);
     else renderDictionaries();
   }
@@ -859,21 +688,15 @@ window.settings.onDictProgress((p) => {
   } else if (p.phase === 'done') {
     $('dictstatus').textContent = 'ready — ' + (p.labels || []).join(', ');
   } else if (isImport(p.job)) {
-    // An import has no row of its own — the dictionary is not in the list
-    // until it lands — so its progress belongs beside the button that started
-    // it, which is where this line sits.
+    // An import has no row yet, so its progress goes on the status line.
     $('dictstatus').textContent = `${what}${shown}`;
   } else {
-    // The row is showing the detail; the line just says how much is behind it.
     const rest = dictJobs.size - 1;
     $('dictstatus').textContent = rest > 0 ? `${rest} more waiting` : '';
   }
 });
 
-// The window list tracks reality on its own — no manual refresh — while it is
-// on screen. 2s is far below human window-shuffling speed and the scan is ~50ms
-// of CGWindowList, but each one is a process spawn, and a list nobody is
-// looking at needs none.
+// Poll the window list only while its tab is shown; each scan spawns a process.
 setInterval(() => {
   if ($('p-window').classList.contains('on')) refreshWindows(true).catch(() => {});
 }, 2000);
@@ -883,7 +706,6 @@ async function init() {
   selected = { ...(config.target || {}) };
   renderTrigger();
   renderAnki();
-  // Opened from a popup mark, the window starts on the tab that fixes it.
   const asked = new window.URLSearchParams(window.location.search).get('tab');
   showTab(PANELS[asked] ? asked : 'window');
   await refreshDictionaries();

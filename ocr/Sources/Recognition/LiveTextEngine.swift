@@ -6,22 +6,10 @@ import Foundation
 
 // MARK: - Live Text (private VisionKit path)
 //
-// The Tier-1 recognizer swap from INTEGRATION.md Phase 1. Vision cannot read
-// tategaki at all (measured above); Apple's Live Text can, but only through
-// the PRIVATE VisionKitCore classes — the public ImageAnalysis API exposes a
-// bare `transcript`, no geometry. This binding follows the two working
-// open-source precedents byte for byte: ocrmac's PyObjC calls (class names,
-// requestType=1, the completion-block shape, the run-loop wait) and WebKit's
-// SPI header (allLines/string/quad/children object graph). Cited third-party
-// measurement to re-validate here: 618 chars read on a real vertical Kindle
-// page where Vision read 6.
-//
-// Defensive posture, because the API is private and has broken between OS
-// releases (class prefixes and a callback selector both changed historically):
-// classes are looked up at runtime, every analysis has a hard timeout, and
-// three consecutive failures permanently degrade this process to Vision with
-// one stderr line. Live Text emits NO confidence signal (ocrmac hardcodes
-// 1.0) — never treat its output as high-confidence.
+// Live Text reads tategaki, but geometry is only exposed through the private
+// VisionKitCore classes. They have changed between OS releases, so classes are
+// looked up at runtime, each read has a timeout, and three failures fall back
+// to Vision. Live Text reports no confidence.
 enum LiveText {
 
     // VKCImageAnalyzer lives in VisionKitCore.framework, which a plain CLI
@@ -62,9 +50,8 @@ enum LiveText {
         return obj.perform(s)?.takeUnretainedValue()
     }
 
-    /// -[quad boundingBox] — struct return, so raw IMP, not perform().
-    /// The rect is normalized with a TOP-LEFT origin (ocrmac flips it to get
-    /// Vision's bottom-left; we want top-left, so it is used as-is).
+    /// -[quad boundingBox]: struct return, so raw IMP, not perform().
+    /// The rect is already normalized with a top-left origin.
     private static func quadBox(_ obj: AnyObject) -> CGRect {
         guard let quad = msg(obj, "quad") else { return .zero }
         let sel = NSSelectorFromString("boundingBox")
@@ -81,18 +68,9 @@ enum LiveText {
         case timeout
     }
 
-    /// One analysis pass over `image`. nil = the engine failed this pass and
-    /// the caller must fall back to Vision.
-    ///
-    /// Async, and necessarily so — measured, not inferred. The completion is
-    /// delivered through the main dispatch queue, and this process's main
-    /// thread only drains that queue while the main task is SUSPENDED (Swift
-    /// async-main). Every synchronous wait tried here failed in the capture
-    /// path: a main-thread nested run-loop spin cannot re-enter the
-    /// main-queue drain (it only worked pre-first-await, where --image runs);
-    /// a dedicated worker thread's loop never sees the completion; a
-    /// semaphore blocks the drain outright. Awaiting a continuation is the
-    /// one shape that frees the main thread to drain while VisionKit works.
+    /// One analysis pass over `image`; nil means fall back to Vision.
+    /// Must be async: the completion arrives on the main queue, which only
+    /// drains while the main task is suspended. Every synchronous wait deadlocked.
     static func analyze(_ image: CGImage) async -> [RecognizedLine]? {
         guard usable,
             let anaCls: AnyObject = analyzerClass,
@@ -104,8 +82,7 @@ enum LiveText {
             size: NSSize(width: image.width, height: image.height))
 
         // [[VKCImageAnalyzerRequest alloc] initWithImage:requestType:1]
-        // (1 = VKAnalysisTypeText). The scalar argument rules out perform();
-        // call the IMP directly.
+        // (1 = text). The scalar argument rules out perform(); call the IMP.
         guard let reqAlloc = performAlloc(reqCls) else {
             failed("alloc failed")
             return nil
@@ -137,9 +114,8 @@ enum LiveText {
             return nil
         }
 
-        // processRequest:progressHandler:completionHandler: — block shapes
-        // from ocrmac's hand-declared metadata: progress (double),
-        // completion (analysis, error).
+        // processRequest:progressHandler:completionHandler:
+        // Blocks: progress (double), completion (analysis, error).
         let procSel = NSSelectorFromString("processRequest:progressHandler:completionHandler:")
         guard let anaInstCls: AnyClass = object_getClass(analyzer),
             let procImp = class_getMethodImplementation(anaInstCls, procSel)
@@ -196,8 +172,8 @@ enum LiveText {
             failed("analysis error")
             return nil
         case .timeout:
-            // The analysis may still be running and touch these objects;
-            // leaking two small objects on a rare path beats a use-after-free.
+            // The analysis may still touch these objects, so leak them
+            // rather than risk a use-after-free.
             failed("completion timeout")
             return nil
         }
@@ -208,9 +184,8 @@ enum LiveText {
         cls.perform(NSSelectorFromString("alloc"))?.takeUnretainedValue()
     }
 
-    /// Walk analysis.allLines() -> line.string()/quad()/children(). Children
-    /// are per-character for CJK; latin tokens can be multi-character, whose
-    /// box is subdivided evenly so downstream always sees one entry per char.
+    /// Walk analysis.allLines() -> line.string()/quad()/children(). Multi-char
+    /// children are split evenly so downstream always sees one entry per char.
     private static func extract(_ analysis: AnyObject) -> [RecognizedLine] {
         guard let all = msg(analysis, "allLines") as? [AnyObject] else { return [] }
         var out: [RecognizedLine] = []

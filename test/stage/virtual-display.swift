@@ -1,27 +1,11 @@
-// An invisible display for the screen suite (test/screen/screen.js).
-//
-// To the window server it is a real display: windows on it are composited,
-// ScreenCaptureKit captures them, CGWindowList lists them on screen, and a
-// window made fullscreen there gets a Space of its own. No monitor shows it,
-// so nothing the suite opens ever appears on the user's screen.
-//
-// Prints one line once the display is up and placed —
-//   {"id":5,"x":1440,"y":900,"width":1440,"height":900}
-// — and holds it until stdin closes. The display belongs to this process and
-// goes when the process does: measured, even a SIGKILL removes it at once, so
-// a suite that crashes cannot leave a screen behind.
-//
-// Built on demand by test/run.sh into bin/test/; never part of the app.
+// An invisible display for the screen suite: real to the window server, shown
+// on no monitor. Prints its {"id","x","y","width","height"} and lives until stdin closes.
 
 import CoreGraphics
 import Foundation
 
-// 1440x900 points, the geometry of the laptop panel the app is used on most.
-// At 1x: macOS lists a 1440x900 2x mode for a virtual display but will not
-// switch to it (measured: not usable for the desktop, and
-// CGConfigureDisplayWithDisplayMode fails with kCGErrorFailure), and the 2x
-// modes it does allow are 960x600 or 2880x1800 points — the second a 20 MP
-// capture on every pass.
+// 1440x900 points at 1x: macOS will not switch a virtual display to the
+// 1440x900 2x mode, and its other 2x modes are too small or too large.
 let pointsWide: UInt32 = 1440
 let pointsHigh: UInt32 = 900
 
@@ -30,9 +14,7 @@ func fail(_ message: String) -> Never {
     exit(1)
 }
 
-/// Poll until `done` holds; the window server applies display changes
-/// asynchronously. Services the main queue meanwhile, which the display's own
-/// callbacks run on.
+/// Poll until `done` holds, servicing the main queue the display callbacks use.
 func waitUntil(_ what: String, _ done: () -> Bool) {
     let deadline = Date().addingTimeInterval(3)
     while !done() {
@@ -77,9 +59,8 @@ guard display.apply(settings) else { fail("the display refused its mode") }
 let id = display.displayID
 waitUntil("the display to come up") { isActive(id) }
 
-// Corner contact only. Added the default way, the display shares an edge with
-// the main one, and a cursor pushed past that edge vanishes onto a screen
-// nobody can see. App-only: the arrangement reverts when this process ends.
+// Corner contact only: a shared edge lets the cursor vanish onto this screen.
+// App-only, so the arrangement reverts when this process ends.
 let main = CGDisplayBounds(CGMainDisplayID())
 let corner =
     place.isEmpty ? CGPoint(x: main.maxX, y: main.maxY) : CGPoint(x: place[0], y: place[1])
@@ -113,9 +94,7 @@ func resize(width: Int) {
     }
 }
 
-// Held until the parent is done with it. EOF arrives when the parent closes
-// the pipe or dies, so no signal handling is needed for either. Until then,
-// each line is a new width.
+// EOF on stdin means the parent closed the pipe or died. Each line is a new width.
 DispatchQueue.global().async {
     while let line = readLine() {
         DispatchQueue.main.async { resize(width: Int(line) ?? 0) }

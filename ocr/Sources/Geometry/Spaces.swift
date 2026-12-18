@@ -4,10 +4,7 @@ import CoreGraphics
 import Foundation
 
 /// A box in normalised image coordinates with a TOP-LEFT origin.
-///
-/// Vision reports bottom-left normalised boxes; everything downstream of here
-/// is top-left. Converting once, up front, keeps the sign errors out of every
-/// consumer.
+/// Vision's bottom-left boxes are converted once, here.
 struct NBox {
     var x: Double, y: Double, w: Double, h: Double
 
@@ -25,13 +22,8 @@ struct NBox {
     }
 }
 
-/// Where a recognised box lands on screen, and how to express it in the
-/// overlay's coordinate system.
-///
-/// `region` is what the image covers; `window` is what the overlay is pinned
-/// to. Vision reports normalised coordinates, so a box is first mapped into
-/// `region`, then rebased onto `window`. When the two are the same rectangle —
-/// the ordinary window-filter capture — this collapses to a plain scale.
+/// Where a recognised box lands: mapped into `region` (what the image covers),
+/// then rebased onto `window` (what the overlay is pinned to).
 struct Geometry {
     let region: CGRect
     let window: CGRect

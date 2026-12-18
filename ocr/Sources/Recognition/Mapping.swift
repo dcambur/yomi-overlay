@@ -1,9 +1,5 @@
-// Putting recognised boxes back on the page.
-//
-// Three mappers, split out of recognize(): one for the reflow strip, one for
-// an ordinary flat read, and one that attaches erased ruby to the line it
-// belongs to. Each was a block inside a 343-line function; none of the logic
-// changed.
+// Putting recognised boxes back on the page: the reflow strip, a flat read,
+// and erased ruby attached to its base line.
 
 import CoreGraphics
 import Foundation
@@ -19,21 +15,14 @@ func mapReflowedStrip(
     let W = Double(image.width)
     let H = Double(image.height)
     var out: [Line] = []
-    // Order strip rows top-to-bottom so row index matches column index.
-    // The recognizer often splits one strip row into several lines. They
-    // all belong to the same source column, so gather them per row and
-    // join in x order — otherwise one column emits several overlapping
-    // lines, each starting from cell 0.
+    // The recognizer may split one strip row into several lines; gather them
+    // per row so each source column emits one line.
     let rowH = Double(subject.height) / Double(max(1, rf.rows.count))
     let stripW = Double(subject.width)
     let pitch = Double(rf.cell + rf.pad)
 
-    // Which source cell a recognised character came from is decided by
-    // WHERE it sits in the strip, not by its index in the string. The
-    // recognizer drops and merges the odd character; an index-based
-    // mapping shifts every glyph after the first discrepancy onto the
-    // wrong cell, which is exactly what pinned placement at 1% while
-    // coverage was already 77%.
+    // Map each character to a cell by its x position in the strip, not by
+    // string index: one dropped character would shift every later glyph.
     var byRow: [Int: [(Int, String)]] = [:]
     for l in lines {
         let row = min(
@@ -81,9 +70,8 @@ func mapFlatLines(
     geometry: Geometry?, vertical: Bool, mergedFrom: Int,
     fromLiveText: Bool, session: RecognitionSession
 ) -> [Line] {
-    // Column x for reading order, from the CHARACTER quads: LT's vertical
-    // line boxes are unreliable (adjacent kakuyomu columns came back swapped
-    // when sorted by line midX; the char quads are the ones placing at 89%).
+    // Column x from the character quads: LT's vertical line boxes misorder
+    // adjacent columns.
     func colX(_ l: RecognizedLine) -> Double {
         guard !l.chars.isEmpty else { return l.box.midX }
         return l.chars.reduce(0.0) { $0 + $1.box.midX } / Double(l.chars.count)
@@ -93,23 +81,16 @@ func mapFlatLines(
         let t = l.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return nil }
 
-        // Line.box stays bottom-left normalized: plainText() sorts with it.
-        // Its midX is pinned to the char-quad column x so it agrees with the
-        // pre-sort below (LT line boxes alone misorder).
+        // Line.box stays bottom-left normalized for plainText(); its midX uses
+        // the char-quad column x so it agrees with the sort below.
         var line = Line(
             text: t,
             box: CGRect(
                 x: colX(l) - l.box.width / 2, y: 1 - l.box.maxY,
                 width: l.box.width, height: l.box.height))
 
-        // Per-line orientation. A forced/rotated vertical read is columns by
-        // definition, as is anything the mixed-content merge appended. Any
-        // OTHER Live Text flat read (native vertical page, or a probe pass
-        // over a mixed page) is judged line by line on its own char-quad
-        // spread — taller than wide, in pixels — because such reads carry
-        // both orientations in one pass. A single-char line has no spread
-        // and follows the page majority. Vision flat reads are horizontal
-        // by construction (it reads nothing else).
+        // Per-line orientation. Forced-vertical and merged lines are columns.
+        // A Live Text flat read can hold both, so judge each line by its quads.
         if vertical || idx >= mergedFrom {
             line.vertical = true
         } else if fromLiveText {
@@ -124,13 +105,11 @@ func mapFlatLines(
             }
         }
 
-        // Per-character rectangles, so the overlay can place one invisible span
-        // per glyph and hit-test exactly what the eye is pointing at.
+        // Per-character rectangles, so the overlay places one span per glyph.
         if let g = geometry {
             let r = g.region
             for c in l.chars {
-                // Normalised (top-left) -> screen -> window-local, which is
-                // what the overlay positions its spans with.
+                // Normalised (top-left) -> screen -> window-local.
                 let screenX = r.minX + c.box.minX * r.width
                 let screenY = r.minY + c.box.minY * r.height
                 line.chars.append(
@@ -144,9 +123,7 @@ func mapFlatLines(
         }
         return (line, colX(l))
     }
-    // A native vertical read arrives in Live Text's own line order (leftmost
-    // column first, measured). Columns read right-to-left; emit them that
-    // way, matching the reflow path's "lines arrive in reading order".
+    // Live Text returns the leftmost column first; emit columns right to left.
     if session.flatReadNativeVertical {
         flat.sort { $0.colX > $1.colX }
     }
@@ -163,8 +140,6 @@ func attachHints(
     _ result: inout [Line], hints hintBands: [(rect: CGRect, text: String)],
     subject: CGImage, geometry: Geometry?
 ) {
-    // Attach erased-band ruby as reading hints to the line directly below
-    // each band.
     if !hintBands.isEmpty, let g = geometry {
         let r = g.region
         let H = Double(subject.height)
@@ -177,8 +152,7 @@ func attachHints(
             var bestD = Double.infinity
             for (i, line) in result.enumerated() {
                 guard let top = line.chars.map(\.y).min() else { continue }
-                // The base line's quads may overlap the erased band (engines
-                // box generously); allow up to one band height of overlap.
+                // Base-line quads may overlap the erased band by up to one band height.
                 let d = top - bandBottom
                 if d > -bandH, d < bestD {
                     bestD = d

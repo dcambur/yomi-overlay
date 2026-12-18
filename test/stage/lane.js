@@ -11,10 +11,8 @@ app.setActivationPolicy('accessory');
 app.on('window-all-closed', () => {});
 
 /**
- * Run `body(D, ctx)` on the invisible display; exit 0 only if every test
- * passed. `prelude(D)`, if given, runs before the suite's time limit starts —
- * a warm-up whose length is known and announced — and what it returns is
- * `ctx`. `limitMs` is for a lane asked to run long (a soak).
+ * Run `body(D, ctx)` on the invisible display; exit 0 only if every test passed.
+ * `prelude(D)` runs before the time limit starts and returns `ctx`.
  */
 function runLane(body, { prelude, limitMs = SUITE_LIMIT_MS } = {}) {
   app.whenReady().then(async () => {

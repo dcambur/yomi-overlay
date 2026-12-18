@@ -25,9 +25,7 @@ HERE = Path(__file__).resolve().parent
 MINCHO = "/System/Library/Fonts/ヒラギノ明朝 ProN.ttc"
 GOTHIC = "/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc"
 
-# Public-domain literary passages (Aozora Bunko corpus authors: Natsume
-# Sōseki, Dazai Osamu, Akutagawa, Miyazawa Kenji). Mixed kanji density,
-# kana runs, katakana, punctuation, small kana — the shapes OCR gets wrong.
+# Public-domain Aozora Bunko passages, mixing the kanji, kana and punctuation OCR gets wrong.
 PASSAGES = [
     "吾輩は猫である。名前はまだ無い。どこで生れたかとんと見当がつかぬ。"
     "何でも薄暗いじめじめした所でニャーニャー泣いていた事だけは記憶している。",

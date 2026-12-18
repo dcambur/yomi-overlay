@@ -1,6 +1,5 @@
-// An EPUB as the reading order of its text documents, unpacked to a directory
-// so each document's relative stylesheets and images resolve as they do in a
-// reader.
+// An EPUB unpacked to a directory, as the reading order of its text documents,
+// so relative stylesheets and images resolve as they do in a reader.
 
 const fs = require('fs');
 const path = require('path');
@@ -11,9 +10,8 @@ function attr(tag, name) {
 }
 
 /**
- * Unpack `epub` into `dir` and return its linear, reflowable spine documents
- * as absolute paths. Pre-paginated items are skipped: in these light novels
- * they are the cover, the colour plates and the ads — pictures, no text.
+ * Unpack `epub` into `dir` and return its reflowable spine documents. Pre-paginated
+ * items (cover, colour plates, ads) carry no text and are skipped.
  */
 function unpack(epub, dir, zip) {
   const z = zip.open(epub);

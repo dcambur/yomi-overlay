@@ -1,13 +1,5 @@
-// A process shaped like a game run through CrossOver, for the screen suite:
-// a bare Mach-O with no Info.plist, so LaunchServices knows it only by its
-// binary's name and has no bundle id for it (issue #20). test/run.sh compiles
-// it under a name longer than the 31 bytes the window server keeps.
-//
-//   <binary> X Y    one 900x650 window whose top-left is at X,Y, in the
-//                   top-left-origin screen coordinates CGWindowList reports
-//
-// Prints "<bundle id>\t<name>" as LaunchServices sees this process, so the
-// suite compares the picker with the process's own view, not a constant.
+// A bare Mach-O with no Info.plist, like a game run through CrossOver, so it has
+// no bundle id. Usage: <binary> X Y (window top-left). Prints "<bundle id>\t<name>".
 
 import AppKit
 
@@ -17,8 +9,7 @@ let top = Double(arguments.count > 2 ? arguments[2] : "") ?? 200
 let size = NSSize(width: 900, height: 650)
 
 let app = NSApplication.shared
-// Accessory, so it has no Dock tile and never becomes frontmost. The picker
-// lists it all the same: NSWorkspace.runningApplications holds both kinds.
+// Accessory: no Dock tile, never frontmost, but still listed by the picker.
 app.setActivationPolicy(.accessory)
 // AppKit's origin is the main display's bottom-left corner, y growing up.
 let mainHeight = NSScreen.screens.first?.frame.height ?? 0

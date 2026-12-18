@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cell-splitter benchmark — Phase 5.
+"""Cell-splitter benchmark.
 
 Renders tategaki grid pages with EXACT known character positions across a
 (font size x char pitch) matrix, runs `yomi --image --cells`, and scores
@@ -23,8 +23,6 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 HERE = Path(__file__).resolve().parent
-# Where yomi lives is not this suite's business — ask the one file
-# that knows the layout. Keeps the suites working across a move.
 sys.path.insert(0, str(HERE.parent / "tools"))
 from paths import OCR_BIN as YOMI_BIN
 OUT = Path("/tmp/cellbench")

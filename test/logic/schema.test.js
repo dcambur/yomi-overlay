@@ -1,17 +1,5 @@
-// The index that ships and the index that already exists are different shapes.
-//
-// The builder now keeps glossary STRUCTURE, deduplicated into its own table and
-// deflated. Every index built before that stores pre-flattened sense strings on
-// the term row. Both are perfectly good dictionaries, and an update that made
-// someone's existing one stop answering would be a worse failure than any
-// storage saving is worth — so lookup.js reads either, and this asks the same
-// question of both and requires the same answer.
-//
-// Both indexes are built here, from dictionaries generated for the purpose: the
-// old one by running the old builder's own loaders (fixtures/legacy-index.js),
-// the new one by app/main/index-builder.js. Nothing is read from data/, so the
-// compatibility guarantee is checked on a runner and in a fresh clone rather
-// than only on a machine that happens to have an old index lying around.
+// lookup.js must give the same answer from an old index (flattened sense strings)
+// and a new one (structured glossaries). Both are built here from generated dictionaries.
 
 const test = require('node:test');
 const assert = require('node:assert');
@@ -22,10 +10,8 @@ const { DatabaseSync } = require('node:sqlite');
 
 const ROOT = path.resolve(__dirname, '../..');
 
-// Point the app's data directory at a scratch one BEFORE anything reads it:
-// lookup.js shows only the dictionaries settings has enabled, so it needs a
-// config that has heard of this test's dictionary. Set here rather than inside
-// the test because paths.js resolves it when it is first required.
+// Point the data directory at a scratch one before paths.js is first required:
+// lookup needs a config that has this test's dictionary enabled.
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'yomi-home-'));
 process.env.YOMI_USER_DIR = HOME;
 
@@ -53,8 +39,8 @@ test('lookup reads both index schemas', {
   fs.writeFileSync(path.join(HOME, 'dictionaries.json'), JSON.stringify([LABEL]));
   fs.writeFileSync(path.join(HOME, 'config.json'),
                    JSON.stringify({ dictionaries: [{ name: LABEL, enabled: true }] }));
-  // Plain glossaries: the one shape both builders store the same way, so a
-  // difference in the answer is a difference in the SCHEMA, not the content.
+  // Plain glossaries, stored the same way by both builders, so any difference is
+  // the schema's.
   mk.termDictionary(path.join(dicts, SAMPLE),
                     { title: LABEL, entries: 8, shape: 'plain' });
   const OLD_DB = path.join(tmp, 'old.db');
@@ -90,9 +76,7 @@ test('lookup reads both index schemas', {
     assert.ok(lookup.open(newDb), 'opens');
     const r = lookup.lookup(WORD, 12, null);
     assert.ok(r && r.groups && r.groups.length > 0, 'returns entries');
-    // The glossary that comes back is the structure, not pre-flattened text —
-    // which is exactly what the renderer needs and what the old shape could
-    // not provide.
+    // The new shape returns the structure, not flattened text.
     const g = r.groups[0].entries[0].glosses;
     assert.ok(Array.isArray(g) && g.length > 0, 'has a glossary');
     lookup.close();

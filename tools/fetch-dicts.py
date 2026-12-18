@@ -19,9 +19,7 @@ from paths import DICTS as DEST
 
 UA = {"User-Agent": "yomi-overlay-setup"}
 
-# Roughly TheMoeWay's recommended Yomitan stack, restricted to sources that
-# are actually freely licensed. Jitendex supersedes raw JMdict (same EDRDG
-# data, better formatting/examples/cross-refs), so JMdict is not fetched.
+# Freely licensed part of TheMoeWay's Yomitan stack. Jitendex replaces raw JMdict.
 GITHUB_RELEASES = [
     (
         "stephenmk/stephenmk.github.io",
@@ -94,7 +92,7 @@ def download(name, url, label):
         tmp.unlink(missing_ok=True)
         return False
 
-    # A Yomitan dictionary is a zip containing index.json — verify before keeping.
+    # A Yomitan dictionary is a zip with an index.json.
     if not zipfile.is_zipfile(tmp):
         print("    failed: not a zip")
         tmp.unlink(missing_ok=True)

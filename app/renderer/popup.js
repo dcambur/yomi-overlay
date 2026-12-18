@@ -1,23 +1,10 @@
-// Popup presentation, split out of index.html — which keeps the glyph layer
-// and the hit-testing/pin state machine. The boundary is deliberate: this
-// file decides HOW a lookup result looks, index.html decides WHEN one shows.
-// Pure presentation: no IPC, no layer state, no timers. index.html talks to
-// it only through window.popupView.
-//
-// Renders the grouped result shape from lookup.js the way Yomitan lays out
-// its popup: one headword section per matched prefix (longest first), every
-// dictionary's definitions under it, scrolling instead of truncating.
+// How a lookup result looks: one card per matched prefix, Yomitan-style.
+// Presentation only (no IPC, no timers); exposed as window.popupView.
 (() => {
   const popup = document.getElementById('popup');
 
-  // Dictionary kind drives how an entry renders — bilingual senses are a
-  // bulleted list, monolingual senses keep their own ①❶ numbering, grammar
-  // entries are prose-like, names are a single line. Mirrors how Yomitan
-  // treats term / pitch / frequency / kanji dictionaries as different things.
-  // Matched as a PREFIX of the label, because an imported archive is called
-  // whatever it calls itself: "三省堂国語辞典　第八版", not "三省堂". Keying on
-  // the exact string sent every monolingual through the script heuristic
-  // below, and put a grammar dictionary in with them.
+  // Known dictionaries by label prefix: an import is named "三省堂国語辞典　第八版",
+  // not "三省堂".
   const DICT_KIND = [
     ['Jitendex', 'bi'], ['JMdict', 'bi'], ['Names', 'name'], ['JMnedict', 'name'],
     ['KANJIDIC', 'kanji'],
@@ -26,19 +13,8 @@
   ];
 
   /**
-   * What kind of dictionary this entry came from.
-   *
-   * The names above are a shortcut for the ones we ship, not the mechanism: an
-   * imported dictionary nobody has heard of has to land somewhere sensible.
-   * So the STRUCTURE is asked first — an entry carrying 音 and 訓 readings is
-   * from a kanji dictionary whatever it calls itself — and the script of the
-   * glosses decides the rest. A dictionary defining Japanese in Japanese is a
-   * monolingual; one defining it in English is bilingual.
-   *
-   * Grammar and name dictionaries are the two we cannot tell apart from their
-   * content, so an unknown one is styled as a monolingual or a bilingual. That
-   * is a nearest-neighbour, not a failure: it still gets senses, examples and
-   * cross-references from its own structure.
+   * The entry's dictionary kind: kanji by its 音/訓 fields, then known names,
+   * then the gloss script (Japanese = mono, else bi).
    */
   function dictKind(en) {
     if (en.on !== undefined || en.kun !== undefined) return 'kanji';
@@ -50,14 +26,7 @@
     return /[぀-ヿ一-鿿]/.test(sample) ? 'mono' : 'bi';
   }
 
-  /**
-   * Entries in the order settings gave them, with repeats removed.
-   *
-   * A word with several readings is answered by the same dictionary once per
-   * reading, and two readings often share an entry — 大丈夫 came back with the
-   * identical Jitendex block twice. Identity is the dictionary plus the
-   * glossary itself; two entries that would print the same thing are one.
-   */
+  /** Drop repeats: two readings often share one dictionary entry. */
   function distinctEntries(entries) {
     const seen = new Set();
     const out = [];
@@ -70,37 +39,24 @@
     return out;
   }
 
-  // A line that opens with a sense marker: circled or parenthesised digits,
-  // the kanji numerals a monolingual numbers its divisions with, or a bracket.
-  // A circled or bracketed number is self-delimiting; a bare digit is not, so
-  // it has to be followed by something that makes it a marker. Without that,
-  // any sentence opening with a year — 「2020年に…」 — was given a sense
-  // marker's hanging indent and hung out into the margin.
+  // A line opening with a sense marker. A bare digit needs a following ., 、 or )
+  // so a line like 「2020年に…」 doesn't count.
   const NUMBERED = /^\s*(?:[\u2460-\u24ff\u2776-\u277f\u3220-\u3229\u3251-\u325f\u32b1-\u32bf]|[\d\uff10-\uff19]{1,2}[.、)）]\s?)/;
 
-  // Dictionaries that ship prose rather than structure still HAVE structure —
-  // they put it in the shape of the line. 日本語文法辞典 heads its sections
-  // 「[解説]」「[意味]」「[例文A]」「[接続]」, 実用 writes 「読み方：」, and every
-  // monolingual quotes its examples whole in 「」. Read line by line, a plain
-  // string gets the same vocabulary a structured entry gets from its `data`
-  // object — which is what makes the two look alike instead of one being
-  // typeset and the other being dumped.
+  // Plain-text dictionaries mark structure by line shape (「[例文A]」, 「読み方：」,
+  // whole-line 「」 examples); classify lines so they style like structured ones.
   const LINE = [
-    // A section heading, alone on its line.
     [/^\s*[[［〘【]([^\]］〙】]{1,14})[\]］〙】]\s*$/, 'head'],
-    // A whole line that is a quotation: an example, in every dictionary here.
+    // A whole-line quotation is an example.
     [/^\s*[「『].{1,120}[」』]\s*$/, 'ex'],
-    // A row of a table. Two separators at least: one is punctuation, two is
-    // a table. The grammar dictionary uses ASCII |, others the full-width ｜.
+    // A table row needs two separators; one is just punctuation. | or ｜.
     [/[|｜][^|｜]*[|｜]/, 'row'],
     [NUMBERED, 'numbered'],
   ];
-  // A label that introduces the rest of its line: 「読み方：ようき」.
+  // 「読み方：ようき」
   const LABEL = /^\s*([^\s：:]{1,8})[：:]\s*/;
 
-  // What a section heading means for the lines UNDER it. A dictionary that
-  // writes 「[例文A]」 and then two lines is giving an example as surely as one
-  // that wraps it in a node called example-sentence.
+  // What a section heading makes of the lines under it.
   const SECTION = [[/例文|用例|^例$/, 'ex'], [/接続|活用/, 'table']];
 
   /** One plain-string gloss as classified lines. */
@@ -111,16 +67,10 @@
       const line = raw.trim();
       if (!line) continue;
       let kind = (LINE.find(([re]) => re.test(line)) || [])[1] || '';
-      // A short label with nothing after its colon: 旺文社 writes 「筆順：」 and
-      // then a stroke-order diagram, which is an image we cannot draw. Read as
-      // a heading it introduces whatever follows; dropped, it took its meaning
-      // with it, and left as prose it was a colon pointing at nothing.
+      // A short label ending in a colon (旺文社's 「筆順：」) is a heading.
       if (!kind && /[：:]\s*$/.test(line) && Array.from(line).length <= 9) kind = 'head';
-      // Inside an example section every line is an example, marked up or not.
       if (!kind && section === 'ex') kind = 'ex';
       if (kind === 'row') {
-        // Both separators, as the detection accepts both. Splitting on the
-        // full-width one alone left every ASCII-piped table showing its pipes.
         const cells = line.split(/[|｜]/).map((c) => c.trim()).filter(Boolean);
         out.push(`<div class="ln row">${
           cells.map((c) => `<span>${glossHtml(c, dict)}</span>`).join('')}</div>`);
@@ -154,9 +104,8 @@
   }
 
   /**
-   * Yomitan-style pitch graph: high morae carry an overline, the mora before a
-   * downstep also a falling right edge.  position 0 = heiban (LHHH…, no fall),
-   * 1 = atamadaka (HLLL…), n = drop after mora n.
+   * Pitch graph: high morae overlined, a fall after mora `position`.
+   * 0 = heiban (LHHH…), 1 = atamadaka (HLLL…).
    */
   function pitchHtml(reading, position) {
     const ms = morae(reading);
@@ -170,7 +119,7 @@
     return `<span class="pitch ja">${spans.join('')}</span>`;
   }
 
-  /** The same kana, whichever script each is in: ネコ read ねこ. */
+  /** Kana equal across scripts: ネコ = ねこ. */
   function sameKana(a, b) {
     const hira = (s) => s.replace(/[ァ-ヶ]/g, (c) =>
       String.fromCharCode(c.charCodeAt(0) - 0x60));
@@ -182,14 +131,10 @@
     return esc(g).replace(/「[^」]*」/g, (m) => `<span class="ex">${m}</span>`);
   }
 
-  // A glossary is now whatever its dictionary wrote: a plain string for the
-  // ones that ship text (明鏡, 旺文社, 実用, DOJG, どんなとき) or structured
-  // content for the rest. Strings keep the formatting this popup already had;
-  // structure is built as DOM by structured.js, which cannot be expressed as a
-  // string here — so it is stubbed in and filled after innerHTML lands.
+  // Structured glosses are built as DOM by structured.js, so they are stubbed
+  // here and filled in after innerHTML is set.
   let scSlots = [];
-  // The groups the popup is showing, in card order — what an Anki mark's
-  // index refers to when it is clicked.
+  // Shown groups in card order; an Anki mark's index points into this.
   let lastGroups = [];
 
   function glossItem(g, dict) {
@@ -197,7 +142,7 @@
     return `<span data-sc="${scSlots.push({ g, dict }) - 1}"></span>`;
   }
 
-  /** Replace the stubs with real nodes. Must run after innerHTML is assigned. */
+  /** Fill the stubs; run after innerHTML is set. */
   function fillStructured(root) {
     if (!window.structured) return;
     for (const slot of root.querySelectorAll('[data-sc]')) {
@@ -214,13 +159,7 @@
       ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   }
 
-  /**
-   * How the word on the page reaches the word in the dictionary.
-   *
-   * 始まりました → 始まる, and the steps that got there. The transformer knows
-   * this and it used to be counted and discarded; it is the one thing a
-   * learner is actually trying to work out when a form is unfamiliar.
-   */
+  /** The deinflection route: 始まりました → 始まる, with its steps. */
   function routeHtml(g) {
     const lemma = g.lemma || g.base;
     if (!lemma || lemma === g.surface) return '';
@@ -232,14 +171,8 @@
   }
 
   // --- the Anki mark ----------------------------------------------------
-  // One control per card, at the right end of the headword line: a card
-  // outline that fills when the word is in the chosen deck (docs/ANKI.md).
-  // Drawn only while Anki is on in Settings; renderer.js decides what a
-  // click means and tells this file which state to show.
-  // The last three are what stands between the reader and any card: the
-  // label names the cause in the popup itself — a title only shows after a
-  // hover, and a reader who never hovers learnt nothing from a mark that
-  // just said "Anki" and failed on click.
+  // One per card; fills when the word is in the deck (docs/ANKI.md). The last
+  // three labels name the blocker visibly, since a title needs a hover.
   const ANKI_LABEL = {
     unknown: 'Anki', absent: 'Anki', adding: 'adding…', present: 'in Anki',
     confirm: 'remove?', removing: 'removing…', error: 'Anki',
@@ -252,7 +185,7 @@
       + '<span class="anki-label">Anki</span></button>';
   }
 
-  /** Show what the mark of card `gi` means now; `detail` is a note id or an error. */
+  /** Set card `gi`'s mark state; `detail` is a note id or an error. */
   function setAnkiState(gi, state, detail) {
     const b = popup.querySelector(`.anki[data-gi="${gi}"]`);
     if (!b) return;
@@ -277,12 +210,7 @@
 
   const KINDS = new Set(['bi', 'mono', 'gram', 'kanji', 'name']);
 
-  /**
-   * One rendered entry as the HTML a card gets: the body without its
-   * dictionary-name header, and every image replaced by the text it stands
-   * for — Anki cannot fetch yomi-media:, and the label is what the mark
-   * means anyway.
-   */
+  /** An entry's HTML for a card: no header, images as their alt text. */
   function entryBody(el) {
     const c = el.cloneNode(true);
     const hd = c.querySelector('.ent-hd');
@@ -301,9 +229,8 @@
   }
 
   /**
-   * What the popup knows about card `gi`, in the shape main/anki.js builds a
-   * note from. The sentence is renderer.js's to add — it owns the glyph the
-   * cursor hit. Null for a kanji fallback card: a character is not a word.
+   * Card `gi` as main/anki.js's note shape, minus the sentence (renderer.js
+   * adds it). Null for a kanji fallback card.
    */
   function noteFor(gi) {
     const g = lastGroups[gi];
@@ -319,43 +246,33 @@
       const src = el.querySelector('.src');
       items.push({ dict: src ? src.textContent : '', kind, html: entryBody(el) });
     }
-    // The first monolingual dictionary leads the card; Lapis hides it from
-    // the glossary list, so both fields can be full.
+    // The first monolingual leads; Lapis hides it from the glossary list.
     const mono = items.find((e) => e.kind === 'mono');
     const main = mono ? items.filter((e) => e.dict === mono.dict) : [];
     return {
       expression: g.base || g.surface,
       reading: rd,
       pitch,
-      // main takes 8 rows at most and refuses the whole note beyond that; they
-      // arrive in the order settings ranks the frequency lists, so keep the top.
+      // main refuses a note with more than 8 rows.
       freq: (g.freq || []).slice(0, 8).map((f) => ({ source: f.source, value: f.value })),
       mainDefinition: glossaryHtml(main),
       glossary: glossaryHtml(items),
-      // How many glyphs of the hit line the word covers, for the <b>.
+      // Glyphs of the hit line the word covers, for the <b>.
       matchLength: g.matchLength,
     };
   }
 
-  /** Headword block: the dictionary form, its reading and pitch, how common. */
+  /** Headword block: dictionary form, reading, pitch, frequency. */
   function headerHtml(g, gi) {
     const parts = ['<div class="hd">'];
     const word = g.base || g.surface;
-    // The DICTIONARY form leads. A reader looking at 始まります wants 始まる —
-    // that is the word to learn and to look up again; the form on the page is
-    // a fact about this sentence, and it goes on the line below.
-    // A kanji answered by the single-character fallback has readings, not a
-    // reading: 音 and 訓 belong in the body with their labels, and putting
-    // them in the pitch slot implied an accent that does not exist for an
-    // isolated character.
+    // The dictionary form leads. A kanji-only card has no single reading.
     const onlyKanji = g.entries.length > 0 && g.entries.every((e) => dictKind(e) === 'kanji');
     const rd = onlyKanji ? null : g.entries[0]?.reading;
-    // Only accents FOR THE READING SHOWN. 下 came back with the accents of
-    // した, しも, もと and げ, all hanging off げ.
+    // Only accents for the reading shown.
     const acc = (g.pitch || []).filter((x) => !rd || x.reading === rd);
     const read = (acc[0] && acc[0].reading) || rd || '';
     const drawn = (s) => (acc.length && read ? pitchHtml(s, acc[0].position) : esc(s));
-    // A word already in kana is its own reading: once, with the accent on it.
     const kana = sameKana(word, read);
     parts.push(`<div class="term ja">${kana ? drawn(word) : esc(word)}</div>`);
     if (read && !kana) {
@@ -365,9 +282,7 @@
       parts.push(`<span class="pitch-num">[${x.position}]</span>`);
     }
 
-    // How common, right-aligned on the same line: it answers one yes/no
-    // question and does not deserve a row of its own. The Anki mark shares
-    // that right edge — one more yes/no, and the only control on a card.
+    // Frequency and the Anki mark sit right-aligned on the headword line.
     const freq = (g.freq || []).slice(0, 2)
       .map((f) => `<span class="chip freq">${esc(f.source)} ${esc(String(f.value))}</span>`)
       .join('');
@@ -380,7 +295,7 @@
     return parts.join('');
   }
 
-  /** Every name reading this word has, as one dim line at the foot of a card. */
+  /** All name readings as one line at the foot of a card. */
   function namesHtml(entries) {
     const readings = [];
     for (const en of entries) {
@@ -414,9 +329,7 @@
       const items = en.glosses.map((g) => glossItem(g, en.dict)).join('、 ');
       parts.push(`<div class="ja">${items}</div>`);
     } else if (kind === 'bi') {
-      // A structured gloss carries its own senses and its own numbering, so
-      // the list around it must not add a second marker — that was the stray
-      // bullet sitting beside the part-of-speech tags.
+      // Structured glosses number themselves; the list adds no bullet.
       const structured = en.glosses.some((g) => typeof g !== 'string');
       parts.push(`<ul class="gl${structured ? ' sc' : ''}">`);
       for (const g of en.glosses) parts.push(`<li>${glossItem(g, en.dict)}</li>`);
@@ -435,32 +348,24 @@
   }
 
   /**
-   * Render a lookup result anchored to the hovered glyph's rect.
-   * `anchorRect` is a DOMRect in viewport coordinates; `pageVertical` picks
-   * the tategaki placement (left of the column, flipping right).
+   * Render a result by the hovered glyph's viewport rect. `pageVertical`
+   * places it left of the column (tategaki).
    */
   function render(res, anchorRect, pageVertical) {
     const groups = res.groups || [res];
     lastGroups = groups;
     const parts = [];
-    // One card per headword group, every group equal rank: separation comes
-    // from the card surface, priority from ORDER alone — the first card is
-    // the longest match, not a typographically privileged one.
     for (let gi = 0; gi < groups.length; gi++) {
       const g = groups[gi];
       parts.push('<div class="card">');
       parts.push(headerHtml(g, gi));
 
       const entries = distinctEntries(g.entries);
-      // Proper names are a reference list, not a definition: 神 answers with
-      // four blocks of kana readings before any dictionary says what it means.
-      // One line, at the foot.
+      // Names go in one line at the foot, not ahead of the definitions.
       const names = entries.filter((en) => dictKind(en) === 'name');
       const rest = entries.filter((en) => dictKind(en) !== 'name');
 
-      // Inside a card the READING is the divider, not the dictionary: 神 is
-      // かみ and しん and じん, and every dictionary answers for each. Grouping
-      // by dictionary made the reader reassemble that themselves.
+      // Group by reading, not by dictionary.
       const byReading = new Map();
       for (const en of rest) {
         const k = en.reading || '';
@@ -485,10 +390,7 @@
     const pw = popup.offsetWidth, ph = popup.offsetHeight;
     let x, y;
     if (pageVertical) {
-      // Tategaki reads down the column, then to the NEXT column on the left —
-      // so left-of-column occludes what was already read, never what is being
-      // read... except that the next column is also to the left. Prefer left;
-      // flip right only when there is no room.
+      // Prefer left of the column; flip right when there is no room.
       x = r.left - pw - 10;
       y = r.top;
       if (x < 8) x = r.right + 10;

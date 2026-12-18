@@ -1,9 +1,4 @@
 // The transparent panel and everything that decides what the renderer sees.
-//
-// Five module-scope variables lived in main.js for this one window: the
-// window itself, whether the mouse is currently captured, the idle timer, and
-// the last offset and cover signature sent to the renderer. They are one
-// object's state.
 
 const { BrowserWindow, screen } = require('electron');
 const path = require('path');
@@ -13,54 +8,32 @@ const cfg = require('./config.js');
 let win = null;
 let interactive = false;
 let idleTimer = null;
-// Last target-frame origin sent to the renderer, so it is only resent when it
-// actually changes rather than on every capture.
+// Last target origin sent, so it is only resent on change.
 let lastOffset = { fx: NaN, fy: NaN };
-// Same, for the regions other windows are drawn over the target — compared as
-// a signature because the value is a list.
+// Same for the regions other windows cover, compared as a JSON signature.
 let lastCovers = '';
-// The payload the renderer's layer was last built from. A page that loads
-// after it was sent — a slow cold start, a reload after a crash — never saw
-// it, and a static page sends nothing but heartbeats, which carry no lines.
+// Replayed to a page that loads late; a static page sends only heartbeats.
 let lastCapture = null;
 let lastCrashAt = 0;
-// The renderer died twice in quick succession and was left dead: the panel
-// stays hidden rather than being shown, empty, over the target every pass.
+// Set after two quick crashes: the panel stays hidden instead of showing empty.
 let rendererGivenUp = false;
 let onGiveUp = () => {};
 let onRevive = () => {};
 
-// 8s, not 3.5s: an engine-probe + orientation-probe OCR pass produces no
-// payload for up to ~9s (measured on game targets, /tmp/yomi-overlay.log
-// 2026-08-09 20:13:16→20:13:25), and every false hide silently eats the
-// Shift presses that arrive while hidden — 239 hide events in one log,
-// most of them mid-session flapping.
+// A probing OCR pass can go ~9s without a payload, and a false hide eats
+// Shift presses.
 const IDLE_HIDE_MS = 8000;
 
-// Both options, spelled exactly as Electron reads them. The second was
-// `visibleOnFullScreenScreen` for a long time, and an option Electron does not
-// recognise is `false`: every call then cleared NSWindowCollectionBehavior-
-// FullScreenAuxiliary — the bit setFullScreenable(false) had set — and ran
-// Electron's DockShow(), which turned this LSUIElement app into a Foreground
-// one behind app.dock.hide()'s back (measured 2026-09-19: lsappinfo reported
-// the running app as type "Foreground"; a panel flagged this way sat on 2 of
-// the 4 Spaces where a correctly flagged one sat on all 4, and was absent from
-// Chrome's fullscreen Space while the log said "shown"). Apple has not let a
-// Foreground app's windows float over another app's fullscreen Space since
-// 10.14, so the panel came back only when that Space was re-created. The
-// process type is this app's own business (main.js and settings-window.js
-// manage the Dock explicitly), hence skipTransformProcessType.
+// Without skipTransformProcessType Electron makes the app Foreground, and a
+// Foreground app's panel cannot float over another app's fullscreen Space.
 const ALL_SPACES = { visibleOnFullScreen: true, skipTransformProcessType: true };
 
 function hideOverlay(why) {
   if (!win || win.isDestroyed() || !win.isVisible()) return;
   win.hide();
-  // Not left to the page: one too busy to hear 'dismiss' came back with no
-  // popup and still took every click on the display.
+  // Not left to the page: a busy page would keep taking every click.
   setInteractive(false);
-  // Hiding the panel takes the popup off screen but not out of the renderer's
-  // state: it stays pinned, and the next time the target reappears it is back
-  // — anchored to a word that may since have scrolled away.
+  // Otherwise the popup reappears with the target, on a word that may be gone.
   win.webContents.send('dismiss');
   console.log('[win] hidden — ' + why);
 }
@@ -71,16 +44,8 @@ function noteActivity() {
                          IDLE_HIDE_MS);
 }
 
-// The panel covers a whole display and never tracks the target window.
-//
-// It used to be moved to the target's frame on every capture, with a measured
-// "how far off did macOS actually place us" correction — but moves are applied
-// asynchronously, panels get placed somewhere other than asked, and getBounds()
-// can report a position the window server never applied. Every one of those is
-// a race that displaces the glyph layer by exactly the discrepancy (the
-// recurring ~60px vertical drift). A display-sized panel is set up once;
-// glyphs are positioned at target-frame + glyph-coords, both taken from the
-// same OCR payload, so they cannot disagree.
+// The panel covers the whole display and never moves with the target: window
+// moves are async and unreliable, and glyphs are placed from the payload alone.
 function ensureCover(frame) {
   const d = screen.getDisplayMatching(frame);
   const b = win.getBounds();
@@ -92,10 +57,7 @@ function ensureCover(frame) {
   return db;
 }
 
-/**
- * The panel. `o.onGiveUp` hears when its page is given up on (it crashed
- * twice), and `o.onRevive` when a given-up page is loaded again.
- */
+/** Creates the panel; o.onGiveUp / o.onRevive hear when its page is abandoned or reloaded. */
 function createWindow(o = {}) {
   onGiveUp = o.onGiveUp || onGiveUp;
   onRevive = o.onRevive || onRevive;
@@ -105,17 +67,12 @@ function createWindow(o = {}) {
     frame: false,
     hasShadow: false,
     resizable: false,
-    // Without this macOS clamps a display-sized window to the work area
-    // (below the menu bar, above the Dock), and every clamp displaces the
-    // glyph layer by the clamped amount.
+    // Otherwise macOS clamps the window to the work area and shifts the glyphs.
     enableLargerThanScreen: true,
-    show: false,              // stay hidden until the target is located
+    show: false,
     focusable: false,         // keyboard focus stays with the target
     skipTaskbar: true,
-    // NSPanel, not NSWindow. A plain window can join all ordinary desktops
-    // but never enters another app's fullscreen Space — it just sits on the
-    // desktop behind it. A non-activating panel is what actually floats over
-    // a fullscreen app.
+    // Only a non-activating panel floats over another app's fullscreen Space.
     type: 'panel',
     webPreferences: {
       preload: path.join(PRELOAD_DIR, 'overlay.js'),
@@ -124,17 +81,12 @@ function createWindow(o = {}) {
     },
   });
 
-  // Must outrank the menu bar: at 'floating' a y=0 request is clamped to
-  // y=30, which offsets the whole glyph layer against a fullscreen target.
+  // Must outrank the menu bar: at 'floating', y=0 is clamped to y=30.
   win.setAlwaysOnTop(true, 'screen-saver');
   win.setVisibleOnAllWorkspaces(true, ALL_SPACES);
-  // Don't let macOS treat the overlay itself as fullscreen-capable.
   win.setFullScreenable(false);
-  // forward:true — the renderer sees mousemove (so hover works) while clicks
-  // and scroll fall through to the target underneath.
+  // The renderer still sees mousemove; clicks and scroll go to the target.
   win.setIgnoreMouseEvents(true, { forward: true });
-  // Electron 36+ passes a details object; the old positional arguments are
-  // deprecated and warn on every launch.
   win.webContents.on('console-message', ({ message, lineNumber }) => {
     console.log(`[renderer] ${message}` + (lineNumber ? ` (line ${lineNumber})` : ''));
   });
@@ -147,25 +99,18 @@ function createWindow(o = {}) {
   win.webContents.on('did-finish-load', () => {
     console.log('[renderer] loaded');
     sendTrigger();
-    // Whatever went out before this page's listeners existed was dropped.
-    // Replay the layer; the next pass re-sends the offset and covers, once
-    // they are no longer the ones "already sent".
+    // Anything sent before the listeners existed was dropped: replay it.
     lastOffset = { fx: NaN, fy: NaN };
     lastCovers = '';
     if (lastCapture) win.webContents.send('capture', lastCapture);
-    // A page that died while the popup had the mouse left the panel taking
-    // every click on the display.
     interactive = false;
     win.setIgnoreMouseEvents(true, { forward: true });
   });
   win.webContents.on('render-process-gone', (_e, d) => {
-    // Whatever happens next, the dead page must not keep the mouse: if it
-    // died while the popup had it, the panel takes every click on the display.
+    // A dead page must not keep the mouse, or the panel takes every click.
     interactive = false;
     win.setIgnoreMouseEvents(true, { forward: true });
-    // Twice inside ten seconds is not a hiccup, and a reload would replay
-    // the payload that may be killing it: give up, get off the screen, and
-    // say so.
+    // Twice in 10s: a reload would replay the payload that may be killing it.
     if (Date.now() - lastCrashAt < 10000) {
       rendererGivenUp = true;
       hideOverlay('the overlay page keeps crashing');
@@ -185,41 +130,30 @@ function sendTrigger() {
   if (!win || win.isDestroyed()) return;
   const t = cfg.trigger();
   win.webContents.send('trigger-config', t);
-  // What the popup should draw, as opposed to when it should appear. One
-  // channel for both because they arrive together and for the same reason:
-  // settings changed.
   const a = cfg.anki();
   win.webContents.send('view-config', {
     images: cfg.load().images !== false,
-    // Whether to draw the card marks at all; which deck, for the mark's title.
     anki: { enabled: a.enabled, deck: a.deck },
   });
   console.log(`[trigger] ${t.mode === 'hover'
     ? `hover (${t.hoverDelayMs}ms dwell)` : t.modifier + ' + point'}`);
 }
 
-/**
- * A payload arrived and the target is on screen: make sure the panel is up,
- * on the right display, and told where the target is.
- */
+/** The target is on screen: show the panel on its display and send its position. */
 function trackTarget(frame, covers) {
   if (!win || rendererGivenUp) return;
   ensureCover(frame);
   if (!win.isVisible()) {
     win.showInactive();
-    // Re-apply after showing. Set only at creation time, macOS commonly drops
-    // the fullscreen-auxiliary collection behaviour, and the window then lands
-    // on the ordinary desktop instead of over the target's fullscreen Space.
+    // Re-apply after showing: macOS often drops the fullscreen-auxiliary flag.
     win.setVisibleOnAllWorkspaces(true, ALL_SPACES);
     win.setAlwaysOnTop(true, 'screen-saver');
     console.log('[win] shown; allWorkspaces=' + win.isVisibleOnAllWorkspaces());
   }
   noteActivity();
 
-  // Shipped on every pass, heartbeats included: the target window can move,
-  // and can be covered or uncovered, while its content stays unchanged. The
-  // renderer subtracts its OWN actual position, so whatever macOS did to the
-  // panel cancels out.
+  // Checked on heartbeats too: the window can move or be covered while its
+  // content stays the same.
   if (frame.x !== lastOffset.fx || frame.y !== lastOffset.fy) {
     lastOffset = { fx: frame.x, fy: frame.y };
     win.webContents.send('offset', lastOffset);
@@ -245,11 +179,7 @@ function setInteractive(want) {
   else win.setIgnoreMouseEvents(true, { forward: true });
 }
 
-/**
- * A page given up on, loaded again: what the user asks for with "Restart
- * capture" or a new target. Given up, it used to stay dead until the app was
- * quit — a retarget and a restart left the panel hidden for good.
- */
+/** Reloads a given-up page, on "Restart capture" or a new target. */
 function revive() {
   if (!rendererGivenUp || !win || win.isDestroyed()) return;
   rendererGivenUp = false;
@@ -266,9 +196,7 @@ function reset() {
     if (win.isVisible()) win.hide();
     win.webContents.send('reset');
   }
-  // The new target sits somewhere else, so the old placement describes
-  // nothing. Forcing a resend also stops the dedupe above from suppressing a
-  // frame that happens to equal the stale one.
+  // Force a resend, even of a frame equal to the stale one.
   lastOffset = { fx: NaN, fy: NaN };
   lastCovers = '';
   lastCapture = null;

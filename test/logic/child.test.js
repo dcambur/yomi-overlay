@@ -1,22 +1,5 @@
-// Child-process supervision.
-//
-// These assertions encode what app/main.js did BEFORE the step-5 split, so
-// the extraction is characterization-guarded rather than merely unit-tested
-// afterwards. Each one names the behaviour it pins:
-//
-//   - NDJSON is parsed per LINE, carrying a partial line across chunks
-//   - a blank or unparseable line is skipped, not fatal
-//   - an unexpected exit restarts after a backoff
-//   - the backoff doubles, capped
-//   - a healthy result resets it
-//   - stop() does NOT restart (the `deliberate` flag)
-//   - a stale process's exit cannot schedule a restart over the live one
-//   - a child that ignores SIGTERM is escalated to SIGKILL
-//   - silence while still running trips the watchdog
-//   - a missing binary reports rather than throwing
-//
-// Runs on plain node with a stub child, so no binary, permission or window is
-// involved. Timings are milliseconds, not the production seconds.
+// Child-process supervision (supervised-child.js), with a stub child and
+// millisecond timings instead of the production seconds.
 
 const { test, afterEach } = require('node:test');
 const assert = require('node:assert');
@@ -30,10 +13,8 @@ const { SupervisedChild } = require(
 const STUB = path.join(__dirname, '..', 'fixtures', 'stub-child.js');
 const wait = (ms) => new Promise(r => setTimeout(r, ms));
 
-// Every stub a test starts, stopped after it whatever happened. A test stops
-// its own child only after its asserts pass, so one that failed used to leave
-// the stub alive on its stdin pipe — and with it the suite, for good
-// (measured: two failures, still running at 50 s, two stub processes left).
+// Stop every stub after its test, or a failed test leaves it alive on its stdin
+// pipe and hangs the suite.
 const started = new Set();
 afterEach(() => {
   for (const child of started) child.stop();
@@ -60,8 +41,8 @@ function stub(mode, o = {}) {
   return { child, lines, errors };
 }
 
-// Wait until `fn()` is true, or fail with a useful message. Long: starting a
-// child takes 0.05 s alone, and over 2 s while every other suite starts.
+// Wait until `fn()` is true. Long, since starting a child takes over 2 s while
+// every other suite starts.
 async function until(fn, why, ms = 10000) {
   const t0 = Date.now();
   while (Date.now() - t0 < ms) {
@@ -214,10 +195,8 @@ test('a child that ignores SIGTERM is escalated to SIGKILL', async () => {
 });
 
 test('two restarts inside the kill window leave exactly one live child', async () => {
-  // Double-clicking "Watch this window" is two cfg:save → two restart()s
-  // while the first child is still ignoring SIGTERM. The first exit used to
-  // run its continuation on top of the second start: three spawned, one
-  // orphaned and streaming, and nothing to kill it at quit.
+  // Double-clicking "Watch this window" is two restart()s while the first child
+  // ignores SIGTERM: no third child may be spawned and orphaned.
   const { child, lines } = stub('ignore-sigterm');
   child.start();
   await until(() => lines.length === 1, 'the stub to start');

@@ -1,12 +1,5 @@
-// A prune that meets a lookup mid-statement.
-//
-// The main process keeps a read connection to index.db open for lookups, and
-// the prune (in the index worker) needs the database to itself to commit. A
-// lookup holds its shared lock for 1-13 ms (measured in review), so a hover at
-// the moment of commit is rare — but with a busy timeout of 0 it failed the
-// prune, and a failed prune falls back to a full rebuild: ~80 s instead of
-// seconds (ARCHITECTURE section 13). The reader here is another process, as
-// the main process is to the worker.
+// A prune that meets a lookup mid-statement. A lookup holds a shared lock for
+// 1-13 ms, and a failed prune falls back to a ~80 s full rebuild.
 
 const test = require('node:test');
 const assert = require('node:assert');
