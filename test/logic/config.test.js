@@ -114,7 +114,20 @@ test('saving anything but the target keeps the first-run prompt', () => {
   cfg.save({ target: { bundle: 'com.apple.Safari', windowId: null, label: 'Safari' } });
   assert.strictEqual(cfg.targetChosen(), true);
   const onDisk = JSON.parse(fs.readFileSync(cfg.CONFIG_PATH, 'utf8'));
-  assert.deepStrictEqual(Object.keys(onDisk).sort(), ['anki', 'target']);
+  assert.deepStrictEqual(Object.keys(onDisk).sort(), ['anki', 'recentTargets', 'target']);
+});
+
+test('apps read from are remembered for the menu, newest first, each app once', () => {
+  cfg.save({ target: { bundle: 'com.amazon.Lassen', windowId: null, label: 'Kindle' } });
+  cfg.save({ target: { bundle: 'com.apple.Safari', windowId: 7, label: 'Safari — 小説' } });
+  const recent = cfg.load().recentTargets;
+  assert.deepStrictEqual(recent.map((app) => app.label), ['Safari', 'Kindle'],
+                         'a pinned window is remembered as its app');
+  assert.strictEqual(recent[0].windowId, null);
+  for (let i = 0; i < 8; i++) {
+    cfg.save({ target: { bundle: `app.${i}`, windowId: null, label: `App ${i}` } });
+  }
+  assert.strictEqual(cfg.load().recentTargets.length, 5);
 });
 
 test('a config that does not parse is kept when the next save replaces it', () => {

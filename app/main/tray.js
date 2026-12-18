@@ -61,37 +61,65 @@ function buildTray() {
   refreshTrayMenu();
 }
 
-function refreshTrayMenu() {
-  if (!tray) return;
-  const t = cfg.load().target || {};
-  const label = t.label || t.bundle || 'not set';
-  const dicts = cfg.enabledDictionaries();
+/** Gaps that stop lookups, each with the place to fix it. */
+function todoItems() {
   const items = [];
-  const status = captureLine(label);
-  if (status) items.push({ label: status, enabled: false }, { type: 'separator' });
   if (!permissions.screenRecording) {
     items.push(
       { label: '⚠ Screen Recording not granted', enabled: false },
-      { label: 'Open Privacy settings…', click: () => permissions.openPane() },
-      { type: 'separator' });
+      { label: 'Open Privacy settings…', click: () => permissions.openPane() });
   }
+  // The default target (Kindle) was not picked by the user.
+  if (!cfg.targetChosen()) {
+    items.push({ label: 'No window chosen — choose one…',
+                 click: () => actions.onSettings('window') });
+  }
+  if (!cfg.enabledDictionaries().length) {
+    items.push({ label: 'No dictionary yet — add one…',
+                 click: () => actions.onSettings('dicts') });
+  }
+  return items;
+}
+
+/** The current app, ticked, and the ones read from before; one click switches. */
+function readFromMenu() {
+  const conf = cfg.load();
+  const current = cfg.targetChosen() ? conf.target : null;
+  const apps = (conf.recentTargets || []).map((recent) => {
+    const isCurrent = !!current && cfg.sameApp(recent, current);
+    return {
+      label: recent.label, type: 'checkbox', checked: isCurrent,
+      click: () => (isCurrent ? refreshTrayMenu() : actions.onTarget(recent)),
+    };
+  });
+  return {
+    label: 'Read from',
+    submenu: [
+      ...apps,
+      ...(apps.length ? [{ type: 'separator' }] : []),
+      { label: 'Choose another window…', click: () => actions.onSettings('window') },
+    ],
+  };
+}
+
+function refreshTrayMenu() {
+  if (!tray) return;
+  const target = cfg.load().target || {};
+  const status = captureLine(target.label || target.bundle || 'not set');
+  const todo = todoItems();
+  const section = (items) => (items.length ? [...items, { type: 'separator' }] : []);
   tray.setContextMenu(Menu.buildFromTemplate([
-    ...items,
-    // The default target (Kindle) was not picked by the user.
-    cfg.targetChosen() ? { label: `Target: ${label}`, enabled: false }
-      : { label: 'No window chosen — choose one…', click: () => actions.onSetup() },
-    { label: dicts.length ? `Dictionaries: ${dicts.length} enabled`
-      : 'No dictionary — add one in Settings', enabled: false },
-    { type: 'separator' },
+    // What it is doing first, then what stops it, then where it reads from.
+    ...section(status ? [{ label: status, enabled: false }] : []),
+    ...section(todo),
+    ...section(cfg.targetChosen() || cfg.load().recentTargets.length ? [readFromMenu()] : []),
     { label: 'Settings…', accelerator: 'CommandOrControl+Alt+S',
       click: () => actions.onSettings() },
-    { label: 'Setup…', click: () => actions.onSetup() },
     { label: 'Restart capture', click: () => actions.onRestartCapture() },
     { type: 'separator' },
     { label: 'Quit Yomi Overlay', click: () => app.quit() },
   ]));
 }
-
 
 module.exports = {
   build(handlers) { actions = handlers; buildTray(); },

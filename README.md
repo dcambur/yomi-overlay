@@ -28,8 +28,9 @@ Open the window you picked, hold Shift and point. The popup stays open when you 
 
 The app has no Dock icon. Look for 読 in the menu bar:
 
+- The top line says what it is doing, and anything missing (a window, a dictionary, Screen Recording) is listed under it with a link to fix it.
+- **Read from** switches between the apps you have read from, in one click. **Choose another window…** opens the full list in Settings.
 - **Settings…** (⌘⌥S) changes the window, the dictionaries and their order, the key, and Anki. You can also turn the key off and look words up by resting the mouse on them.
-- **Setup…** opens the first-run window again.
 - **Restart capture** is the first thing to try if the popup stops appearing.
 
 ## Dictionaries
