@@ -323,7 +323,7 @@
   }
 
   // Kanji links: the card replaces the words; ‹ brings them back with fresh Anki marks.
-  async function showKanji(ch) {
+  async function openKanji(ch) {
     const seq = lookupSeq;
     const entries = await window.overlay.kanji(ch);
     if (seq !== lookupSeq || !popupView.visible()) return;
@@ -346,7 +346,7 @@
     const k = e.target.closest('button.kj');
     if (k) {
       e.stopPropagation();
-      showKanji(k.dataset.k);
+      openKanji(k.dataset.k);
       return;
     }
     if (e.target.closest('button.kj-back')) {

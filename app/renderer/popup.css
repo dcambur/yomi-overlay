@@ -349,20 +349,6 @@
   #popup .kglyph {
     font-size: 40px; line-height: 1.1; font-weight: 600; color: #f2efe8;
   }
-  #popup .kstrokes { margin-top: 8px; font-size: 10.5px; color: #8d8676; }
-  #popup .kstrokes[hidden] { display: none; }
-  #popup .kstrokes summary { cursor: pointer; }
-  #popup .kstrokes-n { color: #b9b3a6; }
-  #popup .kstrip { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 4px; }
-  #popup .kstrip svg {
-    width: 30px; height: 30px; border-radius: 3px;
-    background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.07);
-  }
-  #popup .kstrip path {
-    fill: none; stroke: #cfc9bd; stroke-width: 6;
-    stroke-linecap: round; stroke-linejoin: round;
-  }
-  #popup .kstrip path.new { stroke: #d8a889; }
   #popup .ktag { color: #d8a889; }
   #popup .kmean { margin-top: 3px; }
   #popup .kr + .kr::before { content: '、'; color: #6f6857; }
@@ -377,3 +363,17 @@
   #popup .ktable td { padding: 0 6px 0 0; vertical-align: top; }
   #popup .ktable td + td { text-align: right; color: #e9e6df; white-space: nowrap; }
   #popup .kempty { color: #8d8676; margin-top: 6px; }
+  #popup .kstrokes { margin-top: 8px; font-size: 10.5px; color: #8d8676; }
+  #popup .kstrokes[hidden] { display: none; }
+  #popup .kstrokes summary { cursor: pointer; }
+  #popup .kstrokes-n { color: #b9b3a6; }
+  #popup .kstrip { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 4px; }
+  #popup .kstrip svg {
+    width: 30px; height: 30px; border-radius: 3px;
+    background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.07);
+  }
+  #popup .kstrip path {
+    fill: none; stroke: #cfc9bd; stroke-width: 6;
+    stroke-linecap: round; stroke-linejoin: round;
+  }
+  #popup .kstrip path.new { stroke: #d8a889; }

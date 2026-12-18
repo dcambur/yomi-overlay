@@ -492,8 +492,9 @@
     if (e.target.dataset.check) {
       ui[e.target.dataset.check] = e.target.checked;
       ui.picked = true;
+    } else if ('deck' in e.target.dataset) {
+      ui.deck = e.target.value;
     }
-    else if ('deck' in e.target.dataset) ui.deck = e.target.value;
     draw();
   });
 

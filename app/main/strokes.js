@@ -28,30 +28,37 @@ function fromSvg(svg) {
   return { p: paths.map((s) => s[1]) };
 }
 
+/** Write every kanji in the zip into a new database at `file`; returns how many. */
+function writeStrokes(z, file) {
+  const out = new DatabaseSync(file);
+  try {
+    out.exec('CREATE TABLE strokes (cp INTEGER PRIMARY KEY, data TEXT)');
+    const ins = out.prepare('INSERT OR REPLACE INTO strokes VALUES (?, ?)');
+    let count = 0;
+    out.exec('BEGIN');
+    for (const name of z.names()) {
+      const m = /^kanji\/([0-9a-f]+)\.svg$/.exec(name);
+      if (!m) continue;
+      const s = fromSvg(z.read(name).toString('utf8'));
+      if (!s.p.length) continue;
+      ins.run(parseInt(m[1], 16), JSON.stringify(s));
+      count++;
+    }
+    out.exec('COMMIT');
+    return count;
+  } finally {
+    out.close();
+  }
+}
+
 /** Turn the release zip into strokes.db; written beside it first, so a failure leaves none. */
 function convert(zipPath, dest = STROKES_PATH) {
   const tmp = dest + '.part';
   fs.rmSync(tmp, { force: true });
   const z = zip.open(zipPath);
-  let count = 0;
+  let count;
   try {
-    const out = new DatabaseSync(tmp);
-    try {
-      out.exec('CREATE TABLE strokes (cp INTEGER PRIMARY KEY, data TEXT)');
-      const ins = out.prepare('INSERT OR REPLACE INTO strokes VALUES (?, ?)');
-      out.exec('BEGIN');
-      for (const name of z.names()) {
-        const m = /^kanji\/([0-9a-f]+)\.svg$/.exec(name);
-        if (!m) continue;
-        const s = fromSvg(z.read(name).toString('utf8'));
-        if (!s.p.length) continue;
-        ins.run(parseInt(m[1], 16), JSON.stringify(s));
-        count++;
-      }
-      out.exec('COMMIT');
-    } finally {
-      out.close();
-    }
+    count = writeStrokes(z, tmp);
     if (!count) throw new Error('the KanjiVG download held no strokes');
   } catch (e) {
     fs.rmSync(tmp, { force: true });

@@ -306,8 +306,23 @@ function parse(json, fallback) {
   try { return JSON.parse(json) ?? fallback; } catch { return fallback; }
 }
 
-// Every visible kanji dictionary's entry for one character, in settings order.
-// Stats are grouped by the dictionary's tag categories, as Yomitan does.
+// Stats grouped by the dictionary's tag categories, as Yomitan does, each group
+// in the dictionary's own tag order. A Map: a category may be named `constructor`.
+function groupStats(json, label) {
+  const groups = new Map();
+  for (const [name, value] of Object.entries(parse(json, {}))) {
+    const t = label(name);
+    const cat = t.category || 'misc';
+    if (!groups.has(cat)) groups.set(cat, []);
+    groups.get(cat).push({ name, notes: t.notes, idx: t.idx, value: String(value) });
+  }
+  for (const list of groups.values()) {
+    list.sort((a, b) => a.idx - b.idx || a.name.localeCompare(b.name));
+  }
+  return Object.fromEntries(groups);
+}
+
+/** Every visible kanji dictionary's entry for one character, in settings order. */
 function kanji(ch) {
   if (!open() || typeof ch !== 'string' || !ch) return [];
   refreshOrder();
@@ -316,18 +331,6 @@ function kanji(ch) {
     if (!visible(k.dict)) continue;
     const names = tagsOf(k.dict);
     const label = (name) => names.get(name) || { name, category: '', notes: '', idx: 1e9 };
-    // A Map: categories are the dictionary's own words, `constructor` included.
-    const stats = new Map();
-    for (const [name, value] of Object.entries(parse(k.stats, {}))) {
-      const t = label(name);
-      const cat = t.category || 'misc';
-      if (!stats.has(cat)) stats.set(cat, []);
-      stats.get(cat).push({ name, notes: t.notes, idx: t.idx, value: String(value) });
-    }
-    // The dictionary's own tag order, then by name.
-    for (const list of stats.values()) {
-      list.sort((a, b) => a.idx - b.idx || a.name.localeCompare(b.name));
-    }
     out.push({
       dict: k.dict || 'kanji',
       on: k.on_yomi || '',
@@ -336,7 +339,7 @@ function kanji(ch) {
       glosses: parse(k.meanings, []),
       tags: String(k.tags || '').split(' ').filter(Boolean)
         .map((name) => ({ name, notes: label(name).notes })),
-      stats: Object.fromEntries(stats),
+      stats: groupStats(k.stats, label),
     });
   }
   out.sort((a, b) => rank(a.dict) - rank(b.dict));
@@ -346,8 +349,9 @@ function kanji(ch) {
 /** Which characters of `text` have a kanji entry, so the popup can link them. */
 function kanjiIn(text) {
   if (!open() || typeof text !== 'string') return [];
-  return Array.from(new Set(Array.from(text)))
-    .filter((c) => /\p{Script=Han}/u.test(c) && qKanji.all(c).some((k) => visible(k.dict)));
+  const hasEntry = (c) => qKanji.all(c).some((k) => visible(k.dict));
+  const chars = new Set(Array.from(text));
+  return [...chars].filter((c) => /\p{Script=Han}/u.test(c) && hasEntry(c));
 }
 
 module.exports = { lookup, kanji, kanjiIn, open, close, MAX_CARDS };

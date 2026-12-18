@@ -377,9 +377,8 @@ function upgradeKanji() {
 }
 
 module.exports = {
-  upgradeKanji,
   importFiles, namesOf,
   CATALOGUE, catalogue, installed, download, importFile, remove, rebuild,
-  rebuildAsync, pruneAsync, prune, labelOf, writeManifest, dropDuplicates,
+  rebuildAsync, pruneAsync, prune, upgradeKanji, labelOf, writeManifest, dropDuplicates,
   DICTS_DIR, INDEX_PATH,
 };

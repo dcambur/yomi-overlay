@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld('settings', {
   dictRemove: (file) => ipcRenderer.invoke('dict:remove', file),
   onDictProgress: (fn) => ipcRenderer.on('dict:progress', (_e, p) => fn(p)),
 
+  // Stroke order: one download of its own, not a dictionary.
   strokesStatus: () => ipcRenderer.invoke('strokes:status'),
   strokesDownload: () => ipcRenderer.invoke('strokes:download'),
   strokesRemove: () => ipcRenderer.invoke('strokes:remove'),
