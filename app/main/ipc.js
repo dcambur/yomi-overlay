@@ -4,7 +4,7 @@
 const { ipcMain } = require('electron');
 const { logf } = require('./log.js');
 const cfg = require('./config.js');
-const { lookup, MAX_CARDS } = require('./lookup.js');
+const { lookup, kanji, MAX_CARDS } = require('./lookup.js');
 const { listWindows } = require('./window-list.js');
 const dictionaries = require('./dictionaries.js');
 const { createQueue } = require('./job-queue.js');
@@ -63,6 +63,11 @@ function register({ overlayWindow, ocrChild, eventsChild, tray, anki }) {
     if (!validGlyphs(text)) return reject('lookup', 'text is not a glyph array');
     if (hint != null && !isStr(hint, MAX_TEXT)) return reject('lookup', 'bad hint');
     try { return lookup(text, 12, hint ?? null); } catch { return null; }
+  });
+
+  ipcMain.handle('kanji', (_e, ch) => {
+    if (!isStr(ch, 4) || Array.from(ch).length !== 1) return reject('kanji', 'not a character');
+    try { return kanji(ch); } catch { return []; }
   });
 
   ipcMain.on('set-interactive', (_e, want) => overlayWindow.setInteractive(!!want));

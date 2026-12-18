@@ -136,6 +136,7 @@
   let scSlots = [];
   // Shown groups in card order; an Anki mark's index points into this.
   let lastGroups = [];
+  let shown = null;   // the last word result, for back()
 
   function glossItem(g, dict) {
     if (typeof g === 'string') return glossHtml(g);
@@ -262,6 +263,74 @@
     };
   }
 
+  /** The headword, with each character that has a kanji entry as a button. */
+  function linkedKanji(word, chars) {
+    const set = new Set(chars || []);
+    if (!set.size) return esc(word);
+    return Array.from(word).map((c) => (set.has(c)
+      ? `<button class="kj" data-k="${esc(c)}" title="Show kanji">${esc(c)}</button>`
+      : esc(c))).join('');
+  }
+
+  // KANJIDIC kun readings mark okurigana with a dot: つ.ぐ is つぐ, ぐ in kana.
+  function readingsHtml(list, kun) {
+    return list.split(/\s+/).filter(Boolean).map((r) => {
+      const dot = kun ? r.indexOf('.') : -1;
+      if (dot < 0) return `<span class="kr">${esc(r)}</span>`;
+      return `<span class="kr">${esc(r.slice(0, dot))}`
+        + `<span class="oku">${esc(r.slice(dot + 1))}</span></span>`;
+    }).join('');
+  }
+
+  // Short names for the stats a reader looks for; others use the dictionary's notes.
+  const STAT_LABEL = { strokes: 'Strokes', grade: 'Grade', jlpt: 'JLPT', freq: 'Frequency' };
+  const MORE = [
+    ['class', 'Classifications'], ['code', 'Codepoints'], ['index', 'Dictionary indices'],
+  ];
+
+  function statsHtml(stats) {
+    const misc = (stats.misc || []).map((s) => `<span class="kstat" title="${esc(s.notes)}">`
+      + `<span class="kstat-l">${esc(STAT_LABEL[s.name] || s.notes || s.name)}</span>`
+      + `${esc(s.value)}</span>`).join('');
+    const row = (s) => `<tr><td>${esc(s.notes || s.name)}</td><td>${esc(s.value)}</td></tr>`;
+    const more = MORE.filter(([cat]) => (stats[cat] || []).length).map(([cat, title]) =>
+      `<div class="kmore-h">${title}</div>`
+      + `<table class="ktable">${stats[cat].map(row).join('')}</table>`).join('');
+    return (misc ? `<div class="kstats">${misc}</div>` : '')
+      + (more ? `<details class="kmore"><summary>More</summary>${more}</details>` : '');
+  }
+
+  /** Yomitan's kanji card: the glyph, then one block per kanji dictionary. */
+  function kanjiCardHtml(ch, entries, withBack) {
+    const parts = ['<div class="card kcard"><div class="hd khd">'];
+    if (withBack) parts.push('<button class="kj-back" title="Back to the word">‹</button>');
+    parts.push(`<div class="kglyph ja">${esc(ch)}</div>`);
+    const tags = [];
+    for (const en of entries) {
+      for (const t of en.tags || []) {
+        if (!tags.some((x) => x.name === t.name)) tags.push(t);
+      }
+    }
+    const tag = (t) => `<span class="chip ktag" title="${esc(t.notes)}">${esc(t.name)}</span>`;
+    if (tags.length) parts.push(`<span class="chips">${tags.map(tag).join('')}</span>`);
+    parts.push('</div>');
+    if (!entries.length) {
+      parts.push('<div class="kempty">No kanji dictionary has this character.</div>');
+    }
+    for (const en of entries) {
+      parts.push('<div class="ent kanji"><div class="ent-hd">'
+        + `<span class="src kanji">${esc(en.dict)}</span></div>`);
+      const meanings = (en.glosses || []).map((g) => glossItem(g, en.dict)).join(', ');
+      if (meanings) parts.push(`<div class="kmean">${meanings}</div>`);
+      if (en.on) parts.push(`<div class="kv ja"><b>音</b>${readingsHtml(en.on, false)}</div>`);
+      if (en.kun) parts.push(`<div class="kv ja"><b>訓</b>${readingsHtml(en.kun, true)}</div>`);
+      parts.push(statsHtml(en.stats || {}));
+      parts.push('</div>');
+    }
+    parts.push('</div>');
+    return parts.join('');
+  }
+
   /** Headword block: dictionary form, reading, pitch, frequency. */
   function headerHtml(g, gi) {
     const parts = ['<div class="hd">'];
@@ -274,7 +343,8 @@
     const read = (acc[0] && acc[0].reading) || rd || '';
     const drawn = (s) => (acc.length && read ? pitchHtml(s, acc[0].position) : esc(s));
     const kana = sameKana(word, read);
-    parts.push(`<div class="term ja">${kana ? drawn(word) : esc(word)}</div>`);
+    const term = kana ? drawn(word) : linkedKanji(word, g.kanjiIn);
+    parts.push(`<div class="term ja">${term}</div>`);
     if (read && !kana) {
       parts.push(acc.length ? drawn(read) : `<span class="pitch ja">${esc(read)}</span>`);
     }
@@ -321,11 +391,7 @@
     }
     parts.push('</div>');
 
-    if (kind === 'kanji') {
-      if (en.on)  parts.push(`<div class="kv ja"><b>音</b>${esc(en.on)}</div>`);
-      if (en.kun) parts.push(`<div class="kv ja"><b>訓</b>${esc(en.kun)}</div>`);
-      parts.push(`<div>${en.glosses.map(g => glossItem(g, en.dict)).join(', ')}</div>`);
-    } else if (kind === 'name') {
+    if (kind === 'name') {
       const items = en.glosses.map((g) => glossItem(g, en.dict)).join('、 ');
       parts.push(`<div class="ja">${items}</div>`);
     } else if (kind === 'bi') {
@@ -354,6 +420,12 @@
   function render(res, anchorRect, pageVertical) {
     const groups = res.groups || [res];
     lastGroups = groups;
+    shown = { res, anchorRect, pageVertical };
+    if (groups.length === 1 && groups[0].kanji) {
+      show(kanjiCardHtml(groups[0].surface, groups[0].entries, false));
+      place(anchorRect, pageVertical);
+      return;
+    }
     const parts = [];
     for (let gi = 0; gi < groups.length; gi++) {
       const g = groups[gi];
@@ -381,11 +453,18 @@
       if (names.length) parts.push(namesHtml(names));
       parts.push('</div>');
     }
-    popup.innerHTML = parts.join('');
+    show(parts.join(''));
+    place(anchorRect, pageVertical);
+  }
+
+  function show(html) {
+    popup.innerHTML = html;
     fillStructured(popup);
     popup.style.display = 'block';
     popup.scrollTop = 0;       // a fresh word must not inherit the old scroll
+  }
 
+  function place(anchorRect, pageVertical) {
     const r = anchorRect;
     const pw = popup.offsetWidth, ph = popup.offsetHeight;
     let x, y;
@@ -405,8 +484,21 @@
     popup.style.top = Math.max(8, y) + 'px';
   }
 
+  /** A kanji card in place of the words, at the same spot; back() returns. */
+  function showKanji(ch, entries) {
+    if (!shown) return;
+    show(kanjiCardHtml(ch, entries, true));
+  }
+
+  /** The word cards the kanji card replaced, where they were. */
+  function back() {
+    if (shown) render(shown.res, shown.anchorRect, shown.pageVertical);
+  }
+
   window.popupView = {
     render,
+    showKanji,
+    back,
     setAnkiState,
     noteFor,
     hide() { popup.style.display = 'none'; },

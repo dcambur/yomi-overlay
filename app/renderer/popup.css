@@ -328,3 +328,38 @@
   /* Monochrome line art is black on transparent. Invert it: a CSS mask would
      need the URL again, which the CSP refuses. */
   #popup .sc-img.sc-mono { filter: invert(1); opacity: .85; }
+
+  /* --- kanji ---------------------------------------------------------------
+     Headword kanji that have an entry are buttons; the card replaces the words
+     until ‹ goes back. */
+  #popup .kj {
+    all: unset; cursor: pointer; border-radius: 3px;
+    text-decoration: underline dotted rgba(216,168,137,0.55);
+    text-underline-offset: 3px;
+  }
+  #popup .kj:hover { color: #d8a889; background: rgba(220,150,110,0.12); }
+  #popup .kj:focus-visible { outline: 1px solid #d8a889; }
+  /* Not sticky: a pinned 40px glyph would cover the stats as they scroll. */
+  #popup .khd { position: static; align-items: center; }
+  #popup .kj-back {
+    all: unset; cursor: pointer; color: #9d9484; font-size: 18px; line-height: 1;
+    padding: 0 6px 2px; border-radius: 4px;
+  }
+  #popup .kj-back:hover { color: #e9e6df; background: rgba(255,255,255,0.08); }
+  #popup .kglyph {
+    font-size: 40px; line-height: 1.1; font-weight: 600; color: #f2efe8;
+  }
+  #popup .ktag { color: #d8a889; }
+  #popup .kmean { margin-top: 3px; }
+  #popup .kr + .kr::before { content: '、'; color: #6f6857; }
+  #popup .oku { color: #8d8676; }
+  #popup .kstats { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 5px; }
+  #popup .kstat { font-size: 12px; color: #e9e6df; }
+  #popup .kstat-l { color: #8d8676; font-size: 10.5px; margin-right: 4px; }
+  #popup .kmore { margin-top: 5px; font-size: 11.5px; color: #b9b3a6; }
+  #popup .kmore summary { cursor: pointer; color: #8d8676; font-size: 10.5px; }
+  #popup .kmore-h { margin: 5px 0 1px; color: #8d8676; font-size: 10px; letter-spacing: .04em; }
+  #popup .ktable { border-collapse: collapse; width: 100%; }
+  #popup .ktable td { padding: 0 6px 0 0; vertical-align: top; }
+  #popup .ktable td + td { text-align: right; color: #e9e6df; white-space: nowrap; }
+  #popup .kempty { color: #8d8676; margin-top: 6px; }

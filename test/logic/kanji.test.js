@@ -1,0 +1,136 @@
+// Kanji cards: what a kanji dictionary's banks become, and how an older index catches up.
+
+const { test, after } = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { DatabaseSync } = require('node:sqlite');
+
+const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'yomi-kanji-'));
+process.env.YOMI_USER_DIR = HOME;
+
+const ROOT = path.resolve(__dirname, '../..');
+const mk = require('../fixtures/make-dictionary.js');
+const { build, upgradeKanji } = require(path.join(ROOT, 'app/main/index-builder.js'));
+const lookup = require(path.join(ROOT, 'app/main/lookup.js'));
+const cfg = require(path.join(ROOT, 'app/main/config.js'));
+
+// Shaped like KANJIDIC's: tag bank order is freq, grade, jlpt, strokes.
+const TAG_BANK = [
+  ['jouyou', 'frequent', -5, 'included in list of regular-use characters', 0],
+  ['freq', 'misc', 0, 'Frequency', 0],
+  ['grade', 'misc', 0, 'Grade level', 0],
+  ['jlpt', 'misc', 0, 'JLPT level', 0],
+  ['strokes', 'misc', 0, 'Stroke count', 0],
+  ['ucs', 'code', 0, 'Unicode hex code', 0],
+  ['skip', 'class', 0, 'SKIP code', 0],
+  ['heisig', 'index', 0, 'Remembering The  Kanji', 0],
+];
+const STATS = { strokes: '7', freq: '1509', ucs: '4e9c', skip: '4-7-1', heisig: '1809' };
+const DICTS = path.join(HOME, 'dicts');
+const DB = path.join(HOME, 'index.db');
+
+function fresh() {
+  lookup.close();
+  fs.rmSync(DICTS, { recursive: true, force: true });
+  fs.mkdirSync(DICTS, { recursive: true });
+  mk.termDictionary(path.join(DICTS, 'words.zip'),
+                    { title: 'Words', words: [['亜鉛', 'あえん'], ['一つ', 'ひとつ']] });
+  mk.kanjiDictionary(path.join(DICTS, 'kanjidic.zip'), {
+    title: 'KANJIDIC', chars: ['亜', '一'], stats: STATS, tags: 'jouyou', tagBank: TAG_BANK,
+  });
+  mk.kanjiDictionary(path.join(DICTS, 'other.zip'), { title: 'Other', chars: ['亜'] });
+  const r = build(DICTS, DB);
+  fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({
+    dictionaries: r.labels.map((n) => ({ name: n, enabled: true })),
+  }));
+  cfg.refreshDictionaries();
+  assert.ok(lookup.open(DB));
+}
+
+after(() => { lookup.close(); fs.rmSync(HOME, { recursive: true, force: true }); });
+
+test('a kanji entry keeps its tags, and stats grouped by the tag bank', () => {
+  fresh();
+  const [k] = lookup.kanji('亜');
+  assert.strictEqual(k.dict, 'KANJIDIC');
+  assert.deepStrictEqual(k.tags.map((t) => t.name), ['jouyou']);
+  assert.match(k.tags[0].notes, /regular-use/);
+  assert.deepStrictEqual(k.stats.misc.map((s) => [s.name, s.value]),
+                         [['freq', '1509'], ['strokes', '7']], 'in the bank\'s order');
+  assert.strictEqual(k.stats.misc[1].notes, 'Stroke count');
+  assert.deepStrictEqual(Object.keys(k.stats).sort(), ['class', 'code', 'index', 'misc']);
+});
+
+test('every kanji dictionary that has the character answers', () => {
+  fresh();
+  assert.deepStrictEqual(lookup.kanji('亜').map((k) => k.dict), ['KANJIDIC', 'Other']);
+  assert.deepStrictEqual(lookup.kanji('鬱'), []);
+});
+
+test('a switched-off kanji dictionary is left out', () => {
+  fresh();
+  fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({
+    dictionaries: [{ name: 'Words', enabled: true }, { name: 'KANJIDIC', enabled: false },
+                   { name: 'Other', enabled: true }],
+  }));
+  cfg.refreshDictionaries();
+  assert.deepStrictEqual(lookup.kanji('亜').map((k) => k.dict), ['Other']);
+});
+
+test('a word card names the kanji in its headword that have an entry', () => {
+  fresh();
+  const r = lookup.lookup(Array.from('亜鉛'));
+  assert.ok(r);
+  assert.deepStrictEqual(r.groups[0].kanjiIn, ['亜'], '鉛 has no entry, so it is no link');
+});
+
+test('the single-kanji fallback carries the full entry', () => {
+  fresh();
+  mk.kanjiDictionary(path.join(DICTS, 'kanjidic.zip'), {
+    title: 'KANJIDIC', chars: ['亜', '一', '鬱'], stats: STATS, tags: 'jouyou', tagBank: TAG_BANK,
+  });
+  lookup.close();
+  build(DICTS, DB);
+  assert.ok(lookup.open(DB));
+  const r = lookup.lookup(['鬱']);
+  assert.ok(r && r.kanji);
+  assert.ok(r.entries[0].stats.misc.length, 'stats reach the fallback card');
+});
+
+test('an index from before kanji stats is upgraded in place, once', () => {
+  fresh();
+  lookup.close();
+  const db = new DatabaseSync(DB);
+  db.exec('DROP TABLE kanji; DROP TABLE kanji_tags;'
+    + ' CREATE TABLE kanji (char TEXT PRIMARY KEY, on_yomi TEXT, kun_yomi TEXT,'
+    + ' meanings TEXT, dict TEXT);'
+    + " INSERT INTO kanji VALUES ('亜', 'ア', '', '[\"Asia\"]', 'KANJIDIC');");
+  db.close();
+  assert.ok(lookup.open(DB), 'the old schema still opens');
+  assert.deepStrictEqual(lookup.kanji('亜')[0].stats, {}, 'old rows have no stats');
+  lookup.close();
+
+  assert.strictEqual(upgradeKanji(DICTS, DB), true);
+  assert.strictEqual(upgradeKanji(DICTS, DB), false, 'an up-to-date index is left alone');
+  assert.ok(lookup.open(DB));
+  assert.strictEqual(lookup.kanji('亜')[0].stats.misc.length, 2);
+  assert.ok(lookup.lookup(Array.from('亜鉛')), 'terms are untouched');
+});
+
+test('no index, no upgrade', () => {
+  assert.strictEqual(upgradeKanji(DICTS, path.join(HOME, 'missing.db')), false);
+});
+
+test('removing a kanji dictionary removes its tag names too', () => {
+  fresh();
+  lookup.close();
+  const dictionaries = require(path.join(ROOT, 'app/main/dictionaries.js'));
+  assert.ok(dictionaries.prune('KANJIDIC').pruned);
+  const db = new DatabaseSync(DB, { readOnly: true });
+  const left = (sql) => db.prepare(sql).get().n;
+  assert.strictEqual(left("SELECT COUNT(*) AS n FROM kanji_tags WHERE dict = 'KANJIDIC'"), 0);
+  assert.strictEqual(left("SELECT COUNT(*) AS n FROM kanji WHERE dict = 'Other'"), 1);
+  db.close();
+});

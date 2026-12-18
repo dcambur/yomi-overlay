@@ -27,6 +27,14 @@ const KNOWN_LABELS = {
   'KANJIDIC_english.zip': 'KANJIDIC',
 };
 
+// One row per character per kanji dictionary. stats is the bank's JSON object;
+// kanji_tags holds each dictionary's names for its tags and stats.
+const KANJI_SCHEMA = `
+  CREATE TABLE kanji (char TEXT, on_yomi TEXT, kun_yomi TEXT, meanings TEXT,
+                      dict TEXT, tags TEXT, stats TEXT);
+  CREATE TABLE kanji_tags (dict TEXT, name TEXT, category TEXT, notes TEXT, ord INT);
+`;
+
 // Glossaries live in their own table, deflated and deduplicated: each entry is
 // indexed under both surface form and reading, which doubled them on the row.
 const SCHEMA = `
@@ -38,10 +46,8 @@ const SCHEMA = `
   -- A dict column on every table, so a dictionary can be removed by deleting
   -- its rows instead of rebuilding the whole index. kanji and pitch had no
   -- such column, which is why removing anything used to cost a full rebuild.
-  CREATE TABLE kanji (char TEXT PRIMARY KEY, on_yomi TEXT, kun_yomi TEXT,
-                      meanings TEXT, dict TEXT);
   CREATE TABLE pitch (term TEXT, reading TEXT, position INT, dict TEXT);
-`;
+` + KANJI_SCHEMA;
 
 /** The `dict`/`source` name; frequency and pitch files carry versions, so use the prefix. */
 function freqLabel(file) {
@@ -169,27 +175,79 @@ function glossaryTable(db) {
 }
 
 /** KANJIDIC banks: [character, onyomi, kunyomi, tags, meanings, stats]. */
-function loadKanji(zipPath, db, insert, dict, onBank = () => {}) {
+function loadKanji(zipPath, ins, dict, onBank = () => {}) {
   const z = zip.open(zipPath);
   try {
-    return readKanji(z, insert, dict, onBank);
+    return readKanji(z, ins, dict, onBank);
   } finally {
     z.close();
   }
 }
 
-function readKanji(z, insert, dict, onBank) {
+function readKanji(z, ins, dict, onBank) {
   let n = 0;
   for (const bank of banks(z, 'kanji_bank')) {
     for (const e of z.readJSON(bank)) {
       if (!Array.isArray(e) || e.length < 5 || !e[0]) continue;
-      insert.run(String(e[0]), String(e[1] || ''), String(e[2] || ''),
-                 JSON.stringify(e[4] || []), dict);
+      const stats = e[5] && typeof e[5] === 'object' && !Array.isArray(e[5]) ? e[5] : {};
+      ins.kanji.run(String(e[0]), String(e[1] || ''), String(e[2] || ''),
+                    JSON.stringify(e[4] || []), dict, String(e[3] || ''),
+                    JSON.stringify(stats));
       n++;
     }
     onBank();
   }
+  readKanjiTags(z, ins.tag, dict);
   return n;
+}
+
+/** Tag banks: [name, category, order, notes, score]. Labels for a kanji card. */
+function readKanjiTags(z, insert, dict) {
+  for (const bank of banks(z, 'tag_bank')) {
+    for (const t of z.readJSON(bank)) {
+      if (!Array.isArray(t) || !t[0]) continue;
+      insert.run(dict, String(t[0]), String(t[1] || ''), String(t[3] || ''),
+                 Number.isFinite(t[2]) ? t[2] : 0);
+    }
+  }
+}
+
+/** Load every kanji dictionary in `sources`; returns entries per archive. */
+function loadAllKanji(db, dictsDir, sources, opts = {}) {
+  const { onStart = () => {}, tick = () => () => {} } = opts;
+  const ins = {
+    kanji: db.prepare('INSERT INTO kanji VALUES (?,?,?,?,?,?,?)'),
+    tag: db.prepare('INSERT INTO kanji_tags VALUES (?,?,?,?,?)'),
+  };
+  const counts = {};
+  for (const name of sources.kanji) {
+    onStart(name);
+    db.exec('BEGIN');
+    counts[name] = loadKanji(path.join(dictsDir, name), ins, sources.labels.get(name),
+                             tick(name));
+    db.exec('COMMIT');
+  }
+  db.exec('CREATE INDEX idx_kanji_char ON kanji(char)');
+  return counts;
+}
+
+// Reload only the kanji tables of an index built before they held stats.
+// Takes well under a second, so an app update needs no full rebuild.
+function upgradeKanji(dictsDir, indexPath) {
+  if (!fs.existsSync(indexPath)) return false;
+  const db = new DatabaseSync(indexPath, { timeout: 5000 });
+  try {
+    const cols = db.prepare('PRAGMA table_info(kanji)').all().map((c) => c.name);
+    if (cols.includes('stats')) return false;
+    const sources = discover(dictsDir);
+    db.exec('DROP TABLE IF EXISTS kanji');
+    db.exec('DROP TABLE IF EXISTS kanji_tags');
+    db.exec(KANJI_SCHEMA);
+    loadAllKanji(db, dictsDir, sources);
+    return true;
+  } finally {
+    db.close();
+  }
 }
 
 /** NHK banks: [term, "pitch", {reading, pitches:[{position}]}]. */
@@ -274,7 +332,6 @@ function buildInto(tmp, dictsDir, outPath, onProgress) {
 
   const glossary = glossaryTable(db);
   const insTerm = db.prepare('INSERT INTO terms VALUES (?,?,?,?,?)');
-  const insKanji = db.prepare('INSERT INTO kanji VALUES (?,?,?,?,?)');
   const insPitch = db.prepare('INSERT INTO pitch VALUES (?,?,?,?)');
   const insFreq = db.prepare('INSERT INTO freq VALUES (?,?,?)');
 
@@ -296,12 +353,9 @@ function buildInto(tmp, dictsDir, outPath, onProgress) {
     db.exec('COMMIT');
     if (counts[name]) labels.push(label);
   }
+  const kanjiCounts = loadAllKanji(db, dictsDir, sources, { onStart: step, tick });
   for (const name of sources.kanji) {
-    step(name);
-    db.exec('BEGIN');
-    counts[name] = loadKanji(path.join(dictsDir, name), db, insKanji,
-                             sources.labels.get(name), tick(name));
-    db.exec('COMMIT');
+    counts[name] = kanjiCounts[name];
     if (counts[name]) labels.push(sources.labels.get(name));
   }
   for (const name of sources.pitch) {
@@ -344,4 +398,4 @@ function buildInto(tmp, dictsDir, outPath, onProgress) {
   return { labels, counts, rows, keys, glosses, skipped: sources.skipped };
 }
 
-module.exports = { build, discover, classify, freqLabel, KNOWN_LABELS };
+module.exports = { build, discover, classify, freqLabel, upgradeKanji, KNOWN_LABELS };

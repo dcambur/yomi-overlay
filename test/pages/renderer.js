@@ -27,12 +27,14 @@ function holdLookups() {
   return async () => { held = null; release(); await settle(); };
 }
 const ipcSeen = { interactive: [], ankiFind: [], ankiAdd: [], ankiRemove: [],
-                  lookups: 0, settingsOpen: [] };
+                  lookups: 0, settingsOpen: [], kanji: [] };
 // Set to answer anki:find / anki:add with a refusal instead ({ok:false, reason}).
 let ankiFindRefusal = null;
 let ankiAddRefusal = null;
 // What main/anki.js answers: nothing in the deck yet, then note 42 once added.
 let ankiIds = [];
+// What main answers for a kanji: set by the kanji tests.
+let KANJI_REPLY = [];
 
 const results = [];
 async function test(name, fn) {
@@ -585,6 +587,62 @@ async function run() {
     send('dismiss'); await settle();
   });
 
+  // --- kanji cards -----------------------------------------------------------
+  KANJI_REPLY = [{
+    dict: 'KANJIDIC', on: 'ハイ', kun: 'やから ともがら', glosses: ['comrade', 'fellow'],
+    tags: [{ name: 'jouyou', notes: 'regular-use' }],
+    stats: {
+      misc: [{ name: 'strokes', notes: 'Stroke count', value: '15' },
+             { name: 'jlpt', notes: 'JLPT level', value: '1' }],
+      code: [{ name: 'ucs', notes: 'Unicode hex code', value: '8f29' }],
+    },
+  }];
+
+  await test('a headword kanji with an entry is a link; a click shows its card', async () => {
+    send('view-config', { images: true, anki: { enabled: true, deck: 'Mining' } });
+    await settle();
+    const reply = { ...WAGAHAI, kanjiIn: ['輩'] };
+    reply.groups = [reply];
+    send('dismiss'); await settle();
+    await openOn(reply);
+    assert.deepStrictEqual(await js(
+      "[...document.querySelectorAll('#popup .term .kj')].map((b) => b.dataset.k)"), ['輩'],
+                           'only the kanji the lookup named are links');
+    ipcSeen.kanji.length = 0;
+    await js("document.querySelector('#popup .kj').click()");
+    await settle(120);
+    assert.deepStrictEqual(ipcSeen.kanji, ['輩'], 'main was asked for that one character');
+    assert.strictEqual(await js("document.querySelector('#popup .kglyph').textContent"), '輩');
+    const text = await js("document.getElementById('popup').textContent");
+    for (const want of ['comrade', 'ハイ', 'Strokes', '15', 'jouyou']) {
+      assert.ok(text.includes(want), `the card lacks ${want}`);
+    }
+    assert.strictEqual(await js("document.querySelector('#popup .oku')"), null,
+                       'no okurigana dot, no okurigana span');
+    assert.strictEqual(await ankiButtons(), 0, 'a kanji card has no Anki mark');
+    assert.strictEqual(await popupShown(), true);
+  });
+
+  await test('back returns to the word cards, with the Anki mark asked again', async () => {
+    const asked = ipcSeen.ankiFind.length;
+    await js("document.querySelector('#popup .kj-back').click()");
+    await settle(120);
+    assert.strictEqual(await js("document.querySelector('#popup .term').textContent"), '吾輩');
+    assert.strictEqual(await ankiButtons(), 1);
+    assert.strictEqual(ipcSeen.ankiFind.length, asked + 1, 'the deck was not asked again');
+    send('dismiss'); await settle();
+  });
+
+  await test('the single-kanji fallback is drawn as a kanji card, without back', async () => {
+    const reply = { surface: '輩', base: null, matchLength: 1, kanji: true,
+                    entries: KANJI_REPLY, pitch: [], freq: [] };
+    reply.groups = [reply];
+    await openOn(reply);
+    assert.strictEqual(await js("document.querySelector('#popup .kglyph').textContent"), '輩');
+    assert.strictEqual(await js("document.querySelector('#popup .kj-back')"), null);
+    send('dismiss'); await settle();
+  });
+
   const failed = results.filter(r => !r[0]);
   console.log('== renderer ==');
   for (const [ok, name, err] of results) {
@@ -603,6 +661,10 @@ module.exports = async () => {
     return reply;
   });
   ipcMain.on('set-interactive', (_e, v) => ipcSeen.interactive.push(v));
+  ipcMain.handle('kanji', (_e, ch) => {
+    ipcSeen.kanji.push(ch);
+    return KANJI_REPLY;
+  });
   ipcMain.handle('anki:find', (_e, words) => {
     ipcSeen.ankiFind.push(words);
     if (ankiFindRefusal) return ankiFindRefusal;

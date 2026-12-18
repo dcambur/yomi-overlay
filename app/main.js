@@ -168,6 +168,12 @@ app.whenReady().then(() => {
   // only while a window is open.
   if (app.dock) app.dock.hide();
   app.on('activate', openMain);
+  // An index from an older version lacks kanji stats; refreshing them is instant.
+  try {
+    if (dictionaries.upgradeKanji()) logf('[dict] kanji tables upgraded');
+  } catch (e) {
+    logf('[dict] kanji upgrade failed: ' + e.message);
+  }
   // Fresh installs ship without a dictionary; everything but lookups still works.
   if (!openDict()) {
     console.error('no dictionary yet — add one from the menu bar: 読 → Settings → Dictionaries');

@@ -321,7 +321,28 @@
     else popupView.setAnkiState(gi, 'error', r ? r.error : 'Anki did not answer');
   }
 
+  // Kanji links: the card replaces the words; ‹ brings them back with fresh Anki marks.
+  async function showKanji(ch) {
+    const seq = lookupSeq;
+    const entries = await window.overlay.kanji(ch);
+    if (seq !== lookupSeq || !popupView.visible()) return;
+    ankiSeq++;              // marks from the word cards must not land on this one
+    popupView.showKanji(ch, entries || []);
+  }
+
   document.getElementById('popup').addEventListener('click', (e) => {
+    const k = e.target.closest('button.kj');
+    if (k) {
+      e.stopPropagation();
+      showKanji(k.dataset.k);
+      return;
+    }
+    if (e.target.closest('button.kj-back')) {
+      e.stopPropagation();
+      popupView.back();
+      if (lastAnswer) ankiMarks(lastAnswer);
+      return;
+    }
     const b = e.target.closest('button.anki');
     if (!b) return;
     e.stopPropagation();

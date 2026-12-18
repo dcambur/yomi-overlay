@@ -17,7 +17,8 @@ const cfg = require('./config.js');
 
 let db = null;
 let structured = false;
-let qTerm, qForms, qKanji, qPitch, qFreq;
+let qTerm, qForms, qKanji, qKanjiTags, qPitch, qFreq;
+const tagCache = new Map();
 
 /** Yomitan's own limit: こう alone is the reading of fifty words. */
 const MAX_CARDS = 32;
@@ -47,7 +48,8 @@ function visible(d) {
 function close() {
   if (db) { try { db.close(); } catch { /* already gone */ } }
   db = null;
-  qTerm = qForms = qKanji = qPitch = qFreq = undefined;
+  tagCache.clear();
+  qTerm = qForms = qKanji = qKanjiTags = qPitch = qFreq = undefined;
 }
 
 /** `at` overrides the index path; only tests pass it. */
@@ -69,13 +71,16 @@ function open(at) {
     // The spellings behind a reading share its gloss row. The old schema has no gloss ids.
     qForms = structured ? db.prepare('SELECT key, score FROM terms'
       + ' WHERE gloss = ? AND dict = ? AND reading = ? AND key <> reading') : null;
-    // Older indexes have no kanji.dict column, and asking for it would fail the whole open().
-    const kanjiHasDict = db.prepare('PRAGMA table_info(kanji)').all()
-      .some((c) => c.name === 'dict');
-    qKanji = db.prepare(kanjiHasDict
-      ? 'SELECT on_yomi, kun_yomi, meanings, dict FROM kanji WHERE char = ?'
-      : "SELECT on_yomi, kun_yomi, meanings, 'KANJIDIC' AS dict FROM kanji"
-        + ' WHERE char = ?');
+    // Older indexes lack kanji.dict, tags and stats; asking for them would fail open().
+    const kcols = new Set(db.prepare('PRAGMA table_info(kanji)').all().map((c) => c.name));
+    const col = (name, fallback) => (kcols.has(name) ? name : `${fallback} AS ${name}`);
+    qKanji = db.prepare(`SELECT on_yomi, kun_yomi, meanings, ${col('dict', "'KANJIDIC'")},`
+      + ` ${col('tags', "''")}, ${col('stats', "'{}'")} FROM kanji WHERE char = ?`);
+    qKanjiTags = db.prepare(
+      "SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name='kanji_tags'",
+    ).get().n
+      ? db.prepare('SELECT name, category, notes FROM kanji_tags WHERE dict = ? ORDER BY rowid')
+      : null;
     qPitch = db.prepare('SELECT reading, position FROM pitch WHERE term = ? LIMIT 4');
     qFreq = db.prepare('SELECT source, value FROM freq WHERE term = ?');
     return true;
@@ -272,6 +277,7 @@ function lookup(input, maxLen = 12, hint = null) {
       b.score - a.score ||
       a.minFreq - b.minFreq);
     groups.length = Math.min(groups.length, MAX_CARDS);
+    for (const g of groups) g.kanjiIn = kanjiIn(g.base || g.surface);
     // The top group's fields stay at the top level; groups carries the full list.
     return { ...groups[0], groups };
   }
@@ -279,25 +285,70 @@ function lookup(input, maxLen = 12, hint = null) {
   // No word matched: fall back to the single kanji. Index the glyph array so a
   // surrogate pair stays whole.
   const ch = glyphs[0].normalize('NFKC');
-  const row = qKanji.get(ch);
-  const k = row && visible(row.dict) ? row : null;
-  if (k) {
-    let meanings;
-    try { meanings = JSON.parse(k.meanings); } catch { meanings = []; }
+  const entries = kanji(ch);
+  if (entries.length) {
     const group = {
       surface: ch, base: null, matchLength: 1, kanji: true,
-      entries: [{
-        // Kept separate so the popup can label 音 and 訓 rows.
-        reading: [k.on_yomi, k.kun_yomi].filter(Boolean).join(' / '),
-        on: k.on_yomi || '', kun: k.kun_yomi || '',
-        dict: k.dict || 'kanji',
-        glosses: meanings.slice(0, 5),
-      }],
-      pitch: [], freq: [],
+      entries, pitch: [], freq: [],
     };
     return { ...group, groups: [group] };
   }
   return null;
 }
 
-module.exports = { lookup, open, close, MAX_CARDS };
+/** A kanji dictionary's tag and stat names, by name. */
+function tagsOf(dict) {
+  if (!qKanjiTags) return new Map();
+  if (!tagCache.has(dict)) {
+    tagCache.set(dict, new Map(qKanjiTags.all(dict).map((t, idx) => [t.name, { ...t, idx }])));
+  }
+  return tagCache.get(dict);
+}
+
+function parse(json, fallback) {
+  try { return JSON.parse(json) ?? fallback; } catch { return fallback; }
+}
+
+// Every visible kanji dictionary's entry for one character, in settings order.
+// Stats are grouped by the dictionary's tag categories, as Yomitan does.
+function kanji(ch) {
+  if (!open() || typeof ch !== 'string' || !ch) return [];
+  refreshOrder();
+  const out = [];
+  for (const k of qKanji.all(ch)) {
+    if (!visible(k.dict)) continue;
+    const names = tagsOf(k.dict);
+    const label = (name) => names.get(name) || { name, category: '', notes: '', idx: 1e9 };
+    const stats = {};
+    for (const [name, value] of Object.entries(parse(k.stats, {}))) {
+      const t = label(name);
+      const cat = t.category || 'misc';
+      (stats[cat] ||= []).push({ name, notes: t.notes, idx: t.idx, value: String(value) });
+    }
+    // The dictionary's own tag order, then by name.
+    for (const list of Object.values(stats)) {
+      list.sort((a, b) => a.idx - b.idx || a.name.localeCompare(b.name));
+    }
+    out.push({
+      dict: k.dict || 'kanji',
+      on: k.on_yomi || '',
+      kun: k.kun_yomi || '',
+      reading: [k.on_yomi, k.kun_yomi].filter(Boolean).join(' / '),
+      glosses: parse(k.meanings, []),
+      tags: String(k.tags || '').split(' ').filter(Boolean)
+        .map((name) => ({ name, notes: label(name).notes })),
+      stats,
+    });
+  }
+  out.sort((a, b) => rank(a.dict) - rank(b.dict));
+  return out;
+}
+
+/** Which characters of `text` have a kanji entry, so the popup can link them. */
+function kanjiIn(text) {
+  if (!open() || typeof text !== 'string') return [];
+  return Array.from(new Set(Array.from(text)))
+    .filter((c) => /\p{Script=Han}/u.test(c) && qKanji.all(c).some((k) => visible(k.dict)));
+}
+
+module.exports = { lookup, kanji, kanjiIn, open, close, MAX_CARDS };

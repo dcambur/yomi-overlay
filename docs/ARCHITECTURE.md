@@ -292,8 +292,13 @@ serving it through a narrow custom protocol.
 
 The popup still renders per **dictionary kind** (bilingual / monolingual /
 grammar / names / kanji): bulleted English for bilingual, own ①❶ numbering with
-hanging indent for monolingual, labelled 音/訓 rows for kanji. Plain-string
-glossaries keep that formatting; structured ones are built as DOM inside it.
+hanging indent for monolingual. Plain-string glossaries keep that formatting;
+structured ones are built as DOM inside it.
+
+Kanji get their own card, as in Yomitan: the glyph, meanings, 音/訓, the
+dictionary's stats (strokes, grade, JLPT, frequency) and, folded, its
+classifications, codepoints and dictionary indices. A word card's headword links
+each kanji that has an entry; the single-kanji fallback uses the same card.
 
 ## Data flow, one pass
 

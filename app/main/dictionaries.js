@@ -6,7 +6,9 @@ const path = require('path');
 const { fork } = require('child_process');
 const { USER_DIR } = require('../paths.js');
 const { DatabaseSync } = require('node:sqlite');
-const { build, classify, freqLabel, KNOWN_LABELS } = require('./index-builder.js');
+const {
+  build, classify, freqLabel, upgradeKanji: upgradeKanjiAt, KNOWN_LABELS,
+} = require('./index-builder.js');
 
 const DICTS_DIR = path.join(USER_DIR, 'dicts');
 const INDEX_PATH = path.join(USER_DIR, 'index.db');
@@ -248,6 +250,11 @@ function namesOf(sources) {
 }
 
 /** Can this index have one dictionary deleted out of it, or must it be rebuilt? */
+function hasTable(db, name) {
+  const sql = "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?";
+  return !!db.prepare(sql).get(name);
+}
+
 function prunable(db) {
   const cols = (t) => db.prepare(`PRAGMA table_info(${t})`).all().map((c) => c.name);
   return cols('kanji').includes('dict') && cols('pitch').includes('dict')
@@ -266,6 +273,9 @@ function prune(label, onProgress = () => {}) {
     db.exec('BEGIN');
     db.prepare('DELETE FROM terms WHERE dict = ?').run(label);
     db.prepare('DELETE FROM kanji WHERE dict = ?').run(label);
+    if (hasTable(db, 'kanji_tags')) {
+      db.prepare('DELETE FROM kanji_tags WHERE dict = ?').run(label);
+    }
     db.prepare('DELETE FROM pitch WHERE dict = ?').run(label);
     db.prepare('DELETE FROM freq  WHERE source = ?').run(label);
     db.exec('COMMIT');
@@ -365,7 +375,13 @@ function pruneAsync(label, onProgress = () => {}) {
   return inWorker({ type: 'prune', label }, onProgress);
 }
 
+/** Bring an older index's kanji tables up to date; true if it did. */
+function upgradeKanji() {
+  return upgradeKanjiAt(DICTS_DIR, INDEX_PATH);
+}
+
 module.exports = {
+  upgradeKanji,
   importFiles, namesOf,
   CATALOGUE, catalogue, installed, download, importFile, remove, rebuild,
   rebuildAsync, pruneAsync, prune, labelOf, writeManifest, dropDuplicates,
