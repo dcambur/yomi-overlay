@@ -175,6 +175,9 @@ function trackTarget(frame, covers) {
 function setInteractive(want) {
   if (!win || want === interactive) return;
   interactive = want;
+  // A click activates the app; if the panel cannot take focus, macOS gives it
+  // to Settings and switches to that window's Space.
+  win.setFocusable(want);
   if (want) win.setIgnoreMouseEvents(false);
   else win.setIgnoreMouseEvents(true, { forward: true });
 }
