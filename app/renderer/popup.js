@@ -305,8 +305,6 @@
     const parts = ['<div class="card kcard"><div class="hd khd">'];
     if (withBack) parts.push('<button class="kj-back" title="Back to the word">‹</button>');
     parts.push(`<div class="kglyph ja">${esc(ch)}</div>`);
-    // Filled by drawStrokes once main answers; hidden without stroke data.
-    parts.push(`<button class="kdraw" data-k="${esc(ch)}" title="Draw again" hidden></button>`);
     const tags = [];
     for (const en of entries) {
       for (const t of en.tags || []) {
@@ -329,6 +327,8 @@
       parts.push(statsHtml(en.stats || {}));
       parts.push('</div>');
     }
+    // Filled by drawStrokes once main answers; hidden without stroke data.
+    parts.push(`<details class="kstrokes" data-k="${esc(ch)}" hidden></details>`);
     parts.push('</div>');
     return parts.join('');
   }
@@ -486,9 +486,8 @@
     popup.style.top = Math.max(8, y) + 'px';
   }
 
-  /** A kanji card in place of the words, at the same spot; back() returns. */
   const SVG = 'http://www.w3.org/2000/svg';
-  const STROKE_S = 0.42;   // per stroke; the last one ends at n * STROKE_S
+  const STRIP_OPEN_MAX = 12;   // longer strips start folded, so the card stays short
 
   function svgEl(name, attrs) {
     const el = document.createElementNS(SVG, name);
@@ -496,37 +495,30 @@
     return el;
   }
 
-  /** KanjiVG strokes into the card's box: the faint kanji, each stroke drawn over it. */
+  /** KanjiVG strokes as a strip: frame k shows strokes 1..k, the newest one lit. */
   function drawStrokes(box, data) {
-    const svg = svgEl('svg', { viewBox: '0 0 109 109', 'aria-hidden': 'true' });
-    const ghost = svgEl('g', { class: 'kghost' });
-    const ink = svgEl('g', { class: 'kink' });
-    const nums = svgEl('g', { class: 'knum' });
-    data.p.forEach((d, i) => {
-      ghost.appendChild(svgEl('path', { d }));
-      const path = svgEl('path', { d, pathLength: '1' });
-      path.style.animationDelay = `${i * STROKE_S}s`;
-      ink.appendChild(path);
-      const at = data.n[i];
-      if (!at) return;
-      const t = svgEl('text', { x: at[0], y: at[1] });
-      t.textContent = String(i + 1);
-      t.style.animationDelay = `${i * STROKE_S}s`;
-      nums.appendChild(t);
+    const strip = document.createElement('div');
+    strip.className = 'kstrip';
+    data.p.forEach((_, k) => {
+      const frame = svgEl('svg', { viewBox: '0 0 109 109', role: 'img',
+                                   'aria-label': `Stroke ${k + 1}` });
+      for (let i = 0; i <= k; i++) {
+        frame.appendChild(svgEl('path', { d: data.p[i], class: i === k ? 'new' : '' }));
+      }
+      strip.appendChild(frame);
     });
-    svg.append(ghost, ink, nums);
-    box.replaceChildren(svg);
-    box.setAttribute('aria-label', `Stroke order, ${data.p.length} strokes`);
+    const summary = document.createElement('summary');
+    summary.textContent = 'Stroke order ';
+    const count = document.createElement('span');
+    count.className = 'kstrokes-n';
+    count.textContent = String(data.p.length);
+    summary.appendChild(count);
+    box.replaceChildren(summary, strip);
+    box.open = data.p.length <= STRIP_OPEN_MAX;
     box.hidden = false;
   }
 
-  /** Start the drawing over: the animations run again once the class comes back. */
-  function replayStrokes(box) {
-    box.classList.add('again');
-    void box.offsetWidth;
-    box.classList.remove('again');
-  }
-
+  /** A kanji card in place of the words, at the same spot; back() returns. */
   function showKanji(ch, entries) {
     if (!shown) return;
     show(kanjiCardHtml(ch, entries, true));
@@ -541,7 +533,6 @@
     render,
     showKanji,
     drawStrokes,
-    replayStrokes,
     back,
     setAnkiState,
     noteFor,

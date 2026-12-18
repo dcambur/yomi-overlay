@@ -14,6 +14,7 @@ const BUNDLED_DB = path.join(ASSET_DIR, 'index.db');
 // Checked on every open(): the first download creates USER_DB after this module loads.
 const dbPath = () => (fs.existsSync(USER_DB) ? USER_DB : BUNDLED_DB);
 const cfg = require('./config.js');
+const { hasTable } = require('./db-util.js');
 
 let db = null;
 let structured = false;
@@ -59,9 +60,7 @@ function open(at) {
     db = new DatabaseSync(at || dbPath(), { readOnly: true });
     // Two schemas: deflated structured glosses in their own table, or the older
     // flattened strings on the row. Both are still read.
-    structured = db.prepare(
-      "SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name='glosses'",
-    ).get().n > 0;
+    structured = hasTable(db, 'glosses');
     // No LIMIT: it would apply before the visibility filter and ranking, and
     // starve dictionaries. The widest key is ~313 rows.
     qTerm = db.prepare(structured
@@ -76,9 +75,7 @@ function open(at) {
     const col = (name, fallback) => (kcols.has(name) ? name : `${fallback} AS ${name}`);
     qKanji = db.prepare(`SELECT on_yomi, kun_yomi, meanings, ${col('dict', "'KANJIDIC'")},`
       + ` ${col('tags', "''")}, ${col('stats', "'{}'")} FROM kanji WHERE char = ?`);
-    qKanjiTags = db.prepare(
-      "SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name='kanji_tags'",
-    ).get().n
+    qKanjiTags = hasTable(db, 'kanji_tags')
       ? db.prepare('SELECT name, category, notes FROM kanji_tags WHERE dict = ? ORDER BY rowid')
       : null;
     qPitch = db.prepare('SELECT reading, position FROM pitch WHERE term = ? LIMIT 4');
@@ -319,14 +316,16 @@ function kanji(ch) {
     if (!visible(k.dict)) continue;
     const names = tagsOf(k.dict);
     const label = (name) => names.get(name) || { name, category: '', notes: '', idx: 1e9 };
-    const stats = {};
+    // A Map: categories are the dictionary's own words, `constructor` included.
+    const stats = new Map();
     for (const [name, value] of Object.entries(parse(k.stats, {}))) {
       const t = label(name);
       const cat = t.category || 'misc';
-      (stats[cat] ||= []).push({ name, notes: t.notes, idx: t.idx, value: String(value) });
+      if (!stats.has(cat)) stats.set(cat, []);
+      stats.get(cat).push({ name, notes: t.notes, idx: t.idx, value: String(value) });
     }
     // The dictionary's own tag order, then by name.
-    for (const list of Object.values(stats)) {
+    for (const list of stats.values()) {
       list.sort((a, b) => a.idx - b.idx || a.name.localeCompare(b.name));
     }
     out.push({
@@ -337,7 +336,7 @@ function kanji(ch) {
       glosses: parse(k.meanings, []),
       tags: String(k.tags || '').split(' ').filter(Boolean)
         .map((name) => ({ name, notes: label(name).notes })),
-      stats,
+      stats: Object.fromEntries(stats),
     });
   }
   out.sort((a, b) => rank(a.dict) - rank(b.dict));

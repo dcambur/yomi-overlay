@@ -222,10 +222,11 @@ function loadAllKanji(db, dictsDir, sources, opts = {}) {
   const counts = {};
   for (const name of sources.kanji) {
     onStart(name);
-    db.exec('BEGIN');
+    // A savepoint, so this also works inside the upgrade's own transaction.
+    db.exec('SAVEPOINT kanji');
     counts[name] = loadKanji(path.join(dictsDir, name), ins, sources.labels.get(name),
                              tick(name));
-    db.exec('COMMIT');
+    db.exec('RELEASE kanji');
   }
   db.exec('CREATE INDEX idx_kanji_char ON kanji(char)');
   return counts;
@@ -240,10 +241,13 @@ function upgradeKanji(dictsDir, indexPath) {
     const cols = db.prepare('PRAGMA table_info(kanji)').all().map((c) => c.name);
     if (cols.includes('stats')) return false;
     const sources = discover(dictsDir);
+    // All or nothing: a half-done upgrade would look finished and never run again.
+    db.exec('BEGIN');
     db.exec('DROP TABLE IF EXISTS kanji');
     db.exec('DROP TABLE IF EXISTS kanji_tags');
     db.exec(KANJI_SCHEMA);
     loadAllKanji(db, dictsDir, sources);
+    db.exec('COMMIT');
     return true;
   } finally {
     db.close();

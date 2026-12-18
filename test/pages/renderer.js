@@ -621,8 +621,8 @@ async function run() {
     assert.strictEqual(await js("document.querySelector('#popup .oku')"), null,
                        'no okurigana dot, no okurigana span');
     assert.strictEqual(await ankiButtons(), 0, 'a kanji card has no Anki mark');
-    assert.strictEqual(await js("document.querySelector('#popup .kdraw').hidden"), true,
-                       'without stroke data there is no empty stroke box');
+    assert.strictEqual(await js("document.querySelector('#popup .kstrokes').hidden"), true,
+                       'without stroke data there is no empty stroke strip');
     assert.strictEqual(await popupShown(), true);
   });
 
@@ -646,21 +646,26 @@ async function run() {
     send('dismiss'); await settle();
   });
 
-  await test('with stroke data, each stroke is drawn; a click draws again', async () => {
-    STROKES_REPLY = { p: ['M54,10L54,100', 'M20,50L90,50'], n: [[48, 12], null] };
+  await test('with stroke data, the strip has a frame per stroke, the newest lit', async () => {
+    STROKES_REPLY = { p: ['M54,10L54,100', 'M20,50L90,50'] };
     const reply = { surface: '輩', base: null, matchLength: 1, kanji: true,
                     entries: KANJI_REPLY, pitch: [], freq: [] };
     reply.groups = [reply];
     await openOn(reply);
     await settle(120);
-    assert.strictEqual(await js("document.querySelector('#popup .kdraw').hidden"), false);
-    assert.strictEqual(await js("document.querySelectorAll('#popup .kink path').length"), 2);
-    assert.strictEqual(await js("document.querySelectorAll('#popup .knum text').length"), 1,
-                       'a stroke without a number position gets none');
-    await js("document.querySelector('#popup .kdraw').click()");
-    await settle();
-    assert.strictEqual(await popupShown(), true, 'drawing again closed the popup');
-    assert.strictEqual(await js("document.querySelectorAll('#popup .kink path').length"), 2);
+    const strip = "document.querySelector('#popup .kstrokes')";
+    assert.strictEqual(await js(`${strip}.hidden`), false);
+    assert.strictEqual(await js(`${strip}.open`), true, 'a short strip starts open');
+    assert.deepStrictEqual(await js("[...document.querySelectorAll('#popup .kstrip svg')]"
+      + ".map((f) => [f.querySelectorAll('path').length, f.querySelectorAll('.new').length])"),
+                           [[1, 1], [2, 1]]);
+    send('dismiss'); await settle();
+
+    STROKES_REPLY = { p: Array.from({ length: 29 }, () => 'M10,10L90,90') };
+    await openOn(reply);
+    await settle(120);
+    assert.strictEqual(await js(`${strip}.open`), false, 'a long strip starts folded');
+    assert.match(await js(`${strip}.querySelector('summary').textContent`), /29/);
     STROKES_REPLY = null;
     send('dismiss'); await settle();
   });

@@ -302,7 +302,7 @@ each kanji that has an entry; the single-kanji fallback uses the same card.
 
 Stroke order is an optional download from KanjiVG (CC BY-SA 3.0), kept apart
 from the index: `strokes.js` turns the release zip into `strokes.db`, one row of
-SVG paths and number positions per kanji, and the card animates them.
+SVG paths per kanji, and the card shows them as a strip, one frame per stroke.
 
 ## Data flow, one pass
 

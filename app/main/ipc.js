@@ -28,6 +28,7 @@ function reject(channel, why) {
 }
 
 const isStr = (v, max) => typeof v === 'string' && v.length <= max;
+const isChar = (v) => isStr(v, 4) && Array.from(v).length === 1;
 
 /** The glyph array the renderer sends, or a plain string. */
 function validGlyphs(v) {
@@ -67,13 +68,11 @@ function register({ overlayWindow, ocrChild, eventsChild, tray, anki }) {
   });
 
   ipcMain.handle('kanji', (_e, ch) => {
-    if (!isStr(ch, 4) || Array.from(ch).length !== 1) return reject('kanji', 'not a character');
+    if (!isChar(ch)) return reject('kanji', 'not a character');
     try { return kanji(ch); } catch { return []; }
   });
   ipcMain.handle('strokes', (_e, ch) => {
-    if (!isStr(ch, 4) || Array.from(ch).length !== 1) {
-      return reject('strokes', 'not a character');
-    }
+    if (!isChar(ch)) return reject('strokes', 'not a character');
     try { return strokes.strokes(ch); } catch { return null; }
   });
 

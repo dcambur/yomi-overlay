@@ -332,9 +332,9 @@
     strokesFor();
   }
 
-  /** Fill the kanji card's stroke box, if it has one and stroke data is installed. */
+  /** Fill the kanji card's stroke strip, if it has one and stroke data is installed. */
   async function strokesFor() {
-    const box = document.querySelector('#popup .kdraw');
+    const box = document.querySelector('#popup .kstrokes');
     if (!box || box.childNodes.length) return;
     const seq = lookupSeq;
     const data = await window.overlay.strokes(box.dataset.k);
@@ -343,12 +343,6 @@
   }
 
   document.getElementById('popup').addEventListener('click', (e) => {
-    const draw = e.target.closest('button.kdraw');
-    if (draw) {
-      e.stopPropagation();
-      popupView.replayStrokes(draw);
-      return;
-    }
     const k = e.target.closest('button.kj');
     if (k) {
       e.stopPropagation();

@@ -1,9 +1,11 @@
 // Stroke order from KanjiVG (CC BY-SA 3.0, Ulrich Apel, https://kanjivg.tagaini.net).
-// The release zip holds one SVG per kanji; only the paths and number positions are kept.
+// The release zip holds one SVG per kanji; only the stroke paths are kept.
 
 const fs = require('fs');
 const path = require('path');
 const { DatabaseSync } = require('node:sqlite');
+const { Readable } = require('stream');
+const { pipeline } = require('stream/promises');
 const { USER_DIR } = require('../paths.js');
 const zip = require('./zip.js');
 
@@ -16,18 +18,14 @@ const CREDIT = 'KanjiVG by Ulrich Apel, CC BY-SA 3.0';
 let db = null;
 let get = null;
 
-/** Strokes in drawing order and where each number goes, from one KanjiVG SVG. */
+/** Stroke paths in drawing order, from one KanjiVG SVG. */
 function fromSvg(svg) {
   const paths = [];
   for (const m of svg.matchAll(/<path\b[^>]*\bid="kvg:[0-9a-f]+-s(\d+)"[^>]*\bd="([^"]+)"/g)) {
     paths.push([Number(m[1]), m[2]]);
   }
   paths.sort((a, b) => a[0] - b[0]);
-  const nums = [];
-  for (const m of svg.matchAll(/matrix\(1 0 0 1 ([\d.]+) ([\d.]+)\)">(\d+)</g)) {
-    nums[Number(m[3]) - 1] = [Number(m[1]), Number(m[2])];
-  }
-  return { p: paths.map((s) => s[1]), n: paths.map((_, i) => nums[i] || null) };
+  return { p: paths.map((s) => s[1]) };
 }
 
 /** Turn the release zip into strokes.db; written beside it first, so a failure leaves none. */
@@ -35,35 +33,38 @@ function convert(zipPath, dest = STROKES_PATH) {
   const tmp = dest + '.part';
   fs.rmSync(tmp, { force: true });
   const z = zip.open(zipPath);
-  const out = new DatabaseSync(tmp);
   let count = 0;
   try {
-    out.exec('CREATE TABLE strokes (cp INTEGER PRIMARY KEY, data TEXT)');
-    const ins = out.prepare('INSERT OR REPLACE INTO strokes VALUES (?, ?)');
-    out.exec('BEGIN');
-    for (const name of z.names()) {
-      const m = /^kanji\/([0-9a-f]+)\.svg$/.exec(name);
-      if (!m) continue;
-      const s = fromSvg(z.read(name).toString('utf8'));
-      if (!s.p.length) continue;
-      ins.run(parseInt(m[1], 16), JSON.stringify(s));
-      count++;
+    const out = new DatabaseSync(tmp);
+    try {
+      out.exec('CREATE TABLE strokes (cp INTEGER PRIMARY KEY, data TEXT)');
+      const ins = out.prepare('INSERT OR REPLACE INTO strokes VALUES (?, ?)');
+      out.exec('BEGIN');
+      for (const name of z.names()) {
+        const m = /^kanji\/([0-9a-f]+)\.svg$/.exec(name);
+        if (!m) continue;
+        const s = fromSvg(z.read(name).toString('utf8'));
+        if (!s.p.length) continue;
+        ins.run(parseInt(m[1], 16), JSON.stringify(s));
+        count++;
+      }
+      out.exec('COMMIT');
+    } finally {
+      out.close();
     }
-    out.exec('COMMIT');
-  } finally {
-    out.close();
-    z.close();
-  }
-  if (!count) {
+    if (!count) throw new Error('the KanjiVG download held no strokes');
+  } catch (e) {
     fs.rmSync(tmp, { force: true });
-    throw new Error('the KanjiVG download held no strokes');
+    throw e;
+  } finally {
+    z.close();
   }
   close();
   fs.renameSync(tmp, dest);
   return count;
 }
 
-/** The newest release's main zip, fetched to a .part file and converted. */
+/** The newest release's main zip, streamed to a .part file and converted. */
 async function download(onProgress = () => {}) {
   const head = { headers: { 'User-Agent': 'yomi-overlay' } };
   const rel = await fetch(RELEASE, head);
@@ -76,15 +77,17 @@ async function download(onProgress = () => {}) {
   const total = Number(res.headers.get('content-length')) || 0;
   fs.mkdirSync(USER_DIR, { recursive: true });
   const part = path.join(USER_DIR, 'kanjivg.zip.part');
-  const chunks = [];
   let got = 0;
-  for await (const chunk of res.body) {
-    chunks.push(chunk);
-    got += chunk.length;
-    onProgress({ got, total });
+  try {
+    const counted = Readable.fromWeb(res.body).on('data', (chunk) => {
+      got += chunk.length;
+      onProgress({ got, total });
+    });
+    await pipeline(counted, fs.createWriteStream(part));
+    return convert(part);
+  } finally {
+    fs.rmSync(part, { force: true });
   }
-  fs.writeFileSync(part, Buffer.concat(chunks));
-  try { return convert(part); } finally { fs.rmSync(part, { force: true }); }
 }
 
 function available() {

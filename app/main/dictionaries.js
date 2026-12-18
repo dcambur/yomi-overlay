@@ -6,6 +6,7 @@ const path = require('path');
 const { fork } = require('child_process');
 const { USER_DIR } = require('../paths.js');
 const { DatabaseSync } = require('node:sqlite');
+const { hasTable } = require('./db-util.js');
 const {
   build, classify, freqLabel, upgradeKanji: upgradeKanjiAt, KNOWN_LABELS,
 } = require('./index-builder.js');
@@ -250,11 +251,6 @@ function namesOf(sources) {
 }
 
 /** Can this index have one dictionary deleted out of it, or must it be rebuilt? */
-function hasTable(db, name) {
-  const sql = "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?";
-  return !!db.prepare(sql).get(name);
-}
-
 function prunable(db) {
   const cols = (t) => db.prepare(`PRAGMA table_info(${t})`).all().map((c) => c.name);
   return cols('kanji').includes('dict') && cols('pitch').includes('dict')

@@ -119,6 +119,37 @@ test('an index from before kanji stats is upgraded in place, once', () => {
   assert.ok(lookup.lookup(Array.from('亜鉛')), 'terms are untouched');
 });
 
+test('an upgrade that fails half-way changes nothing, and runs again next start', () => {
+  fresh();
+  lookup.close();
+  const db = new DatabaseSync(DB);
+  db.exec('DROP TABLE kanji; DROP TABLE kanji_tags;'
+    + ' CREATE TABLE kanji (char TEXT PRIMARY KEY, on_yomi TEXT, kun_yomi TEXT,'
+    + ' meanings TEXT, dict TEXT);'
+    + " INSERT INTO kanji VALUES ('亜', 'ア', '', '[\"Asia\"]', 'KANJIDIC');");
+  db.close();
+  const bad = path.join(DICTS, 'zz-broken.zip');
+  mk.writeZip(bad, { 'index.json': '{"title":"Broken"}', 'kanji_bank_1.json': '[["x"' });
+  assert.throws(() => upgradeKanji(DICTS, DB));
+  const old = new DatabaseSync(DB, { readOnly: true });
+  assert.strictEqual(old.prepare('SELECT COUNT(*) AS n FROM kanji').get().n, 1,
+                     'the old rows were lost');
+  old.close();
+  fs.rmSync(bad);
+  assert.strictEqual(upgradeKanji(DICTS, DB), true, 'the next start did not try again');
+});
+
+test('a tag category named like an object property is still just a category', () => {
+  fresh();
+  lookup.close();
+  const db = new DatabaseSync(DB);
+  db.exec("UPDATE kanji_tags SET category = 'constructor' WHERE name = 'strokes'");
+  db.close();
+  assert.ok(lookup.open(DB));
+  const entry = lookup.kanji('亜').find((e) => e.dict === 'KANJIDIC');
+  assert.strictEqual(entry.stats.constructor[0].value, '7');
+});
+
 test('no index, no upgrade', () => {
   assert.strictEqual(upgradeKanji(DICTS, path.join(HOME, 'missing.db')), false);
 });

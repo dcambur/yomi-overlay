@@ -104,11 +104,13 @@ function createWindow(o = {}) {
     lastCovers = '';
     if (lastCapture) win.webContents.send('capture', lastCapture);
     interactive = false;
+    win.setFocusable(false);
     win.setIgnoreMouseEvents(true, { forward: true });
   });
   win.webContents.on('render-process-gone', (_e, d) => {
     // A dead page must not keep the mouse, or the panel takes every click.
     interactive = false;
+    win.setFocusable(false);
     win.setIgnoreMouseEvents(true, { forward: true });
     // Twice in 10s: a reload would replay the payload that may be killing it.
     if (Date.now() - lastCrashAt < 10000) {

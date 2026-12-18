@@ -30,10 +30,9 @@ const svg = (hex) => `<svg viewBox="0 0 109 109">
   <text transform="matrix(1 0 0 1 14 47)">2</text>
 </g></svg>`;
 
-test('strokes come out in drawing order, each with its number when it has one', () => {
+test('strokes come out in drawing order', () => {
   const s = strokes.fromSvg(svg('06c34'));
   assert.deepStrictEqual(s.p, ['M54,10L54,100', 'M20,50L90,50', 'M30,80L80,80']);
-  assert.deepStrictEqual(s.n, [[48.25, 12.5], [14, 47], null]);
 });
 
 test('a release becomes a table, and each kanji is found by its character', () => {
