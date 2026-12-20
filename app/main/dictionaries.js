@@ -99,7 +99,7 @@ async function resolveURL(entry) {
   return asset.browser_download_url;
 }
 
-/** Dictionaries present on this machine, with what the index made of them. */
+/** Dictionaries present on this machine, and what each is called. */
 function installed() {
   if (!fs.existsSync(DICTS_DIR)) return [];
   return fs.readdirSync(DICTS_DIR)
@@ -111,7 +111,7 @@ function installed() {
       const cat = CATALOGUE.find((c) => c.label === label);
       return {
         file,
-        // The index's name for it: priority list, manifest and pruning all key on this.
+        // Its label: the priority list and the manifest key on this.
         label,
         name: cat ? cat.name : label,
         // The archive's own title: identifies the same dictionary under any filename.
@@ -224,7 +224,7 @@ function importFile(src) {
   return { file, kind: info.kind, title: info.title, replaced };
 }
 
-/** Forget a dictionary. The index still holds it until it is pruned. */
+/** Forget a dictionary's archive. Its folder in the store goes with prune(). */
 function remove(file) {
   // basename, so a crafted name cannot reach outside the dictionaries folder.
   const target = path.join(DICTS_DIR, path.basename(file));
@@ -232,7 +232,7 @@ function remove(file) {
   fs.rmSync(target);
 }
 
-/** What the index calls a dictionary, derived the same way the build did. */
+/** What the store calls a dictionary, derived the same way the build did. */
 function labelOf(file, kind, title) {
   if (kind === 'freq' || kind === 'pitch') return freqLabel(file);
   return KNOWN_LABELS[file] || title || file.replace(/\.zip$/i, '');
@@ -246,25 +246,18 @@ function namesOf(sources) {
   });
 }
 
-// Removing is deleting the dictionary's folder: no rebuild, no worker.
-function prune(label) {
-  const labels = store.removeLabel(label);
-  writeLabels(labels);
+// Removing is deleting the archive's folder in the store: no rebuild, no worker.
+function prune(file) {
+  const labels = store.removeFile(file);
+  store.writeLabels(labels);
   if (!labels.length) fs.rmSync(store.STORE_DIR, { recursive: true, force: true });
   return { labels };
-}
-
-/** The labels file config.js reads, in build order. */
-function writeLabels(labels) {
-  fs.mkdirSync(USER_DIR, { recursive: true });
-  fs.writeFileSync(path.join(USER_DIR, 'dictionaries.json'),
-                   JSON.stringify(labels, null, 2) + '\n');
 }
 
 /** Nothing installed: no store, and a labels file that says so. */
 function emptyStore() {
   fs.rmSync(store.STORE_DIR, { recursive: true, force: true });
-  writeLabels([]);
+  store.writeLabels([]);
   return { labels: [], counts: {}, skipped: [] };
 }
 
@@ -301,7 +294,7 @@ function rebuildAsync(onProgress = () => {}) {
 // SQLite index, or a build that was cut off. The old index file goes as well.
 function needsRebuild() {
   fs.rmSync(path.join(USER_DIR, 'index.db'), { force: true });
-  return installed().length > 0 && !store.readManifest().length;
+  return installed().length > 0 && !store.built();
 }
 
 module.exports = {

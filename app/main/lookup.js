@@ -162,6 +162,8 @@ function order(groups, hint) {
 
 /** Which kanji in each group's word have a kanji entry, so the popup can link them. */
 async function markKanji(groups) {
+  // A close() since the lookup leaves a child with nothing open.
+  if (!(await ready())) return;
   const han = (text) => [...new Set(Array.from(text))]
     .filter((char) => /\p{Script=Han}/u.test(char));
   const asked = [...new Set(groups.flatMap((group) => han(group.base || group.surface)))];
@@ -177,6 +179,8 @@ async function markKanji(groups) {
 async function lookup(input, maxLen = 12, hint = null) {
   if (!input || !input.length || !(await ready())) return null;
   const glyphs = (Array.isArray(input) ? input : Array.from(input)).slice(0, maxLen).map(fold);
+  // A lone surrogate is not text yomi-dict can read.
+  if (!glyphs.join('').isWellFormed()) return null;
   const { results } = await child.request({
     op: 'lookup', text: glyphs.join(''), max: MAX_CARDS, scan: maxLen,
   });
@@ -198,7 +202,7 @@ async function lookup(input, maxLen = 12, hint = null) {
 /** A kanji dictionary's tags and stat names, read once per store. */
 function tagsOf(label) {
   if (!tagCache.has(label)) {
-    const entry = manifest.find((candidate) => candidate.label === label);
+    const entry = (manifest || []).find((candidate) => candidate.label === label);
     tagCache.set(label, entry ? store.readTags(storeDir, entry.folder) : new Map());
   }
   return tagCache.get(label);
@@ -223,7 +227,7 @@ function groupStats(stats, describe) {
 
 /** Every visible kanji dictionary's entry for one character, in Settings order. */
 async function kanji(char) {
-  if (typeof char !== 'string' || !char || !(await ready())) return [];
+  if (typeof char !== 'string' || !char.isWellFormed() || !(await ready())) return [];
   const { entries } = await child.request({ op: 'kanji', text: char });
   return entries.map((entry) => {
     const dict = labelOf(entry.dict);

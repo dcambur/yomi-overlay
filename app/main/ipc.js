@@ -87,7 +87,7 @@ function register({ overlayWindow, ocrChild, eventsChild, tray, anki }) {
   ipcMain.on('set-interactive', (_e, want) => overlayWindow.setInteractive(!!want));
 
   ipcMain.handle('cfg:get', () => {
-    // Re-read: the index can be rebuilt outside this process.
+    // Re-read: the store can be rebuilt outside this process.
     cfg.refreshDictionaries();
     return cfg.load();
   });
@@ -327,7 +327,7 @@ function register({ overlayWindow, ocrChild, eventsChild, tray, anki }) {
       let labels;
       try {
         dictionaries.remove(file);
-        ({ labels } = dictionaries.prune(label));
+        ({ labels } = dictionaries.prune(file));
       } catch (e) {
         logf('[dict] remove failed: ' + e.message);
         return { ok: false, error: e.message };

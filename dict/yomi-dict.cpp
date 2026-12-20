@@ -50,7 +50,6 @@ struct Request {
 struct Glossary {
   std::string dict;
   glz::raw_json glossary;
-  std::string tags;
 };
 
 struct FrequencyValue {
@@ -71,7 +70,6 @@ struct Result {
   std::string expression;
   std::string reading;
   int score = 0;
-  int preprocessed = 0;
   std::vector<Glossary> glossaries;
   std::vector<FrequencyValue> freq;
   std::vector<PitchValue> pitch;
@@ -141,14 +139,11 @@ Result to_result(const LookupResult& found) {
                 .deinflected = found.deinflected,
                 .expression = found.term.expression,
                 .reading = found.term.reading,
-                .score = found.term.score,
-                .preprocessed = found.preprocessor_steps};
+                .score = found.term.score};
   for (const auto& step : found.trace) result.trace.push_back(step.name);
 
   for (const auto& entry : found.term.glossaries) {
-    result.glossaries.push_back({.dict = entry.dict_name,
-                                 .glossary = glz::raw_json{entry.glossary},
-                                 .tags = entry.definition_tags});
+    result.glossaries.push_back({.dict = entry.dict_name, .glossary = glz::raw_json{entry.glossary}});
   }
   for (const auto& entry : found.term.frequencies) {
     for (const auto& frequency : entry.frequencies) {

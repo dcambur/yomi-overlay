@@ -103,8 +103,8 @@ it is worth keeping.
 - A module owns its own state and exposes a verb-shaped surface. Take
   dependencies as arguments (`createCropChannel({ ocrChild })`) rather than reaching
   for them, so the real coupling is visible.
-- Heavy/synchronous work (SQLite) lives here, not the renderer, so hover never
-  janks.
+- Heavy work (dictionary lookup in yomi-dict, index builds in a worker) is
+  driven from here, not the renderer, so hover never janks.
 
 ### JavaScript — renderer ([app/renderer/](../app/renderer/))
 - **IIFE exposing one `window` namespace per file**, in the shape `popup.js`
@@ -124,11 +124,9 @@ it is worth keeping.
 ### Python (build scripts)
 - Stdlib only, 4-space indent, module docstring explaining the data shape it
   consumes.
-- The index keeps each glossary as its dictionary wrote it (ARCHITECTURE §8),
+- The store keeps each glossary as its dictionary wrote it (ARCHITECTURE §8),
   so a new dictionary's shape is taught to the popup — `structured.js` for
   structured content, `plainLines` in `popup.js` for prose — not to a builder.
-  `tools/build-index.py` and its `flatten_glossary` are the retired builder,
-  kept only so a test can make the legacy schema.
 
 ## Enforcement
 

@@ -59,10 +59,13 @@ class DictChild {
   }
 }
 
+// yomi-dict answers in order, and a line it could not read has no id to send
+// back, so that reply settles the oldest request.
 function answer(pending, message) {
-  const waiting = pending.get(message.id);
+  const id = pending.has(message.id) ? message.id : pending.keys().next().value;
+  const waiting = pending.get(id);
   if (!waiting) return;
-  pending.delete(message.id);
+  pending.delete(id);
   if (message.ok === false) waiting.reject(new Error(message.error));
   else waiting.resolve(message);
 }

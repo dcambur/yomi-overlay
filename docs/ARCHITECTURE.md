@@ -11,13 +11,14 @@ yomi (Swift CLI)                Yomi Overlay (Electron)
   Vision OCR (ja-JP)          ──▶      Shift → lookup → popup
   per-glyph boxes, NDJSON                      │
   is Shift held                                ▼
-                                       index.db (SQLite) + jp-verbs deinflector
+                                       yomi-dict (C++, hoshidicts): lookup + deinflection
 ```
 
 ## Where things live
 
 ```
 ocr/Sources/          the capture + OCR helper (Swift, one binary: bin/yomi)
+dict/                 the dictionary helper (C++ on hoshidicts, one binary: bin/yomi-dict)
   CLI/                argument parsing, one file per subcommand
   Capture/            window selection, capture geometry, the crop channel
   Recognition/        the two engines, orientation policy, voting, per-run session
@@ -31,9 +32,8 @@ app/
   setup/              the first-run window: permission, dictionary, window, Anki
   preload/            the entire trust boundary between renderer and Node
   shell/              the app bundle's ENTIRE contents — see section 6
-  vendor/jp-verbs/    third-party deinflection tables
 tools/                build scripts, bundle inputs, the path resolvers
-data/  bin/           generated: index.db, dicts, config / compiled helpers
+data/  bin/           generated: lookup/, dicts, config / compiled helpers
 test/                 run.sh: logic · pages · screen · firstrun · idle · spaces · book · golden
 ```
 
@@ -46,11 +46,13 @@ test/                 run.sh: logic · pages · screen · firstrun · idle · sp
 | [app/main/overlay-window.js](../app/main/overlay-window.js) | the panel; pinning it to a display and telling the renderer where the target is (§4) |
 | [app/main/crop.js](../app/main/crop.js) | pixels of the target, cut from the watch process's last frame (the Anki picture) |
 | [app/main/ipc.js](../app/main/ipc.js) | every channel the renderer can use, and the validation on it |
-| [app/main/lookup.js](../app/main/lookup.js) | multi-length lookup + jp-verbs deinflection (main process: `node:sqlite` is sync) |
+| [app/main/lookup.js](../app/main/lookup.js) | asks yomi-dict, then applies Settings order and shapes groups for the popup |
+| [app/main/dict-child.js](../app/main/dict-child.js) | `yomi-dict serve`: one JSON line each way, matched by id, restarted on demand |
 | [app/renderer/glyph-layer.js](../app/renderer/glyph-layer.js) | one span per glyph, and the rebuild gate (§5) |
 | [app/renderer/popup.js](../app/renderer/popup.js) | how a result looks — markup, pitch graphs, placement; setup's sample page shows it too |
 | [app/shell/bootstrap.js](../app/shell/bootstrap.js) | the *entire* app bundle; loads the real code from this directory (§6) |
-| [app/main/index-builder.js](../app/main/index-builder.js) | Yomitan zips → `index.db` + `dictionaries.json`, in the app (§8, §13) |
+| [app/main/index-builder.js](../app/main/index-builder.js) | Yomitan zips → `lookup/` (one yomi-dict folder each) + `dictionaries.json` (§8, §13) |
+| [app/main/dict-store.js](../app/main/dict-store.js) | the `lookup/` folder: import, manifest, kanji tag banks, swap-in |
 | [app/main/dictionaries.js](../app/main/dictionaries.js) | downloading and importing dictionaries (§13) |
 | [app/main/anki-download.js](../app/main/anki-download.js) | Anki itself from its own releases into Applications: digest, signature and Gatekeeper checked first |
 | [app/main/anki-app.js](../app/main/anki-app.js) | Anki on this Mac: is it there, putting AnkiConnect in it, restarting it |
@@ -215,7 +217,7 @@ a rebuild**, and the bundle's hash never moves. A stable self-signed certificate
 a real repackage keeps the grants.
 
 **Deployment is: quit the app, relaunch.** Nothing else. This includes a rebuilt
-`yomi` and a rebuilt `index.db`.
+`yomi` or `yomi-dict` and a rebuilt `lookup/`.
 
 A **release** bundle ([tools/build-release.sh](../tools/build-release.sh)) also
 carries a copy of the app and `yomi` in `Contents/Resources`, so it runs on a
@@ -326,13 +328,13 @@ SVG paths per kanji, and the card shows them as a strip, one frame per stroke.
 4. The renderer positions the layer, rebuilds spans if the page really changed,
    and hit-tests `elementFromPoint` on Shift-hover — refusing points inside a
    cover region, and dropping a popup whose word has just been buried.
-5. `lookup.js` deinflects and looks up EVERY prefix (12→1 glyphs) against
-   `index.db`, Yomitan-style: each hit becomes a headword group — a reading
-   becomes one per spelling, so たか gives 鷹, 高, 多寡 — ordered by source length
-   desc → fewest deinflection steps → dictionary order → term score
-   (reimplementing Yomitan's `_sortTermDictionaryEntries` chain, not porting
-   it). The longest match drives the highlight; `popup.js` renders all
-   groups, scrolling instead of truncating.
+5. `lookup.js` asks `yomi-dict`, which scans EVERY prefix (12→1 glyphs) the
+   way Yomitan does: text variants (katakana, half-width, long vowels), then
+   deinflection checked against each entry's word class. Each word and reading
+   is a group — たか gives 鷹, 高, 多寡 — ordered by source length → fewest
+   steps → frequency (in Settings order) → term score. `lookup.js` keeps names
+   after words and furigana readings first. The longest match drives the
+   highlight; `popup.js` renders all groups, scrolling instead of truncating.
 
 ### 9. Tategaki is re-flowed, never rotated
 
@@ -425,25 +427,19 @@ Kuuuube keeps old versions beside new — and imports a `.zip` the user already
 owns. Both paths validate that the file really is a Yomitan archive before it is
 given a name, so a 404 page cannot install itself as a dictionary.
 
-Indexing runs in a forked worker (`ELECTRON_RUN_AS_NODE`, so it is the same
-binary). `node:sqlite` is synchronous and a full rebuild is ~80 seconds; in the
-main process that would freeze the tray, the settings window and the overlay
-panel, which is drawn over whatever the user is reading.
+Every archive is imported by `yomi-dict import` into a folder of its own under
+`lookup/`, with a manifest naming each folder's label and kind. The build runs
+in a forked worker (`ELECTRON_RUN_AS_NODE`) into `lookup.building/` and is
+swapped in only when complete, so a failed build leaves the old store working.
+The free set (Jitendex, names, KANJIDIC, two frequency lists) takes about a
+second. yomi-dict does not keep kanji tag banks, so the builder saves each kanji
+dictionary's as `tags.json` beside it, for the kanji card's stat names.
 
-Adding a dictionary rebuilds the index. **Removing one does not** — it deletes
-that dictionary's rows. The earlier claim here, that a rebuild must be total
-because frequency ordering is global, was wrong: frequency rows carry the
-`source` they came from, so removing one dictionary cannot disturb another's
-ranking, and nothing is recomputed across dictionaries. Measured on a
-two-million-row index: 930 ms to delete the terms and 1,665 ms to drop the
-glossaries nothing points at any more, against ~80,000 ms to rebuild.
-
-That is why every table carries a `dict` column and why `idx_terms_gloss`
-exists — without it the orphan sweep is 4,192 ms rather than 1,665 ms. An index
-built before those columns existed cannot be pruned, says so, and is rebuilt
-instead. `test/logic/prune.test.js` asserts the equivalence that justifies all of
-it: an index with a dictionary pruned out holds exactly what an index built
-without that dictionary holds, table by table.
+Adding a dictionary rebuilds the store. **Removing one does not**: it deletes
+that dictionary's folder and its manifest line, because no folder depends on
+another. At startup, archives with no store behind them (an update from the
+SQLite index this replaced, or a build that was cut off) are rebuilt as an
+ordinary dictionary job.
 
 Everything except lookups works before a dictionary exists — capture, OCR and
 the glyph layer do not depend on one.

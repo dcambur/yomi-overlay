@@ -58,6 +58,16 @@ function writeManifest(dir, entries) {
   fs.writeFileSync(path.join(dir, MANIFEST), JSON.stringify(entries, null, 2) + '\n');
 }
 
+/** Whether a build ever finished here, even one that imported nothing. */
+const built = (dir = STORE_DIR) => fs.existsSync(path.join(dir, MANIFEST));
+
+/** The labels file config.js reads, in build order, beside the store. */
+function writeLabels(labels, dir = STORE_DIR) {
+  fs.mkdirSync(path.dirname(dir), { recursive: true });
+  fs.writeFileSync(path.join(path.dirname(dir), 'dictionaries.json'),
+                   JSON.stringify(labels, null, 2) + '\n');
+}
+
 /** The manifest's entries in build order, or [] when nothing is built. */
 function readManifest(dir = STORE_DIR) {
   try {
@@ -78,11 +88,12 @@ function swapIn(building, dir) {
   fs.rmSync(old, { recursive: true, force: true });
 }
 
-/** Take one dictionary out of the store; returns the labels still in it. */
-function removeLabel(label, dir = STORE_DIR) {
+// Take one archive's dictionary out of the store; returns the labels still in it.
+// By file: two frequency lists can share a label.
+function removeFile(file, dir = STORE_DIR) {
   const entries = readManifest(dir);
-  const gone = entries.filter((entry) => entry.label === label);
-  const kept = entries.filter((entry) => entry.label !== label);
+  const gone = entries.filter((entry) => entry.file === file);
+  const kept = entries.filter((entry) => entry.file !== file);
   writeManifest(dir, kept);
   for (const entry of gone) {
     fs.rmSync(path.join(dir, path.dirname(entry.folder)), { recursive: true, force: true });
@@ -91,5 +102,6 @@ function removeLabel(label, dir = STORE_DIR) {
 }
 
 module.exports = {
-  STORE_DIR, importZip, writeTags, readTags, writeManifest, readManifest, swapIn, removeLabel,
+  STORE_DIR, importZip, writeTags, readTags, writeManifest, readManifest, built, writeLabels,
+  swapIn, removeFile,
 };

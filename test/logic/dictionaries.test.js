@@ -130,7 +130,7 @@ test('importing', async (t) => {
     assert.deepStrictEqual(store.readManifest().map((entry) => entry.label), ['Sample']);
 
     dictionaries.remove(SAMPLE);
-    assert.deepStrictEqual(dictionaries.prune('Sample').labels, []);
+    assert.deepStrictEqual(dictionaries.prune(SAMPLE).labels, []);
     assert.ok(!fs.existsSync(store.STORE_DIR), 'the last one out removes the store');
   });
 });

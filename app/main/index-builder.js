@@ -112,9 +112,10 @@ function readKanjiTags(zipPath) {
     for (const bank of banks(archive, 'tag_bank')) {
       for (const tag of archive.readJSON(bank)) {
         if (!Array.isArray(tag) || !tag[0]) continue;
-        const [name, category, order, notes] = tag;
+        // Kept in bank order, which is the order the card lists stats in.
+        const [name, category, , notes] = tag;
         tags.push({ name: String(name), category: String(category || ''),
-                    notes: String(notes || ''), order: Number.isFinite(order) ? order : 0 });
+                    notes: String(notes || '') });
       }
     }
     return tags;
@@ -163,8 +164,7 @@ function build(dictsDir, storeDir, onProgress = () => {}) {
   } finally {
     fs.rmSync(building, { recursive: true, force: true });
   }
-  fs.writeFileSync(path.join(path.dirname(storeDir), 'dictionaries.json'),
-                   JSON.stringify(labels, null, 2) + '\n');
+  store.writeLabels(labels, storeDir);
   return { labels, counts, skipped };
 }
 

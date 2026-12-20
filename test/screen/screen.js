@@ -12,6 +12,8 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '..', '..');
 const { APP_DIR, BIN_DIR, OCR_BIN } = require(path.join(ROOT, 'app', 'paths.js'));
 const { build } = require(path.join(ROOT, 'app', 'main', 'index-builder.js'));
+// The capture helper alone: bin/yomi-dict starts with the same path.
+const CAPTURE_HELPER = `${OCR_BIN}( |$)`;
 const FIXTURES = path.join(ROOT, 'test', 'fixtures');
 const mk = require(path.join(FIXTURES, 'make-dictionary.js'));
 const { ankiDouble } = require(path.join(FIXTURES, 'anki-double.js'));
@@ -539,7 +541,7 @@ async function appScenario(A, B) {
 
     await test('quitting takes both capture children with it', async () => {
       // By binary: Electron's own helper processes are children too.
-      const kids = execFileSync('pgrep', ['-P', String(child.pid), '-f', OCR_BIN],
+      const kids = execFileSync('pgrep', ['-P', String(child.pid), '-f', CAPTURE_HELPER],
                                 { encoding: 'utf8' }).split('\n').filter(Boolean).map(Number);
       check(kids.length === 2, `${kids.length} capture children before quitting, want 2`);
       const exited = new Promise((r) => child.once('exit', r));
@@ -595,7 +597,7 @@ async function killedAppScenario(A) {
       // After the first read the watch loop writes every 0.3 s, so how long it
       // takes to go is a heartbeat, not a recognition.
       await waitFor('the first read', () => /\[ocr\] emitted/.test(app.log()), 15000);
-      kids = execFileSync('pgrep', ['-P', String(app.child.pid), '-lf', OCR_BIN],
+      kids = execFileSync('pgrep', ['-P', String(app.child.pid), '-lf', CAPTURE_HELPER],
                           { encoding: 'utf8' }).split('\n').filter(Boolean)
         .map((l) => ({ pid: Number(l.split(' ')[0]),
                        role: l.includes('--events') ? 'events' : 'watch' }));

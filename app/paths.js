@@ -33,9 +33,6 @@ const ASSETS_DIR = path.join(APP_DIR, 'assets');
 /** Generated + user data: lookup/, dictionaries.json, config.json, dicts/. */
 const DATA_DIR = path.join(PROJECT_ROOT, 'data');
 
-// Read-only material the app ships with. In a release it is inside the signed
-// bundle, so nothing may write there.
-
 // Everything the app writes. YOMI_USER_DIR lets tests aim it elsewhere: in a
 // checkout it is the real data/ directory.
 const USER_DIR = process.env.YOMI_USER_DIR || (BUNDLED

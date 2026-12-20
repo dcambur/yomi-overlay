@@ -111,7 +111,7 @@ test('a tag category named like an object property is just a category', async ()
 test('removing a kanji dictionary removes its tag names too', async () => {
   fresh();
   const dictionaries = require(path.join(ROOT, 'app/main/dictionaries.js'));
-  assert.deepStrictEqual(dictionaries.prune('KANJIDIC').labels, ['Words', 'Other']);
+  assert.deepStrictEqual(dictionaries.prune('kanjidic.zip').labels, ['Words', 'Other']);
   assert.ok(!fs.readdirSync(STORE).includes('kanjidic'), 'its folder and tags.json are gone');
   lookup.close();
   assert.deepStrictEqual((await lookup.kanji('亜')).map((entry) => entry.dict), ['Other']);
