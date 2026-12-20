@@ -72,4 +72,4 @@ The installed app loads its code from your checkout, so after a change you only 
 
 ## License
 
-MIT, see [LICENSE](LICENSE). The conjugation rules come from [jp-verb-deconjugator](https://github.com/mistval/jp-verb-deconjugator) by mistval, also MIT ([what was changed](app/vendor/jp-verbs/PROVENANCE.md)). The dictionaries have their own licenses and aren't part of this repository. Stroke order, an optional download, comes from [KanjiVG](https://kanjivg.tagaini.net) by Ulrich Apel, under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/).
+GPL-3.0, see [LICENSE](LICENSE). Dictionary import and lookup come from [hoshidicts](https://github.com/Manhhao/hoshidicts) by Manhhao, also GPL-3.0; it and the libraries it bundles are listed in [THIRD-PARTY.md](THIRD-PARTY.md). The dictionaries have their own licenses and aren't part of this repository. Stroke order, an optional download, comes from [KanjiVG](https://kanjivg.tagaini.net) by Ulrich Apel, under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/).

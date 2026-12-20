@@ -1,4 +1,4 @@
-// Runs dictionary jobs one at a time: downloads and removals all write index.db.
+// Runs dictionary jobs one at a time: downloads and removals all write the lookup store.
 
 // `report` gets every progress event stamped with its `job`.
 function createQueue(report = () => {}) {

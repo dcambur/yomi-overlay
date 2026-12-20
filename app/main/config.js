@@ -4,13 +4,11 @@
 const fs = require('fs');
 const path = require('path');
 
-const { ASSET_DIR, USER_DIR } = require('../paths.js');
+const { USER_DIR } = require('../paths.js');
 const strokes = require('./strokes.js');
 const CONFIG_PATH = path.join(USER_DIR, 'config.json');
-// Must match lookup.js, which prefers the user's own index over the bundled one.
-const USER_MANIFEST = path.join(USER_DIR, 'dictionaries.json');
-const MANIFEST_PATH = fs.existsSync(USER_MANIFEST)
-  ? USER_MANIFEST : path.join(ASSET_DIR, 'dictionaries.json');
+// The built dictionaries' labels, in build order, written by the store build.
+const MANIFEST_PATH = path.join(USER_DIR, 'dictionaries.json');
 
 // mode 'hold' is modifier + point; 'hover' looks up after dwelling on a glyph.
 const DEFAULT_TRIGGER = { modifier: 'shift', mode: 'hold', hoverDelayMs: 250 };
@@ -43,10 +41,10 @@ let cached = null;
 // reaches this install.
 let chosen = {};
 
-/** The dictionaries in index.db, in build order, from the builder's manifest. */
+/** The built dictionaries, in build order, from the builder's labels file. */
 function knownDictionaries() {
   try {
-    const list = JSON.parse(fs.readFileSync(manifestPath(), 'utf8'));
+    const list = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf8'));
     const names = Array.isArray(list)
       ? list.filter(n => typeof n === 'string' && n.trim())
       : [];
@@ -237,14 +235,9 @@ function refreshDictionaries() {
   return load();
 }
 
-/** Where the manifest is read from right now. */
-function manifestPath() {
-  return fs.existsSync(USER_MANIFEST) ? USER_MANIFEST : MANIFEST_PATH;
-}
 
 module.exports = {
   load, save, sameApp, targetChosen, enabledDictionaries, strokesShown, isDictionary,
   targetArgs, trigger, anki, refreshDictionaries,
-  manifestPath,
   CONFIG_PATH, DEFAULT_TRIGGER, DEFAULT_ANKI, sanitize,
 };

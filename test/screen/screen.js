@@ -401,7 +401,7 @@ async function appScenario(A, B) {
     fs.mkdirSync(path.join(dir, 'dicts'));
     mk.termDictionary(path.join(dir, 'dicts', 'stage.zip'),
                       { title: 'Stage', shape: 'jmdict', words: WORDS });
-    build(path.join(dir, 'dicts'), path.join(dir, 'index.db'));
+    build(path.join(dir, 'dicts'), path.join(dir, 'lookup'));
     fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({
       target: { bundle: ELECTRON_BUNDLE, app: null, windowId: A.id, label: 'stage' },
       interval: 0.3,

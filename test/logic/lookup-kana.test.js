@@ -15,7 +15,7 @@ const { build } = require('../../app/main/index-builder.js');
 const { lookup, open, close } = require('../../app/main/lookup.js');
 
 const entry = (word, reading, score, gloss) =>
-  [word, reading, '', '', score, [gloss], 0, ''];
+  [word, reading, '', mk.wordClass(word, reading), score, [gloss], 0, ''];
 const archive = (title, entries) => mk.writeZip(path.join(HOME, 'dicts', `${title}.zip`), {
   'index.json': JSON.stringify({ title, format: 3, revision: '1' }),
   'term_bank_1.json': JSON.stringify(entries),
@@ -49,8 +49,8 @@ before(() => {
   fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({
     dictionaries: names.map((name) => ({ name, enabled: true })),
   }));
-  build(path.join(HOME, 'dicts'), path.join(HOME, 'index.db'));
-  assert.ok(open(path.join(HOME, 'index.db')));
+  build(path.join(HOME, 'dicts'), path.join(HOME, 'lookup'));
+  assert.ok(open(path.join(HOME, 'lookup')));
 });
 
 after(() => {
@@ -58,42 +58,42 @@ after(() => {
   fs.rmSync(HOME, { recursive: true, force: true });
 });
 
-const words = (text) => lookup(Array.from(text)).groups
+const words = async (text) => (await lookup(Array.from(text))).groups
   .filter((g) => g.matchLength === text.length).map((g) => g.base || g.surface);
 
-test('each kanji form is its own card, commonest first, names last', () => {
-  assert.deepStrictEqual(words('たか'), ['鷹', '多価', 'たか']);
-  assert.deepStrictEqual(words('わかる'), ['分かる', '解る', '分る']);
+test('each kanji form is its own card, commonest first, names last', async () => {
+  assert.deepStrictEqual(await words('たか'), ['鷹', '多価', 'たか']);
+  assert.deepStrictEqual(await words('わかる'), ['分かる', '解る', '分る']);
 });
 
-test('a card holds what every dictionary says of that one word', () => {
-  const [hawk] = lookup(Array.from('たか')).groups;
+test('a card holds what every dictionary says of that one word', async () => {
+  const [hawk] = (await lookup(Array.from('たか'))).groups;
   assert.deepStrictEqual(hawk.entries.map((e) => [e.dict, e.reading, e.glosses[0]]),
                          [['Words', 'たか', 'hawk'], ['Mono', 'たか', '鳥の一種']]);
 });
 
-test('a word the dictionary writes in kana comes before its kanji', () => {
-  assert.deepStrictEqual(words('する'), ['する', '為る']);
+test('a word the dictionary writes in kana comes before its kanji', async () => {
+  assert.deepStrictEqual(await words('する'), ['する', '為る']);
 });
 
-test('the route of a conjugated form stops at the kana it reached', () => {
-  const g = lookup(Array.from('わかった')).groups[0];
+test('the route of a conjugated form stops at the kana it reached', async () => {
+  const g = (await lookup(Array.from('わかった'))).groups[0];
   assert.strictEqual(g.base, '分かる');
   assert.strictEqual(g.lemma, 'わかる');
   assert.ok(g.route.length > 0);
 });
 
-test('a conjugated form finds verbs, commonest first, and no nouns', () => {
-  assert.deepStrictEqual(words('なった'), ['成る', '綯う']);
-  assert.deepStrictEqual(words('なつ'), ['夏'], 'unconjugated, the noun is the word');
+test('a conjugated form finds verbs, commonest first, and no nouns', async () => {
+  assert.deepStrictEqual(await words('なった'), ['成る', '綯う']);
+  assert.deepStrictEqual(await words('なつ'), ['夏'], 'unconjugated, the noun is the word');
 });
 
-test('a kanji look-up is one card, as before', () => {
-  assert.deepStrictEqual(words('鷹'), ['鷹']);
+test('a kanji look-up is one card, as before', async () => {
+  assert.deepStrictEqual(await words('鷹'), ['鷹']);
 });
 
-test('a kana shared by fifty words gives Yomitan\'s 32 cards, not fifty', () => {
-  const { groups } = lookup(Array.from('こう'));
+test('a kana shared by fifty words gives Yomitan\'s 32 cards, not fifty', async () => {
+  const { groups } = await lookup(Array.from('こう'));
   assert.strictEqual(groups.length, 32);
   assert.strictEqual(groups[0].score, 49);
 });

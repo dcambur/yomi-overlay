@@ -156,7 +156,7 @@ const eventsChild = new SupervisedChild({
 // Started without a target, macOS would ask for Screen Recording over setup.
 const startCapture = () => { if (cfg.targetChosen()) ocrChild.restart(); };
 
-ipc.register({ overlayWindow, ocrChild, eventsChild, tray, anki });
+const dictionaryJobs = ipc.register({ overlayWindow, ocrChild, eventsChild, tray, anki });
 
 app.on('will-quit', () => logf('will-quit'));
 app.on('before-quit', () => logf('before-quit'));
@@ -168,12 +168,7 @@ app.whenReady().then(() => {
   // only while a window is open.
   if (app.dock) app.dock.hide();
   app.on('activate', openMain);
-  // An index from an older version lacks kanji stats; refreshing them is instant.
-  try {
-    if (dictionaries.upgradeKanji()) logf('[dict] kanji tables upgraded');
-  } catch (e) {
-    logf('[dict] kanji upgrade failed: ' + e.message);
-  }
+  if (dictionaries.needsRebuild()) dictionaryJobs.rebuildAll();
   // Fresh installs ship without a dictionary; everything but lookups still works.
   if (!openDict()) {
     console.error('no dictionary yet — add one from the menu bar: 読 → Settings → Dictionaries');

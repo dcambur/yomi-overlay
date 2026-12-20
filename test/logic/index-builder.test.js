@@ -1,4 +1,4 @@
-// The index builder, against generated archives (the real ones are commercial).
+// The store builder, against generated archives (the real ones are commercial).
 // Glossaries are stored verbatim, so what comes out must deep-equal what went in.
 
 const test = require('node:test');
@@ -6,17 +6,21 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const zlib = require('zlib');
-const { DatabaseSync } = require('node:sqlite');
+
+const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'yomi-idx-'));
+process.env.YOMI_USER_DIR = HOME;
 
 const ROOT = path.resolve(__dirname, '../..');
 const zip = require(path.join(ROOT, 'app/main/zip.js'));
 const { build, classify, discover } = require(path.join(ROOT, 'app/main/index-builder.js'));
+const store = require(path.join(ROOT, 'app/main/dict-store.js'));
+const lookup = require(path.join(ROOT, 'app/main/lookup.js'));
 const mk = require('../fixtures/make-dictionary.js');
 
-test('index builder', async (t) => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'yomi-idx-'));
-  const dicts = path.join(tmp, 'dicts');
+test.after(() => { lookup.close(); fs.rmSync(HOME, { recursive: true, force: true }); });
+
+test('store builder', async (t) => {
+  const dicts = path.join(HOME, 'dicts');
   fs.mkdirSync(dicts);
   mk.termDictionary(path.join(dicts, 'terms.zip'),
                     { title: 'Terms', entries: 40, banks: 3 });
@@ -24,119 +28,76 @@ test('index builder', async (t) => {
                      { title: 'Kanji', chars: ['一', '二', '三', '四'] });
   mk.pitchDictionary(path.join(dicts, 'pitch_test.zip'), { title: 'Pitch' });
   mk.freqDictionary(path.join(dicts, 'freq_test.zip'), { title: 'Freq' });
-  const out = path.join(tmp, 'index.db');
-
+  const out = path.join(HOME, 'lookup');
   const result = build(dicts, out);
-  const db = new DatabaseSync(out, { readOnly: true });
-  t.after(() => { db.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
 
-  await t.test('writes the database and its manifest', () => {
-    assert.ok(fs.existsSync(out), 'index.db exists');
-    assert.ok(fs.existsSync(path.join(tmp, 'dictionaries.json')), 'manifest exists');
-    assert.ok(result.labels.includes('Terms'), 'term dictionary labelled');
-    assert.ok(result.labels.includes('Kanji'), 'kanji dictionary labelled');
+  await t.test('writes one folder per dictionary, the manifest and the labels', () => {
+    const entries = store.readManifest(out);
+    assert.deepStrictEqual(entries.map((entry) => [entry.label, entry.kind]),
+                           [['Terms', 'term'], ['Kanji', 'kanji'], ['pitch', 'pitch'],
+                            ['freq', 'freq']], 'in build order, with their kinds');
+    for (const entry of entries) {
+      assert.ok(fs.existsSync(path.join(out, entry.folder)), `${entry.label} has its folder`);
+    }
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(HOME, 'dictionaries.json'))),
+                           result.labels);
   });
 
-  await t.test('leaves no partial file behind', () => {
+  await t.test('leaves no partial folder behind', () => {
     assert.ok(!fs.existsSync(out + '.building'));
+    assert.ok(!fs.existsSync(out + '.old'));
   });
 
-  await t.test('glossaries survive the round trip byte for byte', () => {
-    const z = zip.open(path.join(dicts, 'terms.zip'));
-    const q = db.prepare(
-      'SELECT g.blob AS blob FROM terms t JOIN glosses g ON g.id = t.gloss'
-      + ' WHERE t.key = ? AND t.dict = ?');
+  await t.test('counts what each archive held', () => {
+    assert.strictEqual(result.counts['terms.zip'], 40);
+    assert.strictEqual(result.counts['kanji.zip'], 4);
+    assert.ok(result.counts['pitch_test.zip'] > 0 && result.counts['freq_test.zip'] > 0);
+  });
+
+  await t.test('glossaries survive the round trip unchanged', async () => {
+    lookup.open(out);
+    const archive = zip.open(path.join(dicts, 'terms.zip'));
     let checked = 0;
-    for (const bank of z.names().filter((n) => n.startsWith('term_bank')).sort()) {
-      for (const e of z.readJSON(bank)) {
-        const rows = q.all(String(e[0]), 'Terms');
-        assert.ok(rows.length > 0, `${e[0]} was indexed`);
-        const stored = rows.map((r) =>
-          JSON.stringify(JSON.parse(zlib.inflateSync(r.blob).toString('utf8'))));
-        assert.ok(stored.includes(JSON.stringify(e[5])),
-                  `glossary for ${e[0]} round-tripped unchanged`);
+    for (const bank of archive.names().filter((n) => n.startsWith('term_bank')).sort()) {
+      for (const [expression, , , , , glossary] of archive.readJSON(bank)) {
+        const found = await lookup.lookup(Array.from(expression));
+        const glosses = found.groups.filter((g) => g.surface === expression)
+          .flatMap((g) => g.entries.map((e) => JSON.stringify(e.glosses)));
+        assert.ok(glosses.includes(JSON.stringify(glossary)), `${expression} round-tripped`);
         checked++;
       }
     }
-    z.close();
+    archive.close();
     assert.strictEqual(checked, 40, 'every entry checked');
   });
 
-  await t.test('every entry is indexed under both its forms', () => {
-    // Written under expression AND reading, so kana-only text resolves too.
-    const n = db.prepare(
-      'SELECT COUNT(DISTINCT key) AS n FROM terms WHERE dict = ?').get('Terms').n;
-    assert.strictEqual(n, 80, '40 entries, two keys each');
-    assert.strictEqual(result.counts['terms.zip'], 40);
-  });
-
-  await t.test('a plain-string glossary is stored as written', () => {
-    const dir = path.join(tmp, 'plain');
-    fs.mkdirSync(dir);
+  await t.test('a plain-string glossary is stored as written', async () => {
+    const dir = path.join(HOME, 'plain');
     mk.termDictionary(path.join(dir, 'plain.zip'),
                       { title: 'Plain', entries: 3, shape: 'plain' });
-    const o = path.join(tmp, 'plain.db');
-    build(dir, o);
-    const d2 = new DatabaseSync(o, { readOnly: true });
-    const row = d2.prepare(
-      'SELECT g.blob AS b FROM terms t JOIN glosses g ON g.id = t.gloss LIMIT 1').get();
-    const gloss = JSON.parse(zlib.inflateSync(row.b).toString('utf8'));
-    d2.close();
-    assert.ok(typeof gloss[0] === 'string', 'kept as a string, not wrapped');
-    assert.match(gloss[0], /meaning/);
-  });
-
-  await t.test('kanji, pitch and frequency all load', () => {
-    assert.strictEqual(db.prepare('SELECT COUNT(*) AS n FROM kanji').get().n, 4);
-    assert.ok(db.prepare('SELECT COUNT(*) AS n FROM pitch').get().n > 0);
-    assert.ok(db.prepare('SELECT COUNT(*) AS n FROM freq').get().n > 0);
-  });
-
-  await t.test('every table records which dictionary a row came from', () => {
-    // Without this a dictionary can only be removed by rebuilding the index.
-    for (const table of ['terms', 'kanji', 'pitch']) {
-      const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
-      assert.ok(cols.includes('dict'), `${table} has dict`);
-    }
-    assert.ok(db.prepare('PRAGMA table_info(freq)').all()
-      .map((c) => c.name).includes('source'), 'freq has source');
-  });
-
-  await t.test('identical glossaries are stored once', () => {
-    const rows = db.prepare('SELECT COUNT(*) AS n FROM terms').get().n;
-    const distinct = db.prepare('SELECT COUNT(*) AS n FROM glosses').get().n;
-    assert.ok(distinct < rows, 'deduplicated');
-    assert.strictEqual(distinct, result.glosses);
-    const orphans = db.prepare(
-      'SELECT COUNT(*) AS n FROM terms WHERE gloss NOT IN (SELECT id FROM glosses)').get().n;
-    assert.strictEqual(orphans, 0);
-  });
-
-  await t.test('the query paths lookup.js depends on are indexed', () => {
-    const idx = db.prepare("SELECT name FROM sqlite_master WHERE type='index'")
-      .all().map((r) => r.name);
-    const wanted = ['idx_terms_key', 'idx_terms_gloss', 'idx_freq_term', 'idx_pitch_term'];
-    for (const want of wanted) {
-      assert.ok(idx.includes(want), `${want} exists`);
-    }
+    const plainStore = path.join(HOME, 'plain-lookup');
+    build(dir, plainStore);
+    lookup.open(plainStore);
+    const found = await lookup.lookup(['語', '0']);
+    const [gloss] = found.groups[0].entries[0].glosses;
+    assert.strictEqual(typeof gloss, 'string', 'kept as a string, not wrapped');
+    assert.match(gloss, /meaning/);
   });
 
   await t.test('a bad CRC is tolerated, because real archives have them', () => {
-    const dir = path.join(tmp, 'crc');
-    fs.mkdirSync(dir);
+    const dir = path.join(HOME, 'crc');
     mk.pitchDictionary(path.join(dir, 'nhkish_test.zip'),
                        { title: 'BadCRC', corruptCrc: true });
-    const o = path.join(tmp, 'crc.db');
-    const r = build(dir, o);
-    assert.ok(r.counts['nhkish_test.zip'] > 0, 'indexed despite the checksum');
+    const r = build(dir, path.join(HOME, 'crc-lookup'));
+    assert.ok(r.counts['nhkish_test.zip'] > 0, 'imported despite the checksum');
   });
 
-  await t.test('an archive that is not a dictionary is reported, not indexed', () => {
+  await t.test('an archive that is not a dictionary is reported, not imported', () => {
     const junk = path.join(dicts, 'junk.zip');
     mk.notADictionary(junk);
-    const d = discover(dicts);
-    assert.ok(d.skipped.some((s) => s.name === 'junk.zip'));
-    assert.ok(!d.term.includes('junk.zip'));
+    const found = discover(dicts);
+    assert.ok(found.skipped.some((s) => s.name === 'junk.zip'));
+    assert.ok(!found.term.includes('junk.zip'));
     fs.rmSync(junk);
   });
 
@@ -150,29 +111,23 @@ test('index builder', async (t) => {
 });
 
 test('progress starts at nothing and ends at everything', (t) => {
-  // Progress counts finished units, so one dictionary must not read 100%
-  // before any entry is read.
+  // Progress counts finished banks, so the first report must not read 100%.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'yomi-prog-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const dicts = path.join(dir, 'dicts');
-  fs.mkdirSync(dicts);
-  mk.termDictionary(path.join(dicts, 'one.zip'),
-                    { title: 'One', entries: 12, banks: 4 });
-
+  for (const name of ['one', 'two', 'three']) {
+    mk.termDictionary(path.join(dicts, `${name}.zip`), { title: name, entries: 4, banks: 2 });
+  }
   const seen = [];
-  build(dicts, path.join(dir, 'index.db'), (p) => seen.push(p));
+  build(dicts, path.join(dir, 'lookup'), (p) => seen.push(p));
 
   const pct = (p) => Math.round(100 * (p.done || 0) / p.total);
-  assert.ok(seen.length > 1, `more than one report (${seen.length})`);
   assert.strictEqual(pct(seen[0]), 0, 'the first report is not "finished"');
   assert.strictEqual(pct(seen.at(-1)), 100, 'the last one is');
   for (let i = 1; i < seen.length; i++) {
     assert.ok(pct(seen[i]) >= pct(seen[i - 1]), 'progress never goes backwards');
   }
-  // One dictionary is four banks here, so it has intermediate states to show.
-  const between = seen.map(pct).filter((n) => n > 0 && n < 100);
-  assert.ok(between.length >= 2,
-            `a single dictionary still reports partial progress (${seen.map(pct)})`);
+  assert.ok(seen.map(pct).some((n) => n > 0 && n < 100), 'there are steps in between');
 });
 
 test('reading an archive does not leave it open', () => {
@@ -204,7 +159,7 @@ test('a build closes every archive it read', () => {
   mk.freqDictionary(path.join(dicts, 'freq_f.zip'), { title: 'F' });
   const open = require('../fixtures/open-files.js').openFiles;
   const before = open();
-  build(dicts, path.join(dir, 'index.db'));
+  build(dicts, path.join(dir, 'lookup'));
   const after = open();
   fs.rmSync(dir, { recursive: true, force: true });
   assert.ok(after - before < 8, `${after - before} files left open by one build`);

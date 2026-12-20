@@ -1,12 +1,10 @@
-// Builds the SQLite lookup index from Yomitan dictionary archives.
-// Glossaries are stored as structured JSON and rendered at display time.
+// Builds the lookup store: every dictionary archive imported by yomi-dict
+// (hoshidicts) into a folder of its own, with a manifest that names them.
 
 const fs = require('fs');
 const path = require('path');
-const crypto = require('crypto');
-const zlib = require('zlib');
-const { DatabaseSync } = require('node:sqlite');
 const zip = require('./zip.js');
+const store = require('./dict-store.js');
 
 // Known dictionaries in popup priority order; anything else is appended.
 const KNOWN_ORDER = [
@@ -26,28 +24,6 @@ const KNOWN_LABELS = {
   'kty-ja-ja.zip': 'Wiktionary',
   'KANJIDIC_english.zip': 'KANJIDIC',
 };
-
-// One row per character per kanji dictionary. stats is the bank's JSON object;
-// kanji_tags holds each dictionary's names for its tags and stats.
-const KANJI_SCHEMA = `
-  CREATE TABLE kanji (char TEXT, on_yomi TEXT, kun_yomi TEXT, meanings TEXT,
-                      dict TEXT, tags TEXT, stats TEXT);
-  CREATE TABLE kanji_tags (dict TEXT, name TEXT, category TEXT, notes TEXT, ord INT);
-`;
-
-// Glossaries live in their own table, deflated and deduplicated: each entry is
-// indexed under both surface form and reading, which doubled them on the row.
-const SCHEMA = `
-  PRAGMA journal_mode = OFF;
-  PRAGMA synchronous = OFF;
-  CREATE TABLE glosses (id INTEGER PRIMARY KEY, h TEXT UNIQUE, blob BLOB);
-  CREATE TABLE terms (key TEXT, reading TEXT, gloss INT, score INT, dict TEXT);
-  CREATE TABLE freq  (term TEXT, source TEXT, value INT);
-  -- A dict column on every table, so a dictionary can be removed by deleting
-  -- its rows instead of rebuilding the whole index. kanji and pitch had no
-  -- such column, which is why removing anything used to cost a full rebuild.
-  CREATE TABLE pitch (term TEXT, reading TEXT, position INT, dict TEXT);
-` + KANJI_SCHEMA;
 
 /** The `dict`/`source` name; frequency and pitch files carry versions, so use the prefix. */
 function freqLabel(file) {
@@ -128,286 +104,68 @@ function discover(dir) {
   return { ...found, labels, banks: banked };
 }
 
-// Stores the glossary as-is, indexed under both surface form and reading.
-function loadTerms(zipPath, db, dict, insert, glossary, onBank = () => {}) {
+/** A kanji dictionary's tag bank: [name, category, order, notes, score]. */
+function readKanjiTags(zipPath) {
   const archive = zip.open(zipPath);
   try {
-    return readTerms(archive, dict, insert, glossary, onBank);
-  } finally {
-    archive.close();
-  }
-}
-
-/** Term banks: [expression, reading, tags, rules, score, glossary, ...]. */
-function readTerms(archive, dict, insert, glossary, onBank) {
-  let entries = 0;
-  for (const bank of banks(archive, 'term_bank')) {
-    for (const entry of archive.readJSON(bank)) {
-      if (!Array.isArray(entry) || entry.length < 6) continue;
-      const [expression, reading, , , score, gloss] = entry;
-      const id = glossary.id(JSON.stringify(gloss));
-      for (const key of new Set([expression, reading])) {
-        if (key) insert.run(String(key), String(reading || ''), id, score || 0, dict);
-      }
-      entries++;
-    }
-    onBank();
-  }
-  return entries;
-}
-
-// One id per distinct glossary, keyed by SHA-1 so the JSON need not be held in memory.
-function glossaryTable(db) {
-  const insert = db.prepare('INSERT INTO glosses (h, blob) VALUES (?,?)');
-  const seen = new Map();
-  let next = 1;
-  return {
-    id(json) {
-      const h = crypto.createHash('sha1').update(json).digest('base64');
-      const known = seen.get(h);
-      if (known !== undefined) return known;
-      const id = next++;
-      insert.run(h, zlib.deflateSync(Buffer.from(json, 'utf8'), { level: 6 }));
-      seen.set(h, id);
-      return id;
-    },
-    get size() { return seen.size; },
-  };
-}
-
-/** KANJIDIC banks: [character, onyomi, kunyomi, tags, meanings, stats]. */
-function loadKanji(zipPath, inserts, dict, onBank = () => {}) {
-  const archive = zip.open(zipPath);
-  try {
-    return readKanji(archive, inserts, dict, onBank);
-  } finally {
-    archive.close();
-  }
-}
-
-function readKanji(archive, inserts, dict, onBank) {
-  let count = 0;
-  for (const bank of banks(archive, 'kanji_bank')) {
-    for (const entry of archive.readJSON(bank)) {
-      if (!Array.isArray(entry) || entry.length < 5 || !entry[0]) continue;
-      const [character, onyomi, kunyomi, tags, meanings, stats] = entry;
-      const isObject = stats && typeof stats === 'object' && !Array.isArray(stats);
-      inserts.kanji.run(String(character), String(onyomi || ''), String(kunyomi || ''),
-                        JSON.stringify(meanings || []), dict, String(tags || ''),
-                        JSON.stringify(isObject ? stats : {}));
-      count++;
-    }
-    onBank();
-  }
-  readKanjiTags(archive, inserts.tag, dict);
-  return count;
-}
-
-/** Tag banks: [name, category, order, notes, score]. Labels for a kanji card. */
-function readKanjiTags(archive, insert, dict) {
-  for (const bank of banks(archive, 'tag_bank')) {
-    for (const tag of archive.readJSON(bank)) {
-      if (!Array.isArray(tag) || !tag[0]) continue;
-      const [name, category, order, notes] = tag;
-      insert.run(dict, String(name), String(category || ''), String(notes || ''),
-                 Number.isFinite(order) ? order : 0);
-    }
-  }
-}
-
-/** Load every kanji dictionary in `sources`; returns entries per archive. */
-function loadAllKanji(db, dictsDir, sources, opts = {}) {
-  const { onStart = () => {}, tick = () => () => {} } = opts;
-  const inserts = {
-    kanji: db.prepare('INSERT INTO kanji VALUES (?,?,?,?,?,?,?)'),
-    tag: db.prepare('INSERT INTO kanji_tags VALUES (?,?,?,?,?)'),
-  };
-  const counts = {};
-  for (const name of sources.kanji) {
-    onStart(name);
-    // A savepoint, so this also works inside the upgrade's own transaction.
-    db.exec('SAVEPOINT kanji');
-    counts[name] = loadKanji(path.join(dictsDir, name), inserts, sources.labels.get(name),
-                             tick(name));
-    db.exec('RELEASE kanji');
-  }
-  db.exec('CREATE INDEX idx_kanji_char ON kanji(char)');
-  return counts;
-}
-
-// Reload only the kanji tables of an index built before they held stats.
-// Takes well under a second, so an app update needs no full rebuild.
-function upgradeKanji(dictsDir, indexPath) {
-  if (!fs.existsSync(indexPath)) return false;
-  const db = new DatabaseSync(indexPath, { timeout: 5000 });
-  try {
-    const columns = db.prepare('PRAGMA table_info(kanji)').all().map((column) => column.name);
-    if (columns.includes('stats')) return false;
-    const sources = discover(dictsDir);
-    // All or nothing: a half-done upgrade would look finished and never run again.
-    db.exec('BEGIN');
-    db.exec('DROP TABLE IF EXISTS kanji');
-    db.exec('DROP TABLE IF EXISTS kanji_tags');
-    db.exec(KANJI_SCHEMA);
-    loadAllKanji(db, dictsDir, sources);
-    db.exec('COMMIT');
-    return true;
-  } finally {
-    db.close();
-  }
-}
-
-/** NHK banks: [term, "pitch", {reading, pitches:[{position}]}]. */
-function loadPitch(zipPath, db, insert, dict, onBank = () => {}) {
-  const archive = zip.open(zipPath);
-  try {
-    return readPitch(archive, insert, dict, onBank);
-  } finally {
-    archive.close();
-  }
-}
-
-function readPitch(archive, insert, dict, onBank) {
-  let count = 0;
-  for (const bank of banks(archive, 'term_meta_bank')) {
-    for (const entry of archive.readJSON(bank)) {
-      if (!Array.isArray(entry) || entry.length < 3) continue;
-      const [term, kind, data] = entry;
-      if (kind !== 'pitch' || !data || typeof data !== 'object') continue;
-      for (const accent of data.pitches || []) {
-        if (!Number.isInteger(accent.position)) continue;
-        insert.run(String(term), String(data.reading || ''), accent.position, dict);
-        count++;
+    const tags = [];
+    for (const bank of banks(archive, 'tag_bank')) {
+      for (const tag of archive.readJSON(bank)) {
+        if (!Array.isArray(tag) || !tag[0]) continue;
+        const [name, category, order, notes] = tag;
+        tags.push({ name: String(name), category: String(category || ''),
+                    notes: String(notes || ''), order: Number.isFinite(order) ? order : 0 });
       }
     }
-    onBank();
-  }
-  return count;
-}
-
-/** Frequency banks. Lowest value wins — these are ranks, not counts. */
-function loadFreq(zipPath, onBank = () => {}) {
-  const archive = zip.open(zipPath);
-  try {
-    return readFreq(archive, onBank);
+    return tags;
   } finally {
     archive.close();
   }
 }
 
-/** The rank in a freq record: a number, {value}, {frequency}, or {frequency: {value}}. */
-function rankOf(data) {
-  let rank = data;
-  if (rank && typeof rank === 'object') {
-    rank = rank.value ?? rank.frequency;
-    if (rank && typeof rank === 'object') rank = rank.value;
-  }
-  return Number.isInteger(rank) ? rank : null;
-}
-
-function readFreq(archive, onBank) {
-  const freq = new Map();
-  for (const bank of banks(archive, 'term_meta_bank')) {
-    for (const entry of archive.readJSON(bank)) {
-      if (!Array.isArray(entry) || entry.length < 3) continue;
-      const [term, kind, data] = entry;
-      const rank = kind === 'freq' ? rankOf(data) : null;
-      if (rank === null) continue;
-      const best = freq.get(term);
-      if (best === undefined || rank < best) freq.set(term, rank);
-    }
-    onBank();
-  }
-  return freq;
-}
-
-// Full rebuild into a temp file; frequency ordering is global, so no merging.
-function build(dictsDir, outPath, onProgress = () => {}) {
-  const tmp = outPath + '.building';
-  fs.rmSync(tmp, { force: true });
-  fs.mkdirSync(path.dirname(outPath), { recursive: true });
-  try {
-    return buildInto(tmp, dictsDir, outPath, onProgress);
-  } finally {
-    // Never leave a half-built index behind, e.g. after the disk filled up.
-    for (const left of [tmp, tmp + '-journal']) fs.rmSync(left, { force: true });
-  }
-}
-
-function buildInto(tmp, dictsDir, outPath, onProgress) {
+// A full build into a sibling folder, swapped in only once complete, so a
+// failed build never replaces a working store.
+function build(dictsDir, storeDir, onProgress = () => {}) {
   const sources = discover(dictsDir);
+  const building = storeDir + '.building';
+  fs.rmSync(building, { recursive: true, force: true });
+  fs.mkdirSync(building, { recursive: true });
 
-  const db = new DatabaseSync(tmp);
-  db.exec(SCHEMA);
+  // Progress is weighted by bank files, so a big dictionary counts for more.
+  const order = [...sources.term, ...sources.kanji, ...sources.pitch, ...sources.freq];
+  const total = order.reduce((sum, name) => sum + (sources.banks.get(name) || 1), 0);
+  let done = 0;
   const labels = [];
   const counts = {};
-
-  const glossary = glossaryTable(db);
-  const insTerm = db.prepare('INSERT INTO terms VALUES (?,?,?,?,?)');
-  const insPitch = db.prepare('INSERT INTO pitch VALUES (?,?,?,?)');
-  const insFreq = db.prepare('INSERT INTO freq VALUES (?,?,?)');
-
-  // Progress is counted in bank files, so a single dictionary still shows progress.
-  const banked = sources.banks || new Map();
-  const all = [...sources.term, ...sources.kanji, ...sources.pitch, ...sources.freq];
-  const total = all.reduce((sum, name) => sum + (banked.get(name) || 1), 0);
-  let done = 0;
-  // `done` counts finished banks, so the first report is 0 of the total.
-  const tick = (name) => () => onProgress({ name, done: ++done, total });
-  const step = (name) => onProgress({ name, done, total });
-
-  for (const name of sources.term) {
-    step(name);
-    const label = sources.labels.get(name);
-    db.exec('BEGIN');
-    counts[name] = loadTerms(path.join(dictsDir, name), db, label, insTerm,
-                             glossary, tick(name));
-    db.exec('COMMIT');
-    if (counts[name]) labels.push(label);
+  const entries = [];
+  const skipped = [...sources.skipped];
+  try {
+    for (const name of order) {
+      onProgress({ name, done, total });
+      const kind = ['term', 'kanji', 'pitch', 'freq'].find((k) => sources[k].includes(name));
+      const label = kind === 'freq' || kind === 'pitch'
+        ? freqLabel(name) : sources.labels.get(name);
+      const zipPath = path.join(dictsDir, name);
+      const imported = store.importZip(zipPath, building, kind);
+      done += sources.banks.get(name) || 1;
+      counts[name] = imported.count;
+      if (!imported.count) {
+        skipped.push({ name, why: imported.error || 'no entries' });
+        continue;
+      }
+      if (kind === 'kanji') store.writeTags(building, imported.folder, readKanjiTags(zipPath));
+      entries.push({ file: name, label, kind, folder: imported.folder, title: imported.title });
+      labels.push(label);
+    }
+    onProgress({ name: 'finishing', done: total, total });
+    store.writeManifest(building, entries);
+    store.swapIn(building, storeDir);
+  } finally {
+    fs.rmSync(building, { recursive: true, force: true });
   }
-  const kanjiCounts = loadAllKanji(db, dictsDir, sources, { onStart: step, tick });
-  for (const name of sources.kanji) {
-    counts[name] = kanjiCounts[name];
-    if (counts[name]) labels.push(sources.labels.get(name));
-  }
-  for (const name of sources.pitch) {
-    step(name);
-    const label = freqLabel(name);
-    db.exec('BEGIN');
-    counts[name] = loadPitch(path.join(dictsDir, name), db, insPitch, label,
-                             tick(name));
-    db.exec('COMMIT');
-    // Listed so it shows in settings and can be removed, though it adds no senses.
-    if (counts[name]) labels.push(label);
-  }
-  for (const name of sources.freq) {
-    step(name);
-    const freq = loadFreq(path.join(dictsDir, name), tick(name));
-    const label = freqLabel(name);
-    db.exec('BEGIN');
-    for (const [term, value] of freq) insFreq.run(String(term), label, value);
-    db.exec('COMMIT');
-    counts[name] = freq.size;
-    if (freq.size) labels.push(label);
-  }
-
-  onProgress({ name: 'building index', done: total, total });
-  db.exec('CREATE INDEX idx_terms_key ON terms(key)');
-  // Speeds up the orphan-glossary delete when pruning (~4.2 s -> 1.7 s).
-  db.exec('CREATE INDEX idx_terms_gloss ON terms(gloss)');
-  db.exec('CREATE INDEX idx_freq_term ON freq(term)');
-  db.exec('CREATE INDEX idx_pitch_term ON pitch(term)');
-  const glosses = glossary.size;
-  const rows = db.prepare('SELECT COUNT(*) AS count FROM terms').get().count;
-  const keys = db.prepare('SELECT COUNT(DISTINCT key) AS count FROM terms').get().count;
-  db.exec('VACUUM');
-  db.close();
-
-  // Renamed only once complete, so a failed build never replaces a working index.
-  fs.renameSync(tmp, outPath);
-  fs.writeFileSync(path.join(path.dirname(outPath), 'dictionaries.json'),
+  fs.writeFileSync(path.join(path.dirname(storeDir), 'dictionaries.json'),
                    JSON.stringify(labels, null, 2) + '\n');
-  return { labels, counts, rows, keys, glosses, skipped: sources.skipped };
+  return { labels, counts, skipped };
 }
 
-module.exports = { build, discover, classify, freqLabel, upgradeKanji, KNOWN_LABELS };
+module.exports = { build, discover, classify, freqLabel, KNOWN_LABELS };

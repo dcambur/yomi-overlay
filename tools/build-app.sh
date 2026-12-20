@@ -23,6 +23,8 @@ IDENTITY="${SIGN_IDENTITY:-Yomi Overlay Dev}"
 
 echo "==> Building the Swift capture helper"
 "$PROJECT_ROOT/ocr/build.sh"
+echo "==> Building the dictionary helper"
+"$PROJECT_ROOT/dict/build.sh"
 
 echo "==> Packaging the loader shell (Electron $ELECTRON_VERSION)"
 rm -rf "$OUT"

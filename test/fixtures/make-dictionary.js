@@ -155,6 +155,18 @@ const SHAPES = {
  * order and score order disagree. Without it the entries are numbered filler,
  * which is all a bulk test needs.
  */
+// A word class from the ending, as a dictionary would give it, so conjugated
+// forms pass the lookup's word-class check. A test can pass its own. A る verb
+// after an e- or i-row kana is ichidan (見つける, 信じる), else godan (成る).
+const ICHIDAN_BEFORE_RU = /[えけげせぜてでねへべぺめれいきぎしじちぢにひびぴみり]る$/;
+function wordClass(expression, reading = expression) {
+  if (/する$/.test(expression)) return 'vs';
+  if (/る$/.test(expression)) return ICHIDAN_BEFORE_RU.test(reading) ? 'v1' : 'v5';
+  if (/[うくぐすつぬぶむ]$/.test(expression)) return 'v5';
+  if (/い$/.test(expression)) return 'adj-i';
+  return '';
+}
+
 function termDictionary(dest, {
   title = 'Test Dictionary', entries = 20, shape = 'sc', banks = 1,
   words = null, corruptCrc = false,
@@ -169,9 +181,9 @@ function termDictionary(dest, {
   for (let b = 1; b <= banks; b++) {
     const bank = [];
     for (let i = 0; made < heads.length && i < perBank; i++, made++) {
-      const [expr, reading, score] = heads[made];
+      const [expr, reading, score, rules = wordClass(expr, reading)] = heads[made];
       // [expression, reading, defTags, rules, score, glossary, sequence, termTags]
-      bank.push([expr, reading, '', '',
+      bank.push([expr, reading, '', rules,
                  score === undefined ? 100 - made : score, glossFor(made), made, '']);
     }
     files[`term_bank_${b}.json`] = JSON.stringify(bank);
@@ -223,6 +235,7 @@ function notADictionary(dest) {
 }
 
 module.exports = {
+  wordClass,
   SHAPES, writeZip, termDictionary, kanjiDictionary, freqDictionary, pitchDictionary,
   notADictionary, crc32,
 };

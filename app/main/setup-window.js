@@ -4,7 +4,7 @@
 const path = require('path');
 const { SETUP_DIR } = require('../paths.js');
 const { appWindow } = require('./app-window.js');
-const { open: openDict } = require('./lookup.js');
+const dictionaries = require('./dictionaries.js');
 const cfg = require('./config.js');
 
 const win = appWindow({
@@ -18,9 +18,10 @@ const win = appWindow({
   },
 });
 
-/** Whether setup opens by itself: no dictionary, or no window and none put off. */
+// Whether setup opens by itself: no dictionary, or no window and none put off.
+// Archives count even before they are built, as on the first start after an update.
 const setupNeeded = () =>
-  !openDict() || (!cfg.targetChosen() && !cfg.load().windowLater);
+  !dictionaries.installed().length || (!cfg.targetChosen() && !cfg.load().windowLater);
 
 module.exports = {
   setupNeeded,

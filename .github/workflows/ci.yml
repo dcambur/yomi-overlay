@@ -29,7 +29,8 @@ jobs:
       mac: ${{ steps.files.outputs.mac }}
     steps:
       - uses: actions/checkout@v7
-        with: { fetch-depth: 2 }   # a PR's merge commit and its base
+        # fetch-depth 2: a PR's merge commit and its base. hoshidicts is a submodule.
+        with: { fetch-depth: 2, submodules: recursive }
       # GitHub's free Macs can take 15 minutes to get, so text does not ask for one.
       - id: files
         if: github.event_name == 'pull_request'
@@ -56,6 +57,12 @@ jobs:
         # skipped here and checked in the macOS job below, which is where a
         # swift-format exists.
         run: tools/lint.sh
+
+      # The lookup tests run against the real dictionary helper. hoshidicts
+      # needs C++23, which the runner's gcc 14 has and its default gcc does not.
+      - name: Build the dictionary helper
+        env: { CC: gcc-14, CXX: g++-14 }
+        run: dict/build.sh
 
       - name: Unit tests
         # Every node suite, not a chosen two. They used to need dictionaries
@@ -95,10 +102,11 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
+        with: { submodules: recursive }
       - uses: actions/setup-node@v7
         with: { node-version: '22', cache: npm, cache-dependency-path: app/package-lock.json }
       - name: Build
-        run: ocr/build.sh
+        run: ocr/build.sh && dict/build.sh
       - name: The overlay and settings pages
         # Hidden windows in one accessory Electron, so a runner's window
         # server is enough. The screen lane is not run here: it needs a Screen

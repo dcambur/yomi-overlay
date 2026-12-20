@@ -40,7 +40,7 @@ if (!dir) {
     `  $YOMI_OVERLAY_DIR  (${process.env.YOMI_OVERLAY_DIR || 'unset'})\n` +
     `  ${POINTER}\n\n` +
     'The app bundle intentionally contains only a loader; the code lives with ' +
-    'index.db and dicts/. Point it at the project by writing the path into the ' +
+    'its dictionaries. Point it at the project by writing the path into the ' +
     'file above, or set YOMI_OVERLAY_DIR.';
   app.whenReady().then(() => {
     dialog.showMessageBoxSync({

@@ -31,3 +31,4 @@ test/gt/*
 !test/gt/gen_aozora.py
 !test/gt/gen_epub.py
 ocr/.build/
+dict/.build/
