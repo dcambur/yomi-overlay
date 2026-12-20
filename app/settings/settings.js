@@ -294,6 +294,15 @@ function dictionaryDetail(entry, indexed) {
   return `${info.kind || 'unreadable'} · ${inMB(info.size)} MB${named}${orphan}`;
 }
 
+/** Empty box and arrow columns, so a row with neither lines up with those that have them. */
+function emptySlots() {
+  const box = document.createElement('span');
+  box.className = 'slot-box';
+  const move = document.createElement('span');
+  move.className = 'slot-move';
+  return [box, move];
+}
+
 function dictionaryRow(entry, shown) {
   const { label, name, info, catalogueId } = entry;
   const idx = config.dictionaries.findIndex((d) => d.name === label);
@@ -305,10 +314,10 @@ function dictionaryRow(entry, shown) {
   el.className = 'dict' + (cfg && !cfg.enabled ? ' off' : '')
     + (info && !cfg ? ' orphan' : '');
 
-  const cb = indexed ? enableBox(cfg) : document.createElement('span');
-  el.appendChild(cb);
-  el.appendChild(indexed ? priorityButtons(label, shown)
-                         : document.createElement('span'));
+  // Not downloaded: nothing to tick or move, so no room kept for it.
+  const cb = indexed ? enableBox(cfg) : null;
+  if (indexed) el.append(cb, priorityButtons(label, shown));
+  else if (info) el.append(...emptySlots());
 
   // The checkbox is outside the label, so link them by id.
   const mid = document.createElement('label');
@@ -411,7 +420,7 @@ function renderDictionaries() {
 function strokesRow({ installed, mb, credit, job: jobKey }) {
   const row = document.createElement('div');
   row.className = 'dict';
-  row.append(document.createElement('span'), document.createElement('span'));
+  if (installed) row.append(...emptySlots());
   // Name over detail, as in the dictionary rows.
   const text = document.createElement('span');
   text.className = 'grow';

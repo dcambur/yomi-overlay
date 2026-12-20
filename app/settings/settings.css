@@ -218,9 +218,11 @@ footer .grow { flex: 1 1 auto; }
 .dict.off { opacity: .45; }
 
 /* Rows without a checkbox or arrows keep their columns, so every name lines up. */
-.dict > :first-child { flex: 0 0 16px; }
-.dict > :nth-child(2) { flex: 0 0 22px; }
-.dict > input[type=checkbox] { margin: 0; }
+/* Installed rows line their names up past the box and arrows; others start at the edge. */
+.dict > input[type=checkbox],
+.dict > .slot-box { flex: 0 0 16px; margin: 0; }
+.dict > .move,
+.dict > .slot-move { flex: 0 0 22px; }
 
 .dict-import {
   display: flex;

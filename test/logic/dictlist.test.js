@@ -28,6 +28,7 @@ function fakeElement(tag) {
       toggle(n, on) { if (on) this.add(n); else this.remove(n); },
     },
     appendChild(c) { this.children.push(c); return c; },
+    append(...added) { this.children.push(...added); },
     querySelectorAll() { return []; },
     get text() {
       return (this.textContent || '') + this.innerHTML
