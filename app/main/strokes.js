@@ -14,6 +14,8 @@ const RELEASE = 'https://api.github.com/repos/KanjiVG/kanjivg/releases/latest';
 const ASSET = /^kanjivg-\d+-main\.zip$/;
 const MB = 12;
 const CREDIT = 'KanjiVG by Ulrich Apel, CC BY-SA 3.0';
+// Its name in the dictionary list, where it is switched and ordered like one.
+const LABEL = 'Kanji stroke order';
 
 let db = null;
 let selectStrokes = null;
@@ -128,5 +130,6 @@ function remove() {
 }
 
 module.exports = {
-  fromSvg, convert, download, available, strokes, remove, close, MB, CREDIT, STROKES_PATH,
+  fromSvg, convert, download, available, strokes, remove, close,
+  MB, CREDIT, LABEL, STROKES_PATH,
 };

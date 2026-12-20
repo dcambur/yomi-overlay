@@ -26,7 +26,7 @@ function registerSetup({ anki, jobs, fetchDictionaries }) {
       screenRecording,
       trigger: cfg.trigger(),
       target: cfg.targetChosen() ? conf.target : null,
-      dictionaries: conf.dictionaries.map((d) => d.name),
+      dictionaries: conf.dictionaries.map((d) => d.name).filter(cfg.isDictionary),
       catalogue: dictionaries.CATALOGUE.map(({ id, label, mb }) => ({ id, label, mb })),
       strokes: { installed: strokes.available(), mb: strokes.MB },
       jobs: Object.fromEntries(jobs),

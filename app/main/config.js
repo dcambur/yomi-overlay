@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 
 const { ASSET_DIR, USER_DIR } = require('../paths.js');
+const strokes = require('./strokes.js');
 const CONFIG_PATH = path.join(USER_DIR, 'config.json');
 // Must match lookup.js, which prefers the user's own index over the bundled one.
 const USER_MANIFEST = path.join(USER_DIR, 'dictionaries.json');
@@ -56,6 +57,16 @@ function knownDictionaries() {
   return null;
 }
 
+/** Stroke order is listed while its download is on disk, as the last entry when new. */
+function withStrokes(list) {
+  const others = list.filter((d) => d.name !== strokes.LABEL);
+  if (!strokes.available()) return others;
+  return others.length < list.length ? list : [...list, { name: strokes.LABEL, enabled: true }];
+}
+
+/** Whether a listed name is a dictionary, not the stroke order listed with them. */
+const isDictionary = (name) => name !== strokes.LABEL;
+
 function load() {
   if (cached) return cached;
   const known = knownDictionaries();
@@ -68,13 +79,13 @@ function load() {
     if (known === null) {
       merged = [...saved];
     } else {
-      const inIndex = new Set(known.map(d => d.name));
+      const inIndex = new Set([...known.map(d => d.name), strokes.LABEL]);
       const have = new Set(saved.map(d => d.name));
       merged = saved.filter(d => inIndex.has(d.name));
       for (const d of known) if (!have.has(d.name)) merged.push({ ...d });
     }
     // Older configs may lack these keys entirely.
-    cached = { ...DEFAULTS, ...raw, dictionaries: merged,
+    cached = { ...DEFAULTS, ...raw, dictionaries: withStrokes(merged),
                trigger: { ...DEFAULT_TRIGGER, ...(raw.trigger || {}) },
                anki: { ...DEFAULT_ANKI, ...(raw.anki || {}) } };
   } catch (e) {
@@ -88,7 +99,8 @@ function load() {
       } catch { /* unreadable altogether: nothing to keep */ }
     }
     chosen = {};
-    cached = { ...JSON.parse(JSON.stringify(DEFAULTS)), dictionaries: known || [] };
+    cached = { ...JSON.parse(JSON.stringify(DEFAULTS)),
+               dictionaries: withStrokes(known || []) };
   }
   return cached;
 }
@@ -192,7 +204,12 @@ function targetChosen() {
 
 /** Enabled dictionary names, in the popup's display priority. */
 function enabledDictionaries() {
-  return load().dictionaries.filter(d => d.enabled).map(d => d.name);
+  return load().dictionaries.filter(d => d.enabled && isDictionary(d.name)).map(d => d.name);
+}
+
+/** Whether the kanji card draws stroke order: downloaded and switched on. */
+function strokesShown() {
+  return load().dictionaries.some((d) => d.name === strokes.LABEL && d.enabled);
 }
 
 // A pinned window goes with its app: the id dies with the window, so alone it
@@ -226,8 +243,8 @@ function manifestPath() {
 }
 
 module.exports = {
-  load, save, sameApp, targetChosen, enabledDictionaries, targetArgs, trigger, anki,
-  refreshDictionaries,
+  load, save, sameApp, targetChosen, enabledDictionaries, strokesShown, isDictionary,
+  targetArgs, trigger, anki, refreshDictionaries,
   manifestPath,
   CONFIG_PATH, DEFAULT_TRIGGER, DEFAULT_ANKI, sanitize,
 };

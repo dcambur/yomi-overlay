@@ -25,7 +25,7 @@ let windowListCalls = 0;
 let installGate = null;
 let installs = 0;
 const strokesInfo = { installed: false, mb: 12, credit: 'KanjiVG, CC BY-SA 3.0',
-                      job: 'Stroke order' };
+                      label: 'Kanji stroke order' };
 let strokesAsked = 0;
 
 const results = [];
@@ -354,6 +354,10 @@ async function run() {
     await settle(150);
     assert.strictEqual(strokesAsked, 1);
     assert.match(await row(), /Remove$/, 'the row did not show it as installed');
+    const controls = await js("[...document.querySelectorAll('#dictlist .dict')]"
+      + ".find((row) => row.textContent.includes('Kanji stroke order'))"
+      + ".querySelectorAll('input[type=checkbox], .move button').length");
+    assert.strictEqual(controls, 3, 'installed, it has a tick box and arrows like the others');
   });
 
   await test('the window list is polled only while its tab is shown', async () => {
@@ -400,7 +404,10 @@ module.exports = async () => {
   ipcMain.handle('dict:installed', () => INSTALLED);
   ipcMain.handle('strokes:status', () => strokesInfo);
   ipcMain.handle('strokes:download', () => {
-    strokesAsked++; strokesInfo.installed = true; return { ok: true };
+    // As config.js does: on disk, it joins the saved list at the end.
+    strokesAsked++; strokesInfo.installed = true;
+    CONFIG.dictionaries.push({ name: strokesInfo.label, enabled: true });
+    return { ok: true };
   });
   ipcMain.on('cfg:close', () => {});
 

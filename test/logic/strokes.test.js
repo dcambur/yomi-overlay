@@ -12,6 +12,7 @@ process.env.YOMI_USER_DIR = HOME;
 const ROOT = path.resolve(__dirname, '../..');
 const { writeZip } = require('../fixtures/make-dictionary.js');
 const strokes = require(path.join(ROOT, 'app/main/strokes.js'));
+const cfg = require(path.join(ROOT, 'app/main/config.js'));
 
 after(() => {
   strokes.close();
@@ -59,8 +60,24 @@ test('an archive with no strokes leaves the installed data alone', () => {
   assert.ok(!fs.existsSync(strokes.STROKES_PATH + '.part'));
 });
 
+test('downloaded, it is listed and switched like a dictionary, but is not one', () => {
+  fs.writeFileSync(path.join(HOME, 'dictionaries.json'), JSON.stringify(['Words']));
+  const names = () => cfg.refreshDictionaries().dictionaries.map((d) => d.name);
+  assert.deepStrictEqual(names(), ['Words', strokes.LABEL], 'listed last when new');
+  assert.deepStrictEqual(cfg.enabledDictionaries(), ['Words'], 'never looked up in');
+  assert.strictEqual(cfg.strokesShown(), true);
+
+  // Moved first and switched off: both are kept.
+  cfg.save({ dictionaries: [{ name: strokes.LABEL, enabled: false },
+                            { name: 'Words', enabled: true }] });
+  assert.deepStrictEqual(names(), [strokes.LABEL, 'Words']);
+  assert.strictEqual(cfg.strokesShown(), false, 'the kanji card leaves it out');
+});
+
 test('removing it takes the strokes away', () => {
   strokes.remove();
   assert.strictEqual(strokes.available(), false);
   assert.strictEqual(strokes.strokes('水'), null);
+  assert.deepStrictEqual(cfg.refreshDictionaries().dictionaries.map((d) => d.name), ['Words'],
+                         'and its row with them');
 });

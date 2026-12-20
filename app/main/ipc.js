@@ -73,6 +73,7 @@ function register({ overlayWindow, ocrChild, eventsChild, tray, anki }) {
   });
   ipcMain.handle('strokes', (_e, ch) => {
     if (!isChar(ch)) return reject('strokes', 'not a character');
+    if (!cfg.strokesShown()) return null;
     try { return strokes.strokes(ch); } catch { return null; }
   });
 
@@ -254,15 +255,17 @@ function register({ overlayWindow, ocrChild, eventsChild, tray, anki }) {
     });
   registerSetup({ anki, jobs, fetchDictionaries });
 
-  // Stroke order is not a dictionary: no index, so only its own file changes.
-  const STROKES_JOB = 'Stroke order';
+  // Stroke order is listed like a dictionary but has no index: only its own file changes.
+  const STROKES_JOB = strokes.LABEL;
   ipcMain.handle('strokes:status', () => ({
-    installed: strokes.available(), mb: strokes.MB, credit: strokes.CREDIT, job: STROKES_JOB,
+    installed: strokes.available(), mb: strokes.MB, credit: strokes.CREDIT,
+    label: strokes.LABEL,
   }));
   ipcMain.handle('strokes:download', () => enqueue(STROKES_JOB, async (report) => {
     try {
       const onProgress = (progress) => report({ phase: 'downloading', ...progress });
       const count = await strokes.download(onProgress);
+      cfg.refreshDictionaries();
       report({ phase: 'done', labels: [STROKES_JOB] });
       return { ok: true, count };
     } catch (e) {
@@ -272,7 +275,7 @@ function register({ overlayWindow, ocrChild, eventsChild, tray, anki }) {
     }
   }));
   ipcMain.handle('strokes:remove', () => {
-    try { strokes.remove(); return { ok: true }; }
+    try { strokes.remove(); cfg.refreshDictionaries(); return { ok: true }; }
     catch (e) { return { ok: false, error: e.message }; }
   });
 

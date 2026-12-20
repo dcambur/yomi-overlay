@@ -304,20 +304,20 @@ function emptySlots() {
 }
 
 function dictionaryRow(entry, shown) {
-  const { label, name, info, catalogueId } = entry;
+  const { label, name, onDisk, remove, download } = entry;
   const idx = config.dictionaries.findIndex((d) => d.name === label);
   const cfg = idx >= 0 ? config.dictionaries[idx] : null;
-  // In the index, not merely on disk.
-  const indexed = !!(info && cfg);
+  // In the saved list, not merely on disk.
+  const indexed = onDisk && !!cfg;
 
   const el = document.createElement('div');
   el.className = 'dict' + (cfg && !cfg.enabled ? ' off' : '')
-    + (info && !cfg ? ' orphan' : '');
+    + (onDisk && !cfg ? ' orphan' : '');
 
   // Not downloaded: nothing to tick or move, so no room kept for it.
   const cb = indexed ? enableBox(cfg) : null;
   if (indexed) el.append(cb, priorityButtons(label, shown));
-  else if (info) el.append(...emptySlots());
+  else if (onDisk) el.append(...emptySlots());
 
   // The checkbox is outside the label, so link them by id.
   const mid = document.createElement('label');
@@ -340,15 +340,22 @@ function dictionaryRow(entry, shown) {
   }
   const act = document.createElement('button');
   act.disabled = !!job;
-  if (info) {
-    act.textContent = 'Remove';
-    act.onclick = () => dictAction(label, () => window.settings.dictRemove(info.file));
-  } else {
-    act.textContent = 'Download';
-    act.onclick = () => dictAction(label, () => window.settings.dictDownload(catalogueId));
-  }
+  act.textContent = onDisk ? 'Remove' : 'Download';
+  act.onclick = () => dictAction(label, onDisk ? remove : download);
   el.appendChild(act);
   return el;
+}
+
+/** Stroke order as a row like a dictionary's; null until its status is known. */
+function strokesEntry() {
+  if (!strokesInfo) return null;
+  const { installed, mb, credit, label } = strokesInfo;
+  return {
+    label, name: 'Kanji stroke order', onDisk: installed,
+    detail: `${installed ? 'stroke order' : 'Shown on the kanji card'} · ${mb} MB · ${credit}`,
+    remove: () => window.settings.strokesRemove(),
+    download: () => window.settings.strokesDownload(),
+  };
 }
 
 function heading(host, title) {
@@ -384,66 +391,33 @@ function renderDictionaries() {
       // Prefer the catalogue's friendlier name.
       name: (byCatalogue.get(d.label) || {}).name || d.name,
       info: d,
-    }))
-    .sort((a, b) => priority(a.label) - priority(b.label));
+      onDisk: true,
+      remove: () => window.settings.dictRemove(d.file),
+    }));
 
   const have = new Set(lastInstalled.map((d) => d.label));
   const available = lastCatalogue
     .filter((c) => !have.has(c.label))
-    .map((c) => ({ label: c.label, name: c.name, detail: c.detail, catalogueId: c.id }));
+    .map((c) => ({ label: c.label, name: c.name, detail: c.detail, onDisk: false,
+                   download: () => window.settings.dictDownload(c.id) }));
+
+  // Stroke order goes in whichever list it belongs to, as one more row.
+  const strokes = strokesEntry();
+  if (strokes) (strokes.onDisk ? installed : available).push(strokes);
+  installed.sort((a, b) => priority(a.label) - priority(b.label));
 
   // Installed rows in drawn (priority) order, for the arrows.
   const shown = installed.filter((r) => priority(r.label) < Number.MAX_SAFE_INTEGER)
     .map((r) => r.label);
 
-  // Stroke order sits in whichever list it belongs to, after the dictionaries.
-  const strokesHere = !!strokesInfo && strokesInfo.installed;
   group(mine, 'Installed', installed, shown);
-  if (strokesHere) {
-    if (!installed.length) heading(mine, 'Installed');
-    mine.appendChild(strokesRow(strokesInfo));
-  }
-  if (!installed.length) {
+  if (!installed.some((row) => row !== strokes)) {
     const empty = document.createElement('p');
     empty.className = 'hint';
     empty.textContent = 'No dictionary yet — download one below, or import a .zip you own.';
     mine.appendChild(empty);
   }
   group(more, 'Free to download', available, shown);
-  if (strokesInfo && !strokesHere) {
-    if (!available.length) heading(more, 'Free to download');
-    more.appendChild(strokesRow(strokesInfo));
-  }
-}
-
-/** Stroke order for the kanji card: a download of its own, not a dictionary. */
-function strokesRow({ installed, mb, credit, job: jobKey }) {
-  const row = document.createElement('div');
-  row.className = 'dict';
-  if (installed) row.append(...emptySlots());
-  // Name over detail, as in the dictionary rows.
-  const text = document.createElement('span');
-  text.className = 'grow';
-  const detail = installed ? credit : `Shown on the kanji card · ${mb} MB · ${credit}`;
-  const lines = document.createElement('span');
-  lines.innerHTML = '<div class="app">Kanji stroke order</div>'
-    + `<div class="title">${esc(detail)}</div>`;
-  text.appendChild(lines);
-  row.appendChild(text);
-
-  const job = dictJobs.get(jobKey);
-  if (job) {
-    const bar = progressBar(job);
-    bars.set(jobKey, bar);
-    row.appendChild(bar.wrap);
-  }
-  const button = document.createElement('button');
-  button.disabled = !!job;
-  button.textContent = installed ? 'Remove' : 'Download';
-  button.onclick = () => dictAction(jobKey, installed
-    ? () => window.settings.strokesRemove() : () => window.settings.strokesDownload());
-  row.appendChild(button);
-  return row;
 }
 
 // --- anki -------------------------------------------------------------------
