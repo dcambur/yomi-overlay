@@ -240,6 +240,7 @@ function createAnki({ cfg, requestCrop, lapisSource = LAPIS_SOURCE }) {
     const fields = lapisFields(note);
     const wantPicture = a.picture && note.region && requestCrop;
     const picture = wantPicture ? await pictureFor(note.region) : null;
+    if (wantPicture && !picture) logf('[anki] no crop in time; adding without the picture');
     const body = {
       deckName: a.deck, modelName: MODEL, fields, tags: a.tags,
       // A duplicate is answered with the note that already exists.
@@ -252,7 +253,7 @@ function createAnki({ cfg, requestCrop, lapisSource = LAPIS_SOURCE }) {
       const noteId = await invoke('addNote', { note: body }, ADD_TIMEOUT_MS);
       logf(`[anki] added ${fields.Expression} → ${a.deck} (note ${noteId}`
            + `${picture ? ', with picture' : ''})`);
-      return { ok: true, noteId };
+      return { ok: true, noteId, noPicture: !!wantPicture && !picture };
     } catch (e) {
       if (/duplicate/.test(e.message)) {
         const found = await find([fields.Expression]);

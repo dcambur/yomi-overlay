@@ -43,9 +43,13 @@ const USER_DIR = process.env.YOMI_USER_DIR || (BUNDLED
   ? path.join(os.homedir(), 'Library', 'Application Support', 'Yomi Overlay')
   : DATA_DIR);
 
-/** The app's log; an instance with its own YOMI_USER_DIR logs there. */
+/** The app's log; an instance with its own YOMI_USER_DIR logs there. A release
+ * logs where Console.app looks, since /tmp is emptied on restart. */
 const LOG_FILE = process.env.YOMI_USER_DIR
-  ? path.join(USER_DIR, 'yomi-overlay.log') : '/tmp/yomi-overlay.log';
+  ? path.join(USER_DIR, 'yomi-overlay.log')
+  : BUNDLED
+    ? path.join(os.homedir(), 'Library', 'Logs', 'Yomi Overlay', 'yomi-overlay.log')
+    : '/tmp/yomi-overlay.log';
 
 /** Compiled helpers. */
 const BIN_DIR = BUNDLED

@@ -186,8 +186,9 @@
       + '<span class="anki-label">Anki</span></button>';
   }
 
-  /** Set card `gi`'s mark state; `detail` is a note id or an error. */
-  function setAnkiState(gi, state, detail) {
+  /** Set card `gi`'s mark state; `detail` is a note id or an error. `noPicture`:
+   * added, but the page picture did not come in time. */
+  function setAnkiState(gi, state, detail, noPicture) {
     const b = popup.querySelector(`.anki[data-gi="${gi}"]`);
     if (!b) return;
     const deck = (window.viewOptions && window.viewOptions.anki || {}).deck || 'the deck';
@@ -199,7 +200,9 @@
       unknown: 'Checking the deck…',
       absent: `Add to ${deck}`,
       adding: `Adding to ${deck}…`,
-      present: `In ${deck} — click to remove`,
+      present: noPicture
+        ? `In ${deck}, without the page picture — click to remove`
+        : `In ${deck} — click to remove`,
       confirm: 'Click again to remove it from Anki',
       removing: 'Removing…',
       error: String(detail || 'Anki did not answer'),
@@ -407,6 +410,7 @@
 
   function place(anchorRect, pageVertical) {
     const r = anchorRect;
+    popup.style.height = '';     // a short window may have shrunk the last one
     const pw = popup.offsetWidth, ph = popup.offsetHeight;
     let x, y;
     if (pageVertical) {
@@ -419,7 +423,14 @@
       // Place below the word, flipping up / clamping in as needed.
       x = r.left; y = r.bottom + 7;
       if (x + pw > window.innerWidth - 8) x = window.innerWidth - pw - 8;
-      if (y + ph > window.innerHeight - 8) y = r.top - ph - 7;
+      if (y + ph > window.innerHeight - 8) {
+        // Above if it fits; else the roomier side, shrunk to fit, so a short
+        // window never puts the popup over the word.
+        const above = r.top - 7 - 8, below = window.innerHeight - 8 - y;
+        if (ph <= above) y = r.top - ph - 7;
+        else if (above > below) { popup.style.height = above + 'px'; y = 8; }
+        else popup.style.height = below + 'px';
+      }
     }
     popup.style.left = Math.max(8, x) + 'px';
     popup.style.top = Math.max(8, y) + 'px';

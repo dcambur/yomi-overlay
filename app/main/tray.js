@@ -1,8 +1,8 @@
 // The menu-bar item, the only discoverable way into an LSUIElement app.
 
-const { app, Menu, Tray } = require('electron');
+const { app, Menu, Tray, shell } = require('electron');
 const path = require('path');
-const { ASSETS_DIR } = require('../paths.js');
+const { ASSETS_DIR, LOG_FILE } = require('../paths.js');
 const cfg = require('./config.js');
 const permissions = require('./permissions.js');
 
@@ -24,8 +24,8 @@ function captureLine(label) {
     case 'slow': return 'Starting capture… can take a minute after an update';
     case 'reading': return `Reading ${label}`;
     case 'away': return `${label} is not on screen`;
-    case 'failing': return 'Capture keeps stopping — see the log';
-    case 'unstartable': return 'Capture could not start — see the log';
+    case 'failing': return 'Capture keeps stopping';
+    case 'unstartable': return 'Capture could not start';
     case 'stopped': return 'The overlay crashed — choose Restart capture';
     default: return null;
   }
@@ -107,10 +107,14 @@ function refreshTrayMenu() {
   const target = cfg.load().target || {};
   const status = captureLine(target.label || target.bundle || 'not set');
   const todo = todoItems();
+  const statusItems = status ? [{ label: status, enabled: false }] : [];
+  if (capture.state === 'failing' || capture.state === 'unstartable') {
+    statusItems.push({ label: 'Show log', click: () => shell.openPath(LOG_FILE) });
+  }
   const section = (items) => (items.length ? [...items, { type: 'separator' }] : []);
   tray.setContextMenu(Menu.buildFromTemplate([
     // What it is doing first, then what stops it, then where it reads from.
-    ...section(status ? [{ label: status, enabled: false }] : []),
+    ...section(statusItems),
     ...section(todo),
     ...section(cfg.targetChosen() || cfg.load().recentTargets.length ? [readFromMenu()] : []),
     { label: 'Settings…', accelerator: 'CommandOrControl+Alt+S',

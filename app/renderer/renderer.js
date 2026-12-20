@@ -307,7 +307,7 @@
     popupView.setAnkiState(gi, 'adding');
     const r = await window.overlay.ankiAdd(note);
     if (seq !== ankiSeq) return;
-    if (r && r.ok) popupView.setAnkiState(gi, 'present', r.noteId);
+    if (r && r.ok) popupView.setAnkiState(gi, 'present', r.noteId, r.noPicture);
     else ankiFailed(gi, r);
   }
 

@@ -51,7 +51,7 @@ Anki has to be open, with the AnkiConnect add-on and the [Lapis](https://github.
 
 - **No popup.** Check that the 読 menu shows the right window and that Screen Recording is on. The window also has to be on the Space you're looking at.
 - **"Starting capture…" stays for a while.** macOS prepares its text recognition on the first run and after updates. It can take a minute.
-- **Anything else.** [Open an issue](https://github.com/dcambur/yomi-overlay/issues) and attach `/tmp/yomi-overlay.log`. It names the app you were reading, but not the text.
+- **Anything else.** [Open an issue](https://github.com/dcambur/yomi-overlay/issues) and attach `~/Library/Logs/Yomi Overlay/yomi-overlay.log`. It names the app you were reading, but not the text.
 
 Known gaps: a word split across two lines can't be looked up whole, the highlight can sit slightly off the letters, and Anki cards have no audio.
 

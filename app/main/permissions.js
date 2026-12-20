@@ -2,10 +2,12 @@
 
 const { dialog, shell } = require('electron');
 const { execFile } = require('child_process');
-const { OCR_BIN: YOMI_BIN } = require('../paths.js');
+const { OCR_BIN: YOMI_BIN, BUNDLED } = require('../paths.js');
 
 // How soon the menu follows a switch flipped in System Settings.
 const CHECK_MS = 3000;
+// Once granted it is still asked, less often: macOS can take it back.
+const RECHECK_MS = 60000;
 const PANE =
   'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture';
 
@@ -20,6 +22,16 @@ function reportSpawnFailure(what, err) {
   console.error(`[${what}] could not start yomi: ${err.message}`);
   if (err.code !== 'ENOENT' || binaryMissingReported) return;
   binaryMissingReported = true;
+  if (BUNDLED) {
+    dialog.showMessageBox({
+      type: 'error',
+      title: 'Yomi Overlay is damaged',
+      message: 'Yomi Overlay cannot find its capture helper.',
+      detail: 'Download the app again and replace the copy in Applications.',
+      buttons: ['OK'],
+    });
+    return;
+  }
   dialog.showMessageBox({
     type: 'error',
     title: 'yomi not found',
@@ -65,8 +77,11 @@ function watch({ changed, denied }) {
   onChange = changed;
   onDenied = denied;
   checkScreenRecording();
+  let lastCheck = Date.now();
   setInterval(() => {
-    if (!hasScreenRecording) checkScreenRecording();
+    if (hasScreenRecording && Date.now() - lastCheck < RECHECK_MS) return;
+    lastCheck = Date.now();
+    checkScreenRecording();
   }, CHECK_MS).unref();
 }
 
