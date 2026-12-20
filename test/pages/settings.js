@@ -206,8 +206,6 @@ async function run() {
                            'subdecks start folded away');
     assert.strictEqual(await js(`${deck('Novels')}.querySelector('.sub').textContent`),
                        '1 subdeck', 'a closed parent says what it hides');
-    assert.ok(await js("document.getElementById('anki-dot').classList.contains('live')"),
-              'open with Lapis is the green dot');
     assert.strictEqual(await js("document.getElementById('anki-state').textContent"), 'Ready');
   });
 
@@ -251,9 +249,8 @@ async function run() {
     ankiBridgeDown = false;
     assert.strictEqual(await js("document.getElementById('anki-state').textContent"),
                        'Not answering');
-    assert.match(await js("document.getElementById('anki-detail').textContent"),
-                 /No handler registered/);
-    assert.ok(await js("document.getElementById('anki-dot').classList.contains('idle')"));
+    assert.match(await js("document.getElementById('anki-state').title"),
+                 /No handler registered/, 'the reason is on hover');
     assert.strictEqual(await js("document.querySelectorAll('#decklist .deck').length"), 1,
                        'the chosen deck is still listed, alone');
   });

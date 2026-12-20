@@ -59,13 +59,11 @@
 
     <div class="panel" id="p-anki">
       <p class="hint">
-        Click the card mark next to a word to add it to Anki as a
-        <b>Lapis</b> note. If the mark is filled, two clicks remove it.
+        The Anki button next to a word in the popup adds it as a <b>Lapis</b> note.
+        Once it's filled, two clicks remove the note.
       </p>
       <div class="row"><span>Status</span>
-        <span class="dot" id="anki-dot"></span>
-        <span class="state" id="anki-state">not checked yet</span>
-        <span class="unit grow" id="anki-detail"></span>
+        <span class="state grow" id="anki-state">not checked yet</span>
         <button id="anki-refresh">Check again</button>
       </div>
       <!-- Shown only while Anki runs without Lapis. -->
@@ -76,9 +74,9 @@
         </span>
         <button id="anki-install" class="primary">Install Lapis</button>
       </div>
-      <label class="row"><span>Card marks</span>
+      <label class="row"><span>Add to Anki</span>
         <input id="anki-on" type="checkbox">
-        <span class="unit">next to each word in the popup</span>
+        <span class="unit">a button on each word in the popup</span>
       </label>
       <!-- Dimmed while the marks are off: nothing adds notes then. -->
       <div id="anki-notes">

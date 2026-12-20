@@ -473,30 +473,19 @@ function renderAnki() {
   renderDecks();
 }
 
-/** Status dot: green ready, amber missing Lapis, grey not there. */
+/** One word of status. Any other failure's own message shows on hover. */
 function renderAnkiStatus() {
   const s = ankiStatus;
-  let cls = 'idle', state = 'not checked yet', detail = '';
-  if (s && s.running && s.model) {
-    cls = 'live';
-    state = 'Ready';
-    const n = (s.decks || []).length;
-    detail = `Lapis note type · ${n} ${n === 1 ? 'deck' : 'decks'}`;
-  } else if (s && s.running) {
-    cls = 'away';
-    state = 'No Lapis';
-    detail = 'install it below';
+  let state = 'not checked yet', reason = '';
+  if (s && s.running) {
+    state = s.model ? 'Ready' : 'No Lapis';
   } else if (s) {
-    // Other failures (timeout, 403) are shown as reported.
     const refused = /not running/.test(s.error || '');
-    state = refused ? 'Not running' : 'Not answering';
-    detail = refused
-      ? 'open Anki with AnkiConnect'
-      : (s.error || '');
+    state = refused ? 'Anki isn’t open' : 'Not answering';
+    reason = refused ? '' : (s.error || '');
   }
-  $('anki-dot').className = 'dot ' + cls;
   $('anki-state').textContent = state;
-  $('anki-detail').textContent = detail;
+  $('anki-state').title = reason;
 }
 
 // --- installing Lapis ---
@@ -534,7 +523,6 @@ async function installLapis() {
 
 async function refreshAnki() {
   $('anki-state').textContent = 'checking…';
-  $('anki-detail').textContent = '';
   // A rejection here is the bridge (e.g. an older main), not Anki.
   try {
     ankiStatus = await window.settings.ankiStatus();

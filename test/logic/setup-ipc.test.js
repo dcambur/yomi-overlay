@@ -34,8 +34,9 @@ after(() => { Module._load = load; fs.rmSync(BOX, { recursive: true, force: true
 const ask = (ch, ...args) => handlers[ch]({}, ...args);
 const jobs = async () => (await ask('setup:state')).jobs;
 const tick = () => new Promise((r) => setTimeout(r, 20));
+// Up to 10 s: a forked index build is slow while other test lanes share the machine.
 async function until(what, probe) {
-  for (let i = 0; i < 200; i++) { if (await probe()) return; await tick(); }
+  for (let i = 0; i < 500; i++) { if (await probe()) return; await tick(); }
   throw new Error(`never: ${what}`);
 }
 /** Downloads that put a small dictionary in place, or do what `odd` says for one. */
