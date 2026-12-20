@@ -26,6 +26,8 @@ There is no automatic updater. To update, download the new DMG and replace the a
 
 Open the window you picked, hold Shift and point. The popup stays open when you let go of the key, so you can scroll it, and closes when the mouse moves away.
 
+You can pick an app, or **Active window**, which reads whichever window is in front, in any app. Switch apps and it follows. The app's own windows are never read.
+
 The app has no Dock icon. Look for 読 in the menu bar:
 
 - The top line says what it is doing, and anything missing (a window, a dictionary, Screen Recording) is listed under it with a link to fix it.

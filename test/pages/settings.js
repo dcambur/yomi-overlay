@@ -57,12 +57,11 @@ const INSTALLED = [
   { file: 'jitendex-yomitan.zip', label: 'Jitendex', name: 'Jitendex',
     title: 'Jitendex', kind: 'term', size: 38e6 },
 ];
+// One per app, as listApps gives them.
 const WINDOWS = [
-  { id: 1, bundle: 'com.apple.Safari', app: 'Safari', title: 'A page',
-    width: 1200, height: 800, onScreen: true },
+  { bundle: 'com.apple.Safari', app: 'Safari', title: 'A page', icon: '', onScreen: true },
   // An app with no bundle id, as --list-all reports a CrossOver .exe.
-  { id: 2, bundle: '', app: 'Game.exe', title: 'rig window',
-    width: 900, height: 682, onScreen: true },
+  { bundle: null, app: 'Game.exe', title: 'rig window', icon: '', onScreen: true },
 ];
 
 async function run() {
@@ -106,8 +105,8 @@ async function run() {
   await test('the script ran and rendered what the bridge returned', async () => {
     assert.strictEqual(await js("document.querySelectorAll('#dictlist .dict').length"), 3,
                        'one row per dictionary, and one for stroke order');
-    assert.strictEqual(await js("document.querySelectorAll('#winlist .win').length"), 2,
-                       'one row per window');
+    assert.strictEqual(await js("document.querySelectorAll('#winlist .win').length"), 3,
+                       'Active window, then one row per app');
     assert.strictEqual(await js("document.getElementById('modifier').value"), 'shift',
                        'the trigger tab reflects the config');
   });
@@ -123,6 +122,17 @@ async function run() {
     assert.deepStrictEqual(saved.target,
                            { bundle: null, app: 'Game.exe', windowId: null, label: 'Game.exe' },
                            'yomi is pointed at the name, since there is no id');
+  });
+
+  await test('Active window is offered first, and saved as following the front', async () => {
+    await js("document.querySelector('#winlist .win').click()");
+    await settle();
+    await js("document.getElementById('save').click()");
+    await settle();
+    assert.deepStrictEqual(saved.target, { front: true, bundle: null, app: null,
+                                           windowId: null, label: 'Active window' });
+    assert.strictEqual(await js("document.querySelectorAll('#winlist .win.sel').length"), 1,
+                       'one row picked');
   });
 
   await test('switching tabs shows the panel it names', async () => {

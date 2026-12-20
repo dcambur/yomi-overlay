@@ -146,7 +146,7 @@ test('a tag category named like an object property is still just a category', ()
   db.exec("UPDATE kanji_tags SET category = 'constructor' WHERE name = 'strokes'");
   db.close();
   assert.ok(lookup.open(DB));
-  const entry = lookup.kanji('亜').find((entry) => entry.dict === 'KANJIDIC');
+  const entry = lookup.kanji('亜').find((found) => found.dict === 'KANJIDIC');
   assert.strictEqual(entry.stats.constructor[0].value, '7');
 });
 

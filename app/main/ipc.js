@@ -5,7 +5,7 @@ const { ipcMain } = require('electron');
 const { logf } = require('./log.js');
 const cfg = require('./config.js');
 const { lookup, kanji, MAX_CARDS } = require('./lookup.js');
-const { listWindows } = require('./window-list.js');
+const { listApps } = require('./window-list.js');
 const dictionaries = require('./dictionaries.js');
 const strokes = require('./strokes.js');
 const { createQueue } = require('./job-queue.js');
@@ -83,7 +83,7 @@ function register({ overlayWindow, ocrChild, eventsChild, tray, anki }) {
     cfg.refreshDictionaries();
     return cfg.load();
   });
-  ipcMain.handle('cfg:windows', () => listWindows());
+  ipcMain.handle('cfg:windows', () => listApps());
 
   ipcMain.handle('cfg:save', (_e, next) => {
     if (!next || typeof next !== 'object' || Array.isArray(next)) {

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <!-- Nothing inline, so the CSP needs no 'unsafe-inline'. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src data:">
 <title>Overlay Settings</title>
 <link rel="stylesheet" href="settings.css">
 </head>
@@ -21,7 +21,7 @@
   <main>
     <div class="panel on" id="p-window">
       <p class="hint">
-        Pick the app you read in, or expand it to pin one window.<br>
+        Pick the app you read in, or Active window to read whatever is in front.<br>
         <span class="legend live">●</span> on this Space
         &nbsp;<span class="legend away">●</span> hidden or on another Space
       </p>
@@ -117,7 +117,7 @@
     <span id="status"></span>
     <span class="grow"></span>
     <button id="close">Close</button>
-    <button id="save" class="primary">Watch this window</button>
+    <button id="save" class="primary">Read from this</button>
   </footer>
 
 <script src="settings.js"></script>

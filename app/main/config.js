@@ -110,6 +110,8 @@ function sanitize(next, current) {
     if (typeof t.bundle !== 'string' || !t.bundle) t.bundle = null;
     if (typeof t.app !== 'string' || !t.app) t.app = null;
     t.windowId = Number.isInteger(t.windowId) && t.windowId > 0 ? t.windowId : null;
+    if (t.front === true) Object.assign(t, { bundle: null, app: null, windowId: null });
+    else delete t.front;
     if (typeof t.label !== 'string') t.label = t.bundle || t.app || 'not set';
     out.target = t;
   }
@@ -154,10 +156,13 @@ function sanitize(next, current) {
 /** The app a target belongs to; a pinned window's label is "App — title". */
 function appOf(target) {
   const label = String(target.label || '').split(' — ')[0] || target.bundle || target.app;
-  return { bundle: target.bundle, app: target.app, windowId: null, label };
+  const front = target.front ? { front: true } : {};
+  return { bundle: target.bundle, app: target.app, windowId: null, label, ...front };
 }
 
-const sameApp = (a, b) => (a.bundle || a.app) === (b.bundle || b.app);
+/** What makes two targets the same: following the front window is one of its own. */
+const targetKey = (target) => (target.front ? ':front' : target.bundle || target.app);
+const sameApp = (a, b) => targetKey(a) === targetKey(b);
 
 function withRecent(recent, target) {
   const app = appOf(target);
@@ -194,6 +199,7 @@ function enabledDictionaries() {
 // never matches a reopened one.
 function targetArgs() {
   const t = load().target || {};
+  if (t.front) return ['--front'];
   const app = t.bundle ? ['--bundle', t.bundle] : t.app ? ['--app', t.app] : [];
   return t.windowId ? ['--window', String(t.windowId), ...app] : app;
 }

@@ -156,20 +156,35 @@ footer .grow { flex: 1 1 auto; }
   white-space: nowrap;
 }
 
-.win .meta {
-  color: var(--text-muted);
-  font-size: 11px;
-}
-
 .win .grow {
   flex: 1 1 auto;
   min-width: 0;
 }
 
-/* One window of a multi-window app, indented under it. */
-.subwin {
-  margin-left: 24px;
-  padding: 5px 9px;
+/* The app's own icon, or a drawn window for Active window. */
+.win .icon {
+  display: grid;
+  flex: 0 0 28px;
+  place-items: center;
+  height: 28px;
+  color: var(--text-soft);
+}
+
+.win .icon img,
+.win .icon svg {
+  width: 28px;
+  height: 28px;
+}
+
+.win .icon .letter {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  background: var(--line);
+  color: var(--text-soft);
+  font-weight: 600;
 }
 
 .dot {

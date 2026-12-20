@@ -327,6 +327,25 @@ async function pickerScenario() {
   });
 }
 
+// Active window: the rig plays another app. This process is the helper's parent,
+// as the app is, so the stage windows are its own and are never the one read.
+async function frontScenario(A) {
+  await test('Active window reads the window in front, and never its own', async () => {
+    await raise(A);
+    const rig = track(spawn(path.join(HELPERS, RIG_NAME),
+                            [String(D.x + 300), String(D.y + 150)]));
+    try {
+      const shown = await waitFor('the rig window', () =>
+        listAll().find((w) => w.app === RIG_NAME && w.onScreen));
+      const { payload } = await capture(['--front']);
+      check(payload, 'nothing captured with the rig in front');
+      const [seen, rigAt] = [payload.window, shown].map((rect) => JSON.stringify(rect));
+      // The list measures the window without its shadow; capture with it.
+      check(near(payload.window, shown, 8), `captured ${seen}, the rig is at ${rigAt}`);
+    } finally { rig.kill(); }
+  });
+}
+
 // A pinned window is saved as a window id, good only while it is open. The rig
 // plays the app: started again, its window has a new id.
 async function pinnedScenario(A) {
@@ -642,6 +661,7 @@ runLane(async (_D, A) => {
   await captureScenarios(A, B);
   await verticalScenario();
   await pickerScenario();
+  await frontScenario(A);
   await pinnedScenario(A);
   await appScenario(A, B);
   await displayAddedScenario(A);

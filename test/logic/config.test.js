@@ -96,6 +96,22 @@ test('a pinned window is passed along with the app it belongs to', (t) => {
                          ['--bundle', 'com.apple.Safari']);
 });
 
+test('the window in front is a target of its own, with nothing else to match', (t) => {
+  const conf = load();
+  const was = conf.target;
+  t.after(() => { conf.target = was; });
+  const front = sanitize({ target: { front: true, bundle: 'x', app: 'y', windowId: 4,
+                                     label: 'Active window' } }, cur).target;
+  assert.deepStrictEqual(front, { front: true, bundle: null, app: null, windowId: null,
+                                  label: 'Active window' });
+  assert.ok(!('front' in sanitize({ target: { front: 'yes', bundle: 'b' } }, cur).target),
+            'only a real true turns it on');
+  conf.target = front;
+  assert.deepStrictEqual(cfg.targetArgs(), ['--front']);
+  assert.ok(!cfg.sameApp(front, { bundle: null, app: null }), 'not just any target');
+  assert.ok(cfg.sameApp(front, { front: true }));
+});
+
 test('unknown keys pass through, so settings can grow', () => {
   assert.strictEqual(sanitize({ somethingNew: 7 }, cur).somethingNew, 7);
 });

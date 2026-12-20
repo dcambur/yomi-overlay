@@ -195,7 +195,7 @@ test('a child that ignores SIGTERM is escalated to SIGKILL', async () => {
 });
 
 test('two restarts inside the kill window leave exactly one live child', async () => {
-  // Double-clicking "Watch this window" is two restart()s while the first child
+  // Double-clicking "Read from this" is two restart()s while the first child
   // ignores SIGTERM: no third child may be spawned and orphaned.
   const { child, lines } = stub('ignore-sigterm');
   child.start();

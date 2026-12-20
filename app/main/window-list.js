@@ -41,19 +41,22 @@ async function iconOf(path) {
   return icons.get(path);
 }
 
-// One entry per app, for setup. Following an app survives closing the book;
-// pinning a window does not, so that stays in Settings.
+// One entry per app, for setup and Settings. Following an app survives closing
+// the book, which pinning one window would not.
 async function listApps() {
+  const shown = new Set();
   const byApp = new Map();
   for (const w of await listWindows()) {
     // Only apps with a Dock tile: loginwindow and menu-bar tools have windows too.
     if (w.regular === false) continue;
     const key = w.bundle || w.app, had = byApp.get(key);
+    if (w.onScreen) shown.add(key);
     const named = had && !had.title && w.title && w.onScreen === had.onScreen;
     if (!had || named) byApp.set(key, w);
   }
   return Promise.all([...byApp.values()].map(async (w) => ({
     bundle: w.bundle || null, app: w.app, title: w.title, icon: await iconOf(w.path),
+    onScreen: shown.has(w.bundle || w.app),
   })));
 }
 

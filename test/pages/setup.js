@@ -390,7 +390,8 @@ async function run() {
       const body = document.querySelector('.body');
       return { foot: box('.foot'), stage: box('.stage'), high: innerHeight,
                scrolls: body.scrollHeight > body.clientHeight + 200,
-               subs: document.querySelectorAll('.pick small').length }; })()`);
+               subs: document.querySelectorAll('.pick:not([data-app=front]) small')
+                 .length }; })()`);
     assert.ok(at.foot <= at.high && at.stage <= at.high, JSON.stringify(at));
     assert.ok(at.scrolls, 'the list does not scroll');
     assert.strictEqual(at.subs, 0, "an app's name is said twice");
