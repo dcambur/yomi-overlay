@@ -37,7 +37,9 @@
 
   const have = (label) => main.dictionaries.includes(label);
   const extras = () => main.catalogue.filter((c) => c.id !== 'jitendex');
-  const haveExtras = () => extras().every((c) => have(c.label));
+  // Stroke order comes with Extras. Missing from the state, it is not asked for.
+  const strokesMissing = () => !!main.strokes && !main.strokes.installed;
+  const haveExtras = () => extras().every((c) => have(c.label)) && !strokesMissing();
   const haveAny = () => main.dictionaries.length > 0;
   const own = () =>
     main.dictionaries.filter((d) => !main.catalogue.some((c) => c.label === d));
@@ -141,8 +143,9 @@
       const mine = own();
       const base = { id: 'base', title: 'Jitendex', sub: 'Japanese to English',
                      mb: size(main.catalogue.slice(0, 1)) };
-      const more = { id: 'extra', title: 'Extras', sub: 'Names, kanji and word frequency',
-                     mb: size(extras()) };
+      const more = { id: 'extra', title: 'Extras',
+                     sub: 'Names, kanji, stroke order and word frequency',
+                     mb: size(extras()) + (strokesMissing() ? main.strokes.mb : 0) };
       const get = wanted();
       const mb = [base, more].reduce((sum, d) => sum + (get.includes(d.id) ? d.mb : 0), 0);
       const started = [JOB.base, JOB.extra, 'import'].some((name) => busy(job(name)));

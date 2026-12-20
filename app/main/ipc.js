@@ -217,32 +217,41 @@ function register({ overlayWindow, ocrChild, eventsChild, tray, anki }) {
   });
 
   /** Several catalogue entries as one job: one progress bar, one index build. */
-  const fetchDictionaries = (job, ids) => enqueue(job, async (report) => {
-    const mb = (id) => dictionaries.CATALOGUE.find((c) => c.id === id).mb;
-    const total = ids.reduce((sum, id) => sum + mb(id), 0);
-    let before = 0, added = false, failure = null;
-    report({ phase: 'downloading', got: 0, total });
-    try {
-      // Trying again keeps what a download that failed half-way had finished.
-      const have = new Set(dictionaries.catalogue().filter((c) => c.installed)
-        .map((c) => c.id));
-      for (const id of ids) {
-        const progress = (p) => report({
-          phase: 'downloading', total,
-          got: before + mb(id) * (p.total ? p.got / p.total : 0),
-        });
-        if (!have.has(id)) { await dictionaries.download(id, progress); added = true; }
-        before += mb(id);
-      }
-    } catch (e) { failure = e; }
-    // Index whatever did arrive, as an import does.
-    try {
-      if (added || !failure) await rebuildAndReopen(job, report);
-    } catch (e) { failure = failure || e; }
-    if (!failure) return;
-    logf(`[dict] ${job} failed: ${failure.message}`);
-    report({ phase: 'error', message: failure.message });
-  });
+  // Setup's Extras also brings stroke order, which is a file of its own, not a dictionary.
+  const fetchDictionaries = (job, ids, { withStrokes = false } = {}) =>
+    enqueue(job, async (report) => {
+      const mb = (id) => dictionaries.CATALOGUE.find((c) => c.id === id).mb;
+      const strokesWanted = withStrokes && !strokes.available();
+      const total = ids.reduce((sum, id) => sum + mb(id), 0) + (strokesWanted ? strokes.MB : 0);
+      let before = 0, added = false, failure = null;
+      report({ phase: 'downloading', got: 0, total });
+      try {
+        // Trying again keeps what a download that failed half-way had finished.
+        const have = new Set(dictionaries.catalogue().filter((c) => c.installed)
+          .map((c) => c.id));
+        for (const id of ids) {
+          const progress = (p) => report({
+            phase: 'downloading', total,
+            got: before + mb(id) * (p.total ? p.got / p.total : 0),
+          });
+          if (!have.has(id)) { await dictionaries.download(id, progress); added = true; }
+          before += mb(id);
+        }
+        if (strokesWanted) {
+          await strokes.download((p) => report({
+            phase: 'downloading', total,
+            got: before + strokes.MB * (p.total ? p.got / p.total : 0),
+          }));
+        }
+      } catch (e) { failure = e; }
+      // Index whatever did arrive, as an import does.
+      try {
+        if (added || !failure) await rebuildAndReopen(job, report);
+      } catch (e) { failure = failure || e; }
+      if (!failure) return;
+      logf(`[dict] ${job} failed: ${failure.message}`);
+      report({ phase: 'error', message: failure.message });
+    });
   registerSetup({ anki, jobs, fetchDictionaries });
 
   // Stroke order is not a dictionary: no index, so only its own file changes.

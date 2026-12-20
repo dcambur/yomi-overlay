@@ -342,12 +342,16 @@ function dictionaryRow(entry, shown) {
   return el;
 }
 
+function heading(host, title) {
+  const head = document.createElement('p');
+  head.className = 'hint group-head';
+  head.textContent = title;
+  host.appendChild(head);
+}
+
 function group(host, title, rows, shown) {
   if (!rows.length) return;
-  const h = document.createElement('p');
-  h.className = 'hint group-head';
-  h.textContent = title;
-  host.appendChild(h);
+  heading(host, title);
   for (const r of rows) host.appendChild(dictionaryRow(r, shown));
 }
 
@@ -383,7 +387,13 @@ function renderDictionaries() {
   const shown = installed.filter((r) => priority(r.label) < Number.MAX_SAFE_INTEGER)
     .map((r) => r.label);
 
+  // Stroke order sits in whichever list it belongs to, after the dictionaries.
+  const strokesHere = !!strokesInfo && strokesInfo.installed;
   group(mine, 'Installed', installed, shown);
+  if (strokesHere) {
+    if (!installed.length) heading(mine, 'Installed');
+    mine.appendChild(strokesRow(strokesInfo));
+  }
   if (!installed.length) {
     const empty = document.createElement('p');
     empty.className = 'hint';
@@ -391,11 +401,9 @@ function renderDictionaries() {
     mine.appendChild(empty);
   }
   group(more, 'Free to download', available, shown);
-  if (strokesInfo) {
-    const heading = document.createElement('p');
-    heading.className = 'hint group-head';
-    heading.textContent = 'Extras';
-    more.append(heading, strokesRow(strokesInfo));
+  if (strokesInfo && !strokesHere) {
+    if (!available.length) heading(more, 'Free to download');
+    more.appendChild(strokesRow(strokesInfo));
   }
 }
 

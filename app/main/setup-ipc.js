@@ -5,6 +5,7 @@ const { app, ipcMain, shell } = require('electron');
 const { OCR_BIN } = require('../paths.js');
 const cfg = require('./config.js');
 const dictionaries = require('./dictionaries.js');
+const strokes = require('./strokes.js');
 const { createAnkiApp } = require('./anki-app.js');
 const permissions = require('./permissions.js');
 const { closeSetup, sendSetup } = require('./setup-window.js');
@@ -27,6 +28,7 @@ function registerSetup({ anki, jobs, fetchDictionaries }) {
       target: cfg.targetChosen() ? conf.target : null,
       dictionaries: conf.dictionaries.map((d) => d.name),
       catalogue: dictionaries.CATALOGUE.map(({ id, label, mb }) => ({ id, label, mb })),
+      strokes: { installed: strokes.available(), mb: strokes.MB },
       jobs: Object.fromEntries(jobs),
       anki: { enabled: conf.anki.enabled, deck: conf.anki.deck },
       images: conf.images,
@@ -45,7 +47,7 @@ function registerSetup({ anki, jobs, fetchDictionaries }) {
     const first = ids.filter((id) => id === 'jitendex');
     const rest = ids.filter((id) => id !== 'jitendex');
     if (first.length) fetchDictionaries('Jitendex', first);
-    if (rest.length) fetchDictionaries('Extras', rest);
+    if (rest.length) fetchDictionaries('Extras', rest, { withStrokes: true });
     return { ok: true };
   });
 

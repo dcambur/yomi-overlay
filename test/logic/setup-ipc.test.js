@@ -83,3 +83,27 @@ test('extras that stop half-way: what did arrive can be looked up', async () => 
   assert.deepStrictEqual((await ask('setup:state')).dictionaries, ['Names']);
   clean();
 });
+
+test('Extras brings stroke order too, counted in its size and its bar', async () => {
+  const strokes = main('strokes.js');
+  const real = { download: strokes.download, available: strokes.available };
+  let fetched = 0;
+  strokes.available = () => fetched > 0;
+  strokes.download = async (progress) => {
+    progress({ got: 1, total: 1 });
+    fetched++;
+    return 1;
+  };
+  try {
+    downloads();
+    const before = await ask('setup:state');
+    assert.deepStrictEqual(before.strokes, { installed: false, mb: strokes.MB });
+    ask('setup:dictionaries', ['jmnedict']);
+    await until('stroke order', async () => (await ask('setup:state')).strokes.installed);
+    assert.strictEqual(fetched, 1, 'downloaded once');
+    ask('setup:dictionaries', ['jitendex']);
+    const named = async (label) => (await ask('setup:state')).dictionaries.includes(label);
+    await until('Jitendex', () => named('Jitendex'));
+    assert.strictEqual(fetched, 1, 'Jitendex alone does not bring it');
+  } finally { Object.assign(strokes, real); clean(); }
+});
