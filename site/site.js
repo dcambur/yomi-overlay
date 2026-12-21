@@ -177,15 +177,8 @@
 
   })();
 
-  // Lookups on the hero page: the popup opens beside the word, like the app's.
-  const dictEl = document.getElementById('dict');
-  const reader = document.querySelector('.reader--hero');
-  const pop = document.getElementById('pop');
-  if (dictEl && reader && pop) {
-    const dict = JSON.parse(dictEl.textContent);
-    const narrow = matchMedia('(max-width: 40rem)');
-    let current = reader.querySelector('.w.is-on');
-
+  // The app's word card, shared with setup.js and kanji.js.
+  window.yomiCard = (() => {
     const el = (tag, cls, text, lang) => {
       const n = document.createElement(tag);
       if (cls) n.className = cls;
@@ -195,28 +188,48 @@
     };
 
     // Same shape as app/renderer/popup.js: a card, its headword line, the route, one entry.
-    function fill(e) {
-      const card = el('div', 'word');
-      const hd = el('div', 'hd');
-      hd.append(el('span', 'term', e.hw, 'ja'));
-      if (e.rd) hd.append(el('span', 'pitch', e.rd, 'ja'));
-      card.append(hd);
-      if (e.from) {
-        const r = el('div', 'route');
-        const arr = el('span', 'arr', '\u2192');
-        arr.setAttribute('aria-hidden', 'true');
-        r.append(el('span', 'ja', e.from, 'ja'), arr, el('span', 'ja', e.hw, 'ja'), el('span', 'steps', `\u2039${e.steps}\u203a`));
-        card.append(r);
+    function card(entry, inAnki) {
+      const box = el('div', 'word');
+      const head = el('div', 'hd');
+      head.append(el('span', 'term', entry.hw, 'ja'));
+      if (entry.rd) head.append(el('span', 'pitch', entry.rd, 'ja'));
+      if (inAnki) {
+        const chips = el('span', 'chips');
+        const mark = el('span', 'anki');
+        mark.append(el('span', 'anki-box'));
+        mark.setAttribute('role', 'img');
+        mark.setAttribute('aria-label', 'in Anki');
+        chips.append(mark);
+        head.append(chips);
       }
-      const ent = el('div', 'ent bi');
-      const ehd = el('div', 'ent-hd');
-      ehd.append(el('span', 'src bi', 'Jitendex'));
-      const ul = el('ul', 'gl');
-      e.gl.forEach((g) => ul.append(el('li', '', g)));
-      ent.append(ehd, ul);
-      card.append(ent);
-      pop.replaceChildren(card);
+      box.append(head);
+      if (entry.from) {
+        const route = el('div', 'route');
+        const arrow = el('span', 'arr', '\u2192');
+        arrow.setAttribute('aria-hidden', 'true');
+        route.append(el('span', 'ja', entry.from, 'ja'), arrow, el('span', 'ja', entry.hw, 'ja'), el('span', 'steps', `\u2039${entry.steps}\u203a`));
+        box.append(route);
+      }
+      const body = el('div', 'ent bi');
+      const source = el('div', 'ent-hd');
+      source.append(el('span', 'src bi', 'Jitendex'));
+      const glosses = el('ul', 'gl');
+      entry.gl.forEach((gloss) => glosses.append(el('li', '', gloss)));
+      body.append(source, glosses);
+      box.append(body);
+      return box;
     }
+    return { el, card };
+  })();
+
+  // Lookups on the hero page: the popup opens beside the word, like the app's.
+  const dictEl = document.getElementById('dict');
+  const reader = document.querySelector('.reader--hero');
+  const pop = document.getElementById('pop');
+  if (dictEl && reader && pop) {
+    const dict = JSON.parse(dictEl.textContent);
+    const narrow = matchMedia('(max-width: 40rem)');
+    let current = reader.querySelector('.w.is-on');
 
     function place(word) {
       if (narrow.matches) { pop.style.transform = ''; return; }
@@ -241,7 +254,7 @@
       current = word;
       word.classList.add('is-on');
       pop.classList.add('is-swapping');
-      fill(e);
+      pop.replaceChildren(window.yomiCard.card(e));
       place(word);
       requestAnimationFrame(() => pop.classList.remove('is-swapping'));
     }
@@ -255,7 +268,22 @@
       });
     });
 
-    const replace = () => current && place(current);
+    // On a phone the popup sits under the page: hold room for the tallest entry.
+    function reserve() {
+      reader.style.minHeight = '';
+      if (!narrow.matches) return;
+      const shown = pop.offsetHeight;
+      const rest = reader.offsetHeight - shown;
+      const card = pop.firstElementChild;
+      const heights = Object.values(dict).map((entry) => {
+        pop.replaceChildren(window.yomiCard.card(entry));
+        return pop.offsetHeight;
+      });
+      pop.replaceChildren(card);
+      reader.style.minHeight = `${rest + Math.max(...heights) + 1}px`;
+    }
+
+    const replace = () => { reserve(); if (current) place(current); };
     (document.fonts ? document.fonts.ready : Promise.resolve()).then(replace);
     window.addEventListener('resize', replace);
     narrow.addEventListener('change', replace);
@@ -328,7 +356,8 @@
         const on = t === tab;
         t.setAttribute('aria-selected', String(on));
         t.tabIndex = on ? 0 : -1;
-        document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
+        // Kept in place unseen, so the panel is as tall as the taller of the two.
+        document.getElementById(t.getAttribute('aria-controls')).classList.toggle('is-off', !on);
       });
       current = tab;
       move(tab);

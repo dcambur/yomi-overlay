@@ -24,6 +24,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500&display=swap">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+JP:wght@400;600&display=swap&text=%E5%90%BE%E8%BC%A9%E3%82%8F%E3%81%8C%E3%81%AF%E3%81%84%E7%8C%AB%E3%81%A7%E3%81%82%E3%82%8B%E3%80%82%E5%90%8D%E5%89%8D%E3%81%BE%E3%81%A0%E7%84%A1%E3%81%A9%E3%81%93%E7%94%9F%E3%82%8C%E3%81%9F%E3%81%8B%E3%81%A8%E3%82%93%E8%A6%8B%E5%BD%93%E3%81%91%E3%81%86%E3%81%A4%E3%81%AC%E4%BD%95%E3%82%82%E8%96%84%E6%9A%97%E3%81%99%E3%81%90%E3%82%89%E3%81%98%E3%82%81%E3%81%97%E6%89%80%E3%83%8B%E3%83%A3%E3%83%BC%E6%B3%A3%E3%81%A6%E4%BA%8B%E8%A8%98%E6%86%B6%E3%81%8D%E3%81%8A%E3%81%8F%E5%A7%8B%E4%BA%BA%E9%96%93%E3%81%AB%E3%81%92%E3%81%AE%E3%82%92%E3%81%AA%E8%AA%AD%E4%B8%89%E7%9C%81%E5%A0%82%E6%98%8E%E9%8F%A1%E3%81%AD%E3%81%88%E3%82%8D%E3%81%BF">
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="setup.css">
   <script>document.documentElement.classList.add('js');</script>
   <script type="application/ld+json">
   {
@@ -49,8 +50,10 @@
     <a class="brand" href="#top"><img src="icon-64.png" alt="" width="28" height="28">Yomi Overlay</a>
     <ul class="nav-links">
       <li><a href="#how">How it reads</a></li>
-      <li><a href="#anki">Anki</a></li>
       <li><a href="#dictionaries">Dictionaries</a></li>
+      <li><a href="#kanji">Kanji</a></li>
+      <li><a href="#anki">Anki</a></li>
+      <li><a href="#setup">Setup</a></li>
       <li><a href="https://github.com/dcambur/yomi-overlay">Source</a></li>
     </ul>
     <a class="btn btn--sm" href="#install">Download</a>
@@ -90,30 +93,6 @@
     </header>
 
     <div class="sheet">
-      <section class="how" id="how" aria-labelledby="how-h">
-        <div class="container">
-          <div>
-            <div class="head">
-              <h2 id="how-h">It reads the screen, so locked books work too.</h2>
-            </div>
-            <ol class="stages">
-              <li class="stage" data-step="1">
-                <h3>Pick a window</h3>
-                <p>Choose it in Settings, which opens from 読 in the menu bar. The app captures what’s on screen and never opens the book file.</p>
-              </li>
-              <li class="stage" data-step="2">
-                <h3>Find the text</h3>
-                <p>Apple’s Vision and Live Text read the capture, across or down the page. Furigana is removed first, so it doesn’t get mixed into the line.</p>
-              </li>
-              <li class="stage" data-step="3">
-                <h3>Point at a word</h3>
-                <p>An invisible copy of the text sits on top of the real one. Hold Shift, point at a word, and its entry pops up.</p>
-              </li>
-            </ol>
-          </div>
-        </div>
-      </section>
-
       <section class="where" id="where" aria-labelledby="where-h">
         <div class="container split">
           <div class="head">
@@ -129,11 +108,68 @@
         </div>
       </section>
 
+      <section class="how" id="how" aria-labelledby="how-h">
+        <div class="container">
+          <div>
+            <div class="head">
+              <h2 id="how-h">It reads the screen, so locked books work too.</h2>
+            </div>
+            <ol class="stages">
+              <li class="stage" data-step="1">
+                <h3>Pick a window</h3>
+                <p>Or let the app follow whichever window is in front. It captures what’s on screen and never opens the book file.</p>
+              </li>
+              <li class="stage" data-step="2">
+                <h3>Find the text</h3>
+                <p>Apple’s Vision and Live Text read the capture, across or down the page. Furigana is removed first, so it doesn’t get mixed into the line.</p>
+              </li>
+              <li class="stage" data-step="3">
+                <h3>Point at a word</h3>
+                <p>An invisible copy of the text sits on top of the real one. Hold Shift, point at a word, and its entry pops up.</p>
+              </li>
+            </ol>
+          </div>
+        </div>
+      </section>
+
+      <section class="dicts" id="dictionaries" aria-labelledby="dicts-h">
+        <div class="container split">
+          <div class="head">
+            <h2 id="dicts-h">The free dictionaries are a click away.</h2>
+            <p class="lead">Each one downloads from Settings, and you choose their order. You can also import dictionaries you own.</p>
+          </div>
+          <table>
+            <thead><tr><th scope="col">Dictionary</th><th scope="col">What it adds</th></tr></thead>
+            <tbody>
+              <tr><td class="name">Jitendex</td><td>Japanese to English definitions</td></tr>
+              <tr><td class="name">JMnedict</td><td>Names of people, places and organisations</td></tr>
+              <tr><td class="name">KANJIDIC</td><td>Readings and meanings for single kanji</td></tr>
+              <tr><td class="name">KanjiVG</td><td>Stroke order</td></tr>
+              <tr><td class="name">JPDB, BCCWJ</td><td>How common a word is</td></tr>
+              <tr><td class="name">Your own</td><td>Any Yomitan zip, such as <span lang="ja">三省堂</span> or <span lang="ja">明鏡</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="kanji" id="kanji" aria-labelledby="kanji-h">
+        <div class="container split">
+          <figure class="kanji-fig">
+            <div class="panel" id="kanji-panel"><div class="pop pop--card" id="kanji-pop" role="region" aria-label="Kanji card"></div></div>
+            <figcaption>Try it: click a kanji, or ‹ to go back.</figcaption>
+          </figure>
+          <div class="head">
+            <h2 id="kanji-h">Click a kanji to see how it’s written.</h2>
+            <p class="lead">Its readings, meanings and stroke order open in the same popup.</p>
+          </div>
+        </div>
+      </section>
+
       <section class="anki" id="anki" aria-labelledby="anki-h">
         <div class="container split">
           <div class="head">
             <h2 id="anki-h">Turn any word into an Anki card.</h2>
-            <p class="lead">Install AnkiConnect and the Lapis note type, pick a deck in Settings, and one click adds the word, its sentence and a picture of the page.</p>
+            <p class="lead">Setup installs what Anki needs. After that, one click adds the word, its sentence and a picture of the page.</p>
           </div>
           <div class="panel">
             <div class="tabs" role="tablist" aria-label="Where the card shows">
@@ -166,22 +202,35 @@
         </div>
       </section>
 
-      <section class="dicts" id="dictionaries" aria-labelledby="dicts-h">
-        <div class="container split">
+      <section class="setup" id="setup" aria-labelledby="setup-h">
+        <div class="container">
           <div class="head">
-            <h2 id="dicts-h">The free dictionaries are a click away.</h2>
-            <p class="lead">Each one downloads from Settings. You can also import dictionaries you own.</p>
+            <h2 id="setup-h">Setup takes five steps. Try them here.</h2>
           </div>
-          <table>
-            <thead><tr><th scope="col">Dictionary</th><th scope="col">What it adds</th></tr></thead>
-            <tbody>
-              <tr><td class="name">Jitendex</td><td>Japanese to English definitions</td></tr>
-              <tr><td class="name">JMnedict</td><td>Names of people, places and organisations</td></tr>
-              <tr><td class="name">KANJIDIC</td><td>Readings and meanings for single kanji</td></tr>
-              <tr><td class="name">JPDB, BCCWJ</td><td>How common a word is</td></tr>
-              <tr><td class="name">Your own</td><td>Any Yomitan zip, such as <span lang="ja">三省堂</span> or <span lang="ja">明鏡</span></td></tr>
-            </tbody>
-          </table>
+          <div class="setup-grid">
+            <ol class="setup-steps">
+              <li><button type="button" class="setup-link" aria-current="step"><b>Allow access</b><span><span>Lets the app see the window you read in.</span></span></button></li>
+              <li><button type="button" class="setup-link"><b>Add a dictionary</b><span><span>Download free ones, or use your own.</span></span></button></li>
+              <li><button type="button" class="setup-link"><b>Choose a window</b><span><span>Pick an app, or whatever is in front.</span></span></button></li>
+              <li><button type="button" class="setup-link"><b>Save words to Anki</b><span><span>Optional. Downloads Anki too, if needed.</span></span></button></li>
+              <li><button type="button" class="setup-link"><b>Look up a word</b><span><span>Hold Shift, point, and start reading.</span></span></button></li>
+            </ol>
+            <div class="sw" id="setup-demo" role="group" aria-label="The Setup window, to try">
+              <div class="sw-lights" aria-hidden="true"><i></i><i></i><i></i></div>
+              <div class="sw-main">
+                <div class="sw-stage" data-lit="false">
+                  <div class="page sw-page" lang="ja">
+                    <p><span data-word="wagahai" tabindex="-1" role="button"><ruby><span data-g>吾輩</span><rt>わがはい</rt></ruby></span><span data-g>は</span><span data-word="neko" tabindex="-1" role="button" data-g>猫</span><span data-g>である。</span><span data-word="namae" tabindex="-1" role="button" data-g>名前</span><span data-g>はまだ</span><span data-word="nai" tabindex="-1" role="button" data-g>無い</span><span data-g>。</span></p>
+                    <p><span data-g>どこで</span><span data-word="umareta" tabindex="-1" role="button" data-g>生まれた</span><span data-g>かとんと</span><span data-word="kentou" tabindex="-1" role="button"><ruby><span data-g>見当</span><rt>けんとう</rt></ruby></span><span data-g>がつかぬ。</span></p>
+                  </div>
+                  <div class="sw-shade"></div>
+                  <div class="sw-key" aria-hidden="true">⇧ shift</div>
+                  <div class="pop sw-pop" hidden></div>
+                </div>
+                <div class="sw-step"></div>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
     </div>
@@ -190,11 +239,7 @@
       <div class="container split">
         <div>
           <h2 id="install-h">Install it</h2>
-          <ol class="steps-list">
-            <li>Open the DMG, drag the app to Applications and open it from there.</li>
-            <li>Turn on Screen Recording when it asks.</li>
-            <li>Add a dictionary and pick the window you read in.</li>
-          </ol>
+          <p class="lead">Open the DMG, drag the app to Applications and open it from there. Setup does the rest.</p>
           <div class="get">
             <a class="btn btn--primary btn--lg" data-download href="https://github.com/dcambur/yomi-overlay/releases/latest">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
@@ -204,7 +249,7 @@
           </div>
           <div class="build" id="build">
             <h3>Build it yourself</h3>
-            <p class="get-meta">You’ll need the Xcode command line tools, Node and Python 3.</p>
+            <p class="get-meta">You’ll need the Xcode command line tools, CMake, Node and Python 3.</p>
             <div class="code">
               <pre><code id="src-cmd">git clone https://github.com/dcambur/yomi-overlay.git
 cd yomi-overlay &amp;&amp; ./setup.sh</code></pre>
@@ -221,8 +266,7 @@ cd yomi-overlay &amp;&amp; ./setup.sh</code></pre>
           <ul class="menu" aria-label="The app’s menu">
             <li class="dim">Reading Kindle</li>
             <li class="sep" aria-hidden="true"></li>
-            <li class="dim">Target: Kindle</li>
-            <li class="dim">Dictionaries: 5 enabled</li>
+            <li>Read from<span aria-hidden="true">›</span></li>
             <li class="sep" aria-hidden="true"></li>
             <li class="on">Settings…<kbd>⌥⌘S</kbd></li>
             <li>Restart capture</li>
@@ -245,11 +289,14 @@ cd yomi-overlay &amp;&amp; ./setup.sh</code></pre>
         <li><a class="link" href="https://github.com/dcambur/yomi-overlay#readme">Documentation</a></li>
         <li><a class="link" href="https://github.com/dcambur/yomi-overlay/issues">Report a problem</a></li>
       </ul>
-      <p class="fine">GPL-3.0 licensed. Not affiliated with Amazon, BOOK☆WALKER or Yomitan. Sample text: <span lang="ja">吾輩は猫である</span>, Natsume Sōseki (1905), public domain.</p>
+      <p class="fine">GPL-3.0 licensed. Not affiliated with Amazon, BOOK☆WALKER or Yomitan. Sample text: <span lang="ja">吾輩は猫である</span>, Natsume Sōseki (1905), public domain. Kanji data: KANJIDIC by EDRDG and KanjiVG by Ulrich Apel, CC BY-SA.</p>
     </div>
   </footer>
 
   <script type="application/json" id="dict">{"wagahai":{"hw":"吾輩","rd":"わがはい","gl":["I; me (archaic, self-important)"]},"neko":{"hw":"猫","rd":"ねこ","gl":["cat"]},"namae":{"hw":"名前","rd":"なまえ","gl":["name; full name","given name; first name"]},"nai":{"hw":"無い","rd":"ない","gl":["nonexistent; not being there","lacking; without"]},"umareru":{"hw":"生れる","rd":"うまれる","from":"生れた","steps":"Plain Past","gl":["to be born"]},"kentou":{"hw":"見当","rd":"けんとう","gl":["guess; estimate; idea","direction; aim"]},"usugurai":{"hw":"薄暗い","rd":"うすぐらい","gl":["dim; gloomy; dusky"]},"jimejime":{"hw":"じめじめ","rd":"","gl":["damp; humid; soggy","gloomy (of a mood)"]},"tokoro":{"hw":"所","rd":"ところ","gl":["place; spot","point; aspect"]},"naku":{"hw":"泣く","rd":"なく","from":"泣いていた","steps":"て・で·ている・でいる·Plain Past","gl":["to cry; to weep; to sob"]},"kioku":{"hw":"記憶","rd":"きおく","gl":["memory; recollection; remembrance"]},"hajimete":{"hw":"始めて","rd":"はじめて","gl":["for the first time"]},"ningen":{"hw":"人間","rd":"にんげん","gl":["human being; person"]},"miru":{"hw":"見る","rd":"みる","from":"見た","steps":"Plain Past","gl":["to see; to look; to watch"]}}</script>
+  <script type="application/json" id="kanji-data">{"名":{"tag":"jouyou","meanings":"name, noted, distinguished, reputation","on":["メイ","ミョウ"],"kun":["な","-な"],"stats":{"Strokes":"6","Grade":"1","JLPT":"4","Frequency":"177"},"paths":["M54.2,12.64c0.3,1.61-0.07,2.99-0.69,4.24c-3.49,7.13-13.28,19.29-25.96,27.54","M53.25,24.16c0.88,0.47,1.95,0.5,3.28,0.37c4.37-0.43,11.99-2.47,17.81-4.1c4.18-1.17,5.46,1.02,4.41,3.51C72.25,39.38,43.88,69.62,16,77.5","M43.62,40.88c3.62,2,8,6,9.68,9.58","M42,67.81c0.91,0.91,1.62,2.19,1.83,3.33c0.5,2.82,2.15,14.38,3.05,20.86c0.3,2.12,0.52,3.7,0.59,4.25","M44.53,69.52c10.82-1.38,32.39-4.4,38.01-4.53c2.76-0.06,4.08,1.63,3.25,4.64c-1.13,4.06-3.52,14.04-4.64,20.36","M47.99,93.99c7.26-0.61,19.65-1.61,29.54-2.37c2.19-0.17,4.24-0.28,6.04-0.31"]},"前":{"tag":"jouyou","meanings":"in front, before","on":["ゼン"],"kun":["まえ","-まえ"],"stats":{"Strokes":"9","Grade":"2","JLPT":"4","Frequency":"27"},"paths":["M33.5,14.5c3.34,2.07,8.64,8.5,9.48,11.72","M72.67,12c0.26,1.14,0.07,2.23-0.52,3.19c-2.12,3.41-6.02,8.65-8.6,11.31","M13.38,33.24c2.63,0.72,7.46,0.94,10.08,0.72c21.67-1.83,39.8-3.58,62.68-4.61c4.37-0.2,7.01,0.34,9.2,0.7","M24.65,45.46c1.1,1.29,1.63,2.92,1.63,4.17c0,3.05,0.1,28.65,0.08,40.62c0,3.23-0.03,5.46-0.1,6","M27.01,46.8c2.3-0.41,13.37-2.3,17.2-2.9c2.2-0.34,3.51,1.1,3.51,3.24c0,1.02-0.16,30.82-0.16,44.63c0,5.48-3.79,2.98-5.93,0.53","M27.65,60.01c5.72-0.76,13.63-1.81,18.59-2.32","M27.57,73.47c4.41-0.51,13.3-1.54,18.4-1.89","M62.27,47.58c1.2,1.2,1.76,2.67,1.76,4.58c0,8.93-0.01,15.1-0.09,18.59c-0.04,1.49-0.09,2.76-0.16,4.05","M78.85,39.25c1.26,1.26,2.01,2.88,2.01,5.02c0,14.56-0.01,42.91-0.01,47.87c0,8.62-5.96,1-7.46-0.25"]}}</script>
   <script src="site.js" defer></script>
+  <script src="kanji.js" defer></script>
+  <script src="setup.js" defer></script>
 </body>
 </html>
