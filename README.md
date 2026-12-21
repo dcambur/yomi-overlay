@@ -57,7 +57,7 @@ Known gaps: a word split across two lines can't be looked up whole, the highligh
 
 ## Building from source
 
-You need the Xcode command line tools (`xcode-select --install`), Node.js and Python 3.8 or later.
+You need the Xcode command line tools (`xcode-select --install`), CMake, Node.js and Python 3.8 or later.
 
 ```bash
 git clone https://github.com/dcambur/yomi-overlay.git
