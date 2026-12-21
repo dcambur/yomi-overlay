@@ -16,6 +16,7 @@ The app includes the following, each under its own license.
 | [kanji-processor](https://github.com/Lyroxide/kanji-processor) | Lyroxide, Yomitan Authors | MIT | `dict/vendor/hoshidicts/external/kanji-processor` |
 | [Electron](https://www.electronjs.org) | OpenJS Foundation | MIT | the app bundle |
 
-The full license texts are in each project's folder. Stroke order, an optional
+The full license texts are in each project's folder, and in the app under
+`Contents/Resources/licenses`. Stroke order, an optional
 download, is [KanjiVG](https://kanjivg.tagaini.net) by Ulrich Apel, CC BY-SA 3.0.
 The dictionaries have their own licenses and aren't part of this repository.
