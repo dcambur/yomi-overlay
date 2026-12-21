@@ -5,7 +5,7 @@
 //     YOMI_BOOK_PAGES=100         pages per orientation (default 100)
 //     YOMI_BOOK_WORDS=10          words pointed at per page (default 10)
 //     YOMI_BOOK_MODES=vertical,horizontal   (default: both)
-//     YOMI_BOOK_INDEX=path        the index to look up in (default: the app's)
+//     YOMI_BOOK_STORE=path        the lookup store to use (default: the app's)
 //
 // Reports and pictures of missed pages land in bin/test/book/<mode>/.
 
@@ -147,8 +147,10 @@ async function readBook(vertical, docs, overlay, lookups) {
       while ((await ov("document.querySelectorAll('.g').length")) !== glyphs) await sleep(10);
     })(), 5000, `page ${page.n}'s glyph layer`);
 
-    const all = page.truth.flatMap((l, li) =>
-      score.words(l, lookups.lookup).map((w) => ({ ...w, li })));
+    const all = [];
+    for (const [li, l] of page.truth.entries()) {
+      for (const w of await score.words(l, lookups.lookup)) all.push({ ...w, li });
+    }
     page.words = [];
     for (const w of score.spread(all, PER_PAGE)) {
       const tl = page.truth[w.li];
@@ -221,17 +223,17 @@ app.whenReady().then(async () => {
         fs.copyFileSync(path.join(USER_DIR, f), path.join(userDir, f));
       }
     }
-    const index = process.env.YOMI_BOOK_INDEX || path.join(USER_DIR, 'index.db');
+    const lookupStore = process.env.YOMI_BOOK_STORE || path.join(USER_DIR, 'lookup');
     process.env.YOMI_USER_DIR = userDir;
     const lookupModule = require(path.join(ROOT, 'app', 'main', 'lookup.js'));
-    check(fs.existsSync(index) && lookupModule.open(index),
-          `no dictionary index at ${index} (${DATA_DIR}) — build one first`);
+    check(lookupModule.open(lookupStore),
+          `no dictionaries at ${lookupStore} (${DATA_DIR}) — build them first`);
     const lookups = { asked: [], lookup: (g) => lookupModule.lookup(g, 12, null) };
 
     // The overlay page, as main runs it: the real preload, and main's side of
     // the channels a lookup uses, answered the way ipc.js answers them.
-    ipcMain.handle('lookup', (_e, g, hint) => {
-      const r = lookupModule.lookup(g, 12, hint ?? null);
+    ipcMain.handle('lookup', async (_e, g, hint) => {
+      const r = await lookupModule.lookup(g, 12, hint ?? null);
       lookups.asked.push({ g, r });
       return r;
     });

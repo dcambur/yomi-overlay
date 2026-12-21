@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <!-- Nothing inline, so the CSP needs no 'unsafe-inline'. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src data:">
 <title>Overlay Settings</title>
 <link rel="stylesheet" href="settings.css">
 </head>
@@ -21,7 +21,7 @@
   <main>
     <div class="panel on" id="p-window">
       <p class="hint">
-        Pick the app you read in, or expand it to pin one window.<br>
+        Pick the app you read in, or Active window to read whatever is in front.<br>
         <span class="legend live">●</span> on this Space
         &nbsp;<span class="legend away">●</span> hidden or on another Space
       </p>
@@ -59,17 +59,11 @@
 
     <div class="panel" id="p-anki">
       <p class="hint">
-        Click the card mark next to a word to add it to Anki as a
-        <b>Lapis</b> note. If the mark is filled, two clicks remove it.
+        The Anki button next to a word in the popup adds it as a <b>Lapis</b> note.
+        Once it's filled, two clicks remove the note.
       </p>
-      <label class="row"><span>Anki</span>
-        <input id="anki-on" type="checkbox">
-        <span class="unit">show the card marks in the popup</span>
-      </label>
       <div class="row"><span>Status</span>
-        <span class="dot" id="anki-dot"></span>
-        <span class="state" id="anki-state">not checked yet</span>
-        <span class="unit grow" id="anki-detail"></span>
+        <span class="state grow" id="anki-state">not checked yet</span>
         <button id="anki-refresh">Check again</button>
       </div>
       <!-- Shown only while Anki runs without Lapis. -->
@@ -80,27 +74,39 @@
         </span>
         <button id="anki-install" class="primary">Install Lapis</button>
       </div>
-      <p class="hint group-head">Deck for new notes</p>
-      <div class="tree" id="decklist"></div>
-      <p class="hint group-head">On the card</p>
-      <label class="row"><span>Tags</span>
-        <input id="anki-tags" type="text" spellcheck="false">
-        <span class="unit">separated by spaces</span>
+      <label class="row"><span>Add to Anki</span>
+        <input id="anki-on" type="checkbox">
+        <span class="unit">a button on each word in the popup</span>
       </label>
-      <label class="row"><span>Picture</span>
-        <input id="anki-picture" type="checkbox">
-        <span class="unit">the part of the page with the sentence</span>
-      </label>
+      <!-- Dimmed while the marks are off: nothing adds notes then. -->
+      <div id="anki-notes">
+        <p class="hint group-head">New notes</p>
+        <div class="row top"><span>Deck</span>
+          <div class="tree grow" id="decklist"></div>
+        </div>
+        <label class="row"><span>Tags</span>
+          <input id="anki-tags" type="text" spellcheck="false">
+          <span class="unit">separated by spaces</span>
+        </label>
+        <label class="row"><span>Picture</span>
+          <input id="anki-picture" type="checkbox">
+          <span class="unit">the part of the page with the sentence</span>
+        </label>
+      </div>
     </div>
 
     <div class="panel" id="p-dicts">
       <p class="hint">
         The popup shows dictionaries in this order. Uncheck one to hide it.
       </p>
-      <div id="dictlist"></div>
-      <div class="row gap">
-        <button id="import">Import a .zip you own…</button>
-        <span id="dictstatus" class="unit"></span>
+      <div id="dictlist">
+        <div id="dict-installed"></div>
+        <!-- Under the installed list: an import lands there. -->
+        <div class="dict-import">
+          <button id="import">Import a .zip you own…</button>
+          <span id="dictstatus" class="unit"></span>
+        </div>
+        <div id="dict-more"></div>
       </div>
     </div>
   </main>
@@ -109,7 +115,7 @@
     <span id="status"></span>
     <span class="grow"></span>
     <button id="close">Close</button>
-    <button id="save" class="primary">Watch this window</button>
+    <button id="save" class="primary">Read from this</button>
   </footer>
 
 <script src="settings.js"></script>

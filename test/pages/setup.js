@@ -345,6 +345,17 @@ async function run() {
     assert.ok(await p.enabled('Continue'), await p.text());
   });
 
+  await test('ticks they chose stay when their own is added', async () => {
+    const p = await open({ state: ON });
+    await p.js('document.querySelector(\'[data-check="extra"]\').click()');
+    await settle();
+    p.push({ job: 'import', phase: 'indexing', names: ['三省堂国語辞典'] });
+    await settle();
+    assert.strictEqual(await p.js('document.querySelector(\'[data-check="base"]\').checked'),
+                       true, 'Jitendex was unticked');
+    assert.ok(/Download 73 MB/.test(await p.text()), await p.text());
+  });
+
   await test('an app is picked and followed by name, its window not pinned', async () => {
     const p = await open({ state: READY });
     await waitFor('the apps', async () => /Game\.exe/.test(await p.text()));
@@ -379,7 +390,8 @@ async function run() {
       const body = document.querySelector('.body');
       return { foot: box('.foot'), stage: box('.stage'), high: innerHeight,
                scrolls: body.scrollHeight > body.clientHeight + 200,
-               subs: document.querySelectorAll('.pick small').length }; })()`);
+               subs: document.querySelectorAll('.pick:not([data-app=front]) small')
+                 .length }; })()`);
     assert.ok(at.foot <= at.high && at.stage <= at.high, JSON.stringify(at));
     assert.ok(at.scrolls, 'the list does not scroll');
     assert.strictEqual(at.subs, 0, "an app's name is said twice");

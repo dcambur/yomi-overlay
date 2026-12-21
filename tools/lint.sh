@@ -72,11 +72,11 @@ if run shell; then
   syntax_ok=1
   while IFS= read -r f; do
     bash -n "$f" || syntax_ok=0
-  done < <(find . -name '*.sh' -not -path '*/node_modules/*')
+  done < <(find . -name '*.sh' -not -path '*/node_modules/*' -not -path './dict/vendor/*')
   if [ "$syntax_ok" = 1 ]; then ok "bash -n"; else fail "bash -n"; fi
   if command -v shellcheck >/dev/null 2>&1; then
     # -exec, not $(find), so paths with spaces do not split.
-    if find . -name '*.sh' -not -path '*/node_modules/*' \
+    if find . -name '*.sh' -not -path '*/node_modules/*' -not -path './dict/vendor/*' \
          -exec shellcheck -S warning {} +; then
       ok "shellcheck"
     else

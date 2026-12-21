@@ -4,12 +4,11 @@
 const fs = require('fs');
 const path = require('path');
 
-const { ASSET_DIR, USER_DIR } = require('../paths.js');
+const { USER_DIR } = require('../paths.js');
+const strokes = require('./strokes.js');
 const CONFIG_PATH = path.join(USER_DIR, 'config.json');
-// Must match lookup.js, which prefers the user's own index over the bundled one.
-const USER_MANIFEST = path.join(USER_DIR, 'dictionaries.json');
-const MANIFEST_PATH = fs.existsSync(USER_MANIFEST)
-  ? USER_MANIFEST : path.join(ASSET_DIR, 'dictionaries.json');
+// The built dictionaries' labels, in build order, written by the store build.
+const MANIFEST_PATH = path.join(USER_DIR, 'dictionaries.json');
 
 // mode 'hold' is modifier + point; 'hover' looks up after dwelling on a glyph.
 const DEFAULT_TRIGGER = { modifier: 'shift', mode: 'hold', hoverDelayMs: 250 };
@@ -32,17 +31,20 @@ const DEFAULTS = {
   voting: { passes: 3, everyN: 2 },
   images: true,
   anki: DEFAULT_ANKI,
+  // Apps read from before, newest first, for the menu's Read from list.
+  recentTargets: [],
 };
+const MAX_RECENT = 5;
 
 let cached = null;
 // config.json as written, without DEFAULTS, so a later default change still
 // reaches this install.
 let chosen = {};
 
-/** The dictionaries in index.db, in build order, from the builder's manifest. */
+/** The built dictionaries, in build order, from the builder's labels file. */
 function knownDictionaries() {
   try {
-    const list = JSON.parse(fs.readFileSync(manifestPath(), 'utf8'));
+    const list = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf8'));
     const names = Array.isArray(list)
       ? list.filter(n => typeof n === 'string' && n.trim())
       : [];
@@ -52,6 +54,16 @@ function knownDictionaries() {
   // every dictionary was removed.
   return null;
 }
+
+/** Stroke order is listed while its download is on disk, as the last entry when new. */
+function withStrokes(list) {
+  const others = list.filter((d) => d.name !== strokes.LABEL);
+  if (!strokes.available()) return others;
+  return others.length < list.length ? list : [...list, { name: strokes.LABEL, enabled: true }];
+}
+
+/** Whether a listed name is a dictionary, not the stroke order listed with them. */
+const isDictionary = (name) => name !== strokes.LABEL;
 
 function load() {
   if (cached) return cached;
@@ -65,13 +77,13 @@ function load() {
     if (known === null) {
       merged = [...saved];
     } else {
-      const inIndex = new Set(known.map(d => d.name));
+      const inIndex = new Set([...known.map(d => d.name), strokes.LABEL]);
       const have = new Set(saved.map(d => d.name));
       merged = saved.filter(d => inIndex.has(d.name));
       for (const d of known) if (!have.has(d.name)) merged.push({ ...d });
     }
     // Older configs may lack these keys entirely.
-    cached = { ...DEFAULTS, ...raw, dictionaries: merged,
+    cached = { ...DEFAULTS, ...raw, dictionaries: withStrokes(merged),
                trigger: { ...DEFAULT_TRIGGER, ...(raw.trigger || {}) },
                anki: { ...DEFAULT_ANKI, ...(raw.anki || {}) } };
   } catch (e) {
@@ -85,7 +97,8 @@ function load() {
       } catch { /* unreadable altogether: nothing to keep */ }
     }
     chosen = {};
-    cached = { ...JSON.parse(JSON.stringify(DEFAULTS)), dictionaries: known || [] };
+    cached = { ...JSON.parse(JSON.stringify(DEFAULTS)),
+               dictionaries: withStrokes(known || []) };
   }
   return cached;
 }
@@ -107,6 +120,8 @@ function sanitize(next, current) {
     if (typeof t.bundle !== 'string' || !t.bundle) t.bundle = null;
     if (typeof t.app !== 'string' || !t.app) t.app = null;
     t.windowId = Number.isInteger(t.windowId) && t.windowId > 0 ? t.windowId : null;
+    if (t.front === true) Object.assign(t, { bundle: null, app: null, windowId: null });
+    else delete t.front;
     if (typeof t.label !== 'string') t.label = t.bundle || t.app || 'not set';
     out.target = t;
   }
@@ -148,9 +163,27 @@ function sanitize(next, current) {
   return out;
 }
 
+/** The app a target belongs to; a pinned window's label is "App — title". */
+function appOf(target) {
+  const label = String(target.label || '').split(' — ')[0] || target.bundle || target.app;
+  const front = target.front ? { front: true } : {};
+  return { bundle: target.bundle, app: target.app, windowId: null, label, ...front };
+}
+
+/** What makes two targets the same: following the front window is one of its own. */
+const targetKey = (target) => (target.front ? ':front' : target.bundle || target.app);
+const sameApp = (a, b) => targetKey(a) === targetKey(b);
+
+function withRecent(recent, target) {
+  const app = appOf(target);
+  const others = (Array.isArray(recent) ? recent : []).filter((old) => !sameApp(old, app));
+  return [app, ...others].slice(0, MAX_RECENT);
+}
+
 function save(next) {
   const current = load();
   const written = { ...chosen, ...sanitize(next, current) };
+  if (next.target) written.recentTargets = withRecent(current.recentTargets, written.target);
   // A release install writes to Application Support, which may not exist yet.
   fs.mkdirSync(path.dirname(CONFIG_PATH), { recursive: true });
   // Write-then-rename, so a crash mid-write can't lose the user's settings.
@@ -169,13 +202,19 @@ function targetChosen() {
 
 /** Enabled dictionary names, in the popup's display priority. */
 function enabledDictionaries() {
-  return load().dictionaries.filter(d => d.enabled).map(d => d.name);
+  return load().dictionaries.filter(d => d.enabled && isDictionary(d.name)).map(d => d.name);
+}
+
+/** Whether the kanji card draws stroke order: downloaded and switched on. */
+function strokesShown() {
+  return load().dictionaries.some((d) => d.name === strokes.LABEL && d.enabled);
 }
 
 // A pinned window goes with its app: the id dies with the window, so alone it
 // never matches a reopened one.
 function targetArgs() {
   const t = load().target || {};
+  if (t.front) return ['--front'];
   const app = t.bundle ? ['--bundle', t.bundle] : t.app ? ['--app', t.app] : [];
   return t.windowId ? ['--window', String(t.windowId), ...app] : app;
 }
@@ -196,14 +235,9 @@ function refreshDictionaries() {
   return load();
 }
 
-/** Where the manifest is read from right now. */
-function manifestPath() {
-  return fs.existsSync(USER_MANIFEST) ? USER_MANIFEST : MANIFEST_PATH;
-}
 
 module.exports = {
-  load, save, targetChosen, enabledDictionaries, targetArgs, trigger, anki,
-  refreshDictionaries,
-  manifestPath,
+  load, save, sameApp, targetChosen, enabledDictionaries, strokesShown, isDictionary,
+  targetArgs, trigger, anki, refreshDictionaries,
   CONFIG_PATH, DEFAULT_TRIGGER, DEFAULT_ANKI, sanitize,
 };

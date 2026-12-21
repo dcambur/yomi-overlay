@@ -2,6 +2,7 @@
 // Requiring this module installs the hooks.
 
 const fs = require('fs');
+const path = require('path');
 const { LOG_FILE: LOG } = require('../paths.js');
 
 // Only Electron mirrors; plain node is the unit tests.
@@ -15,7 +16,10 @@ let size = null;
 function write(line) {
   if (!MIRROR) return;
   try {
-    if (size === null) size = fs.statSync(LOG, { throwIfNoEntry: false })?.size || 0;
+    if (size === null) {
+      fs.mkdirSync(path.dirname(LOG), { recursive: true });
+      size = fs.statSync(LOG, { throwIfNoEntry: false })?.size || 0;
+    }
     if (size > MAX_BYTES) {
       // Counted again from the file: another process may have moved it on.
       size = fs.statSync(LOG, { throwIfNoEntry: false })?.size || 0;

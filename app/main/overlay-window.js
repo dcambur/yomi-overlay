@@ -104,11 +104,13 @@ function createWindow(o = {}) {
     lastCovers = '';
     if (lastCapture) win.webContents.send('capture', lastCapture);
     interactive = false;
+    win.setFocusable(false);
     win.setIgnoreMouseEvents(true, { forward: true });
   });
   win.webContents.on('render-process-gone', (_e, d) => {
     // A dead page must not keep the mouse, or the panel takes every click.
     interactive = false;
+    win.setFocusable(false);
     win.setIgnoreMouseEvents(true, { forward: true });
     // Twice in 10s: a reload would replay the payload that may be killing it.
     if (Date.now() - lastCrashAt < 10000) {
@@ -175,6 +177,9 @@ function trackTarget(frame, covers) {
 function setInteractive(want) {
   if (!win || want === interactive) return;
   interactive = want;
+  // A click activates the app; if the panel cannot take focus, macOS gives it
+  // to Settings and switches to that window's Space.
+  win.setFocusable(want);
   if (want) win.setIgnoreMouseEvents(false);
   else win.setIgnoreMouseEvents(true, { forward: true });
 }

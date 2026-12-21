@@ -78,7 +78,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         # The build runs code from npm, which has no business with the token.
-        with: { persist-credentials: false }
+        with: { persist-credentials: false, submodules: recursive }
       - uses: actions/setup-node@v7
         with: { node-version: '22' }
 

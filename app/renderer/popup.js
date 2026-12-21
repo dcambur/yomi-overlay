@@ -136,6 +136,7 @@
   let scSlots = [];
   // Shown groups in card order; an Anki mark's index points into this.
   let lastGroups = [];
+  let shown = null;   // the last word result, for back()
 
   function glossItem(g, dict) {
     if (typeof g === 'string') return glossHtml(g);
@@ -185,8 +186,9 @@
       + '<span class="anki-label">Anki</span></button>';
   }
 
-  /** Set card `gi`'s mark state; `detail` is a note id or an error. */
-  function setAnkiState(gi, state, detail) {
+  /** Set card `gi`'s mark state; `detail` is a note id or an error. `noPicture`:
+   * added, but the page picture did not come in time. */
+  function setAnkiState(gi, state, detail, noPicture) {
     const b = popup.querySelector(`.anki[data-gi="${gi}"]`);
     if (!b) return;
     const deck = (window.viewOptions && window.viewOptions.anki || {}).deck || 'the deck';
@@ -198,7 +200,9 @@
       unknown: 'Checking the deck…',
       absent: `Add to ${deck}`,
       adding: `Adding to ${deck}…`,
-      present: `In ${deck} — click to remove`,
+      present: noPicture
+        ? `In ${deck}, without the page picture — click to remove`
+        : `In ${deck} — click to remove`,
       confirm: 'Click again to remove it from Anki',
       removing: 'Removing…',
       error: String(detail || 'Anki did not answer'),
@@ -262,6 +266,15 @@
     };
   }
 
+  /** The headword, with each character that has a kanji entry as a button. */
+  function linkedKanji(word, kanjiWithEntry) {
+    const linked = new Set(kanjiWithEntry || []);
+    if (!linked.size) return esc(word);
+    const link = (char) => `<button class="kj" data-k="${esc(char)}" title="Show kanji">`
+      + `${esc(char)}</button>`;
+    return Array.from(word).map((char) => (linked.has(char) ? link(char) : esc(char))).join('');
+  }
+
   /** Headword block: dictionary form, reading, pitch, frequency. */
   function headerHtml(g, gi) {
     const parts = ['<div class="hd">'];
@@ -274,7 +287,8 @@
     const read = (acc[0] && acc[0].reading) || rd || '';
     const drawn = (s) => (acc.length && read ? pitchHtml(s, acc[0].position) : esc(s));
     const kana = sameKana(word, read);
-    parts.push(`<div class="term ja">${kana ? drawn(word) : esc(word)}</div>`);
+    const term = kana ? drawn(word) : linkedKanji(word, g.kanjiIn);
+    parts.push(`<div class="term ja">${term}</div>`);
     if (read && !kana) {
       parts.push(acc.length ? drawn(read) : `<span class="pitch ja">${esc(read)}</span>`);
     }
@@ -321,11 +335,7 @@
     }
     parts.push('</div>');
 
-    if (kind === 'kanji') {
-      if (en.on)  parts.push(`<div class="kv ja"><b>音</b>${esc(en.on)}</div>`);
-      if (en.kun) parts.push(`<div class="kv ja"><b>訓</b>${esc(en.kun)}</div>`);
-      parts.push(`<div>${en.glosses.map(g => glossItem(g, en.dict)).join(', ')}</div>`);
-    } else if (kind === 'name') {
+    if (kind === 'name') {
       const items = en.glosses.map((g) => glossItem(g, en.dict)).join('、 ');
       parts.push(`<div class="ja">${items}</div>`);
     } else if (kind === 'bi') {
@@ -354,6 +364,12 @@
   function render(res, anchorRect, pageVertical) {
     const groups = res.groups || [res];
     lastGroups = groups;
+    shown = { res, anchorRect, pageVertical };
+    if (groups.length === 1 && groups[0].kanji) {
+      show(kanjiCardHtml(groups[0].surface, groups[0].entries, false));
+      place(anchorRect, pageVertical);
+      return;
+    }
     const parts = [];
     for (let gi = 0; gi < groups.length; gi++) {
       const g = groups[gi];
@@ -381,12 +397,20 @@
       if (names.length) parts.push(namesHtml(names));
       parts.push('</div>');
     }
-    popup.innerHTML = parts.join('');
+    show(parts.join(''));
+    place(anchorRect, pageVertical);
+  }
+
+  function show(html) {
+    popup.innerHTML = html;
     fillStructured(popup);
     popup.style.display = 'block';
     popup.scrollTop = 0;       // a fresh word must not inherit the old scroll
+  }
 
+  function place(anchorRect, pageVertical) {
     const r = anchorRect;
+    popup.style.height = '';     // a short window may have shrunk the last one
     const pw = popup.offsetWidth, ph = popup.offsetHeight;
     let x, y;
     if (pageVertical) {
@@ -399,14 +423,154 @@
       // Place below the word, flipping up / clamping in as needed.
       x = r.left; y = r.bottom + 7;
       if (x + pw > window.innerWidth - 8) x = window.innerWidth - pw - 8;
-      if (y + ph > window.innerHeight - 8) y = r.top - ph - 7;
+      if (y + ph > window.innerHeight - 8) {
+        // Above if it fits; else the roomier side, shrunk to fit, so a short
+        // window never puts the popup over the word.
+        const above = r.top - 7 - 8, below = window.innerHeight - 8 - y;
+        if (ph <= above) y = r.top - ph - 7;
+        else if (above > below) { popup.style.height = above + 'px'; y = 8; }
+        else popup.style.height = below + 'px';
+      }
     }
     popup.style.left = Math.max(8, x) + 'px';
     popup.style.top = Math.max(8, y) + 'px';
   }
 
+  // --- the kanji card ----------------------------------------------------
+
+  // KANJIDIC kun readings mark okurigana with a dot: つ.ぐ is つぐ, ぐ in kana.
+  function readingsHtml(list, kun) {
+    return list.split(/\s+/).filter(Boolean).map((reading) => {
+      const dot = kun ? reading.indexOf('.') : -1;
+      if (dot < 0) return `<span class="kr">${esc(reading)}</span>`;
+      const stem = reading.slice(0, dot), okurigana = reading.slice(dot + 1);
+      return `<span class="kr">${esc(stem)}<span class="oku">${esc(okurigana)}</span></span>`;
+    }).join('');
+  }
+
+  // Short names for the stats a reader looks for; others use the dictionary's notes.
+  const STAT_LABEL = { strokes: 'Strokes', grade: 'Grade', jlpt: 'JLPT', freq: 'Frequency' };
+  const MORE = [
+    ['class', 'Classifications'], ['code', 'Codepoints'], ['index', 'Dictionary indices'],
+  ];
+
+  function statChip(stat) {
+    const label = STAT_LABEL[stat.name] || stat.notes || stat.name;
+    return `<span class="kstat" title="${esc(stat.notes)}">`
+      + `<span class="kstat-l">${esc(label)}</span>${esc(stat.value)}</span>`;
+  }
+
+  function statTable(title, stats) {
+    const row = (stat) => `<tr><td>${esc(stat.notes || stat.name)}</td>`
+      + `<td>${esc(stat.value)}</td></tr>`;
+    return `<div class="kmore-h">${title}</div>`
+      + `<table class="ktable">${stats.map(row).join('')}</table>`;
+  }
+
+  /** Everyday stats as chips; the rest folded under More. */
+  function statsHtml(stats) {
+    const chips = (stats.misc || []).map(statChip).join('');
+    const tables = MORE.filter(([category]) => (stats[category] || []).length)
+      .map(([category, title]) => statTable(title, stats[category])).join('');
+    return (chips ? `<div class="kstats">${chips}</div>` : '')
+      + (tables ? `<details class="kmore"><summary>More</summary>${tables}</details>` : '');
+  }
+
+  /** The glyph and every dictionary's tags, each tag once. */
+  function kanjiHeaderHtml(ch, entries, withBack) {
+    const parts = ['<div class="hd khd">'];
+    if (withBack) parts.push('<button class="kj-back" title="Back to the word">‹</button>');
+    parts.push(`<div class="kglyph ja">${esc(ch)}</div>`);
+    const tags = new Map();
+    for (const tag of entries.flatMap((entry) => entry.tags || [])) {
+      if (!tags.has(tag.name)) tags.set(tag.name, tag);
+    }
+    const chip = (tag) => `<span class="chip ktag" title="${esc(tag.notes)}">`
+      + `${esc(tag.name)}</span>`;
+    const chips = [...tags.values()].map(chip).join('');
+    if (chips) parts.push(`<span class="chips">${chips}</span>`);
+    parts.push('</div>');
+    return parts.join('');
+  }
+
+  /** One kanji dictionary's block: meanings, readings, stats. */
+  function kanjiEntryHtml(entry) {
+    const parts = ['<div class="ent kanji"><div class="ent-hd">'
+      + `<span class="src kanji">${esc(entry.dict)}</span></div>`];
+    const meanings = (entry.glosses || [])
+      .map((gloss) => glossItem(gloss, entry.dict)).join(', ');
+    if (meanings) parts.push(`<div class="kmean">${meanings}</div>`);
+    if (entry.on) {
+      parts.push(`<div class="kv ja"><b>音</b>${readingsHtml(entry.on, false)}</div>`);
+    }
+    if (entry.kun) {
+      parts.push(`<div class="kv ja"><b>訓</b>${readingsHtml(entry.kun, true)}</div>`);
+    }
+    parts.push(statsHtml(entry.stats || {}), '</div>');
+    return parts.join('');
+  }
+
+  /** Yomitan's kanji card: the glyph, then one block per kanji dictionary. */
+  function kanjiCardHtml(ch, entries, withBack) {
+    const body = entries.length
+      ? entries.map(kanjiEntryHtml).join('')
+      : '<div class="kempty">No kanji dictionary has this character.</div>';
+    // The strip is filled by drawStrokes once main answers; hidden without stroke data.
+    const strip = `<details class="kstrokes" data-k="${esc(ch)}" hidden></details>`;
+    return `<div class="card kcard">${kanjiHeaderHtml(ch, entries, withBack)}`
+      + `${body}${strip}</div>`;
+  }
+
+  const SVG = 'http://www.w3.org/2000/svg';
+  const STRIP_OPEN_MAX = 12;   // longer strips start folded, so the card stays short
+
+  function svgEl(name, attrs) {
+    const node = document.createElementNS(SVG, name);
+    for (const [attr, value] of Object.entries(attrs)) node.setAttribute(attr, value);
+    return node;
+  }
+
+  /** KanjiVG strokes as a strip: frame n shows strokes 1..n, stroke n lit. */
+  function drawStrokes(box, data) {
+    const strip = document.createElement('div');
+    strip.className = 'kstrip';
+    data.paths.forEach((_, newest) => {
+      const frame = svgEl('svg', { viewBox: '0 0 109 109', role: 'img',
+                                   'aria-label': `Stroke ${newest + 1}` });
+      data.paths.slice(0, newest + 1).forEach((d, stroke) => {
+        const path = svgEl('path', { d });
+        if (stroke === newest) path.classList.add('new');
+        frame.appendChild(path);
+      });
+      strip.appendChild(frame);
+    });
+    const summary = document.createElement('summary');
+    summary.textContent = 'Stroke order ';
+    const count = document.createElement('span');
+    count.className = 'kstrokes-n';
+    count.textContent = String(data.paths.length);
+    summary.appendChild(count);
+    box.replaceChildren(summary, strip);
+    box.open = data.paths.length <= STRIP_OPEN_MAX;
+    box.hidden = false;
+  }
+
+  /** A kanji card in place of the words, at the same spot; back() returns. */
+  function showKanji(ch, entries) {
+    if (!shown) return;
+    show(kanjiCardHtml(ch, entries, true));
+  }
+
+  /** The word cards the kanji card replaced, where they were. */
+  function back() {
+    if (shown) render(shown.res, shown.anchorRect, shown.pageVertical);
+  }
+
   window.popupView = {
     render,
+    showKanji,
+    drawStrokes,
+    back,
     setAnkiState,
     noteFor,
     hide() { popup.style.display = 'none'; },

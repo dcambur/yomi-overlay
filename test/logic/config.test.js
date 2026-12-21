@@ -96,6 +96,22 @@ test('a pinned window is passed along with the app it belongs to', (t) => {
                          ['--bundle', 'com.apple.Safari']);
 });
 
+test('the window in front is a target of its own, with nothing else to match', (t) => {
+  const conf = load();
+  const was = conf.target;
+  t.after(() => { conf.target = was; });
+  const front = sanitize({ target: { front: true, bundle: 'x', app: 'y', windowId: 4,
+                                     label: 'Active window' } }, cur).target;
+  assert.deepStrictEqual(front, { front: true, bundle: null, app: null, windowId: null,
+                                  label: 'Active window' });
+  assert.ok(!('front' in sanitize({ target: { front: 'yes', bundle: 'b' } }, cur).target),
+            'only a real true turns it on');
+  conf.target = front;
+  assert.deepStrictEqual(cfg.targetArgs(), ['--front']);
+  assert.ok(!cfg.sameApp(front, { bundle: null, app: null }), 'not just any target');
+  assert.ok(cfg.sameApp(front, { front: true }));
+});
+
 test('unknown keys pass through, so settings can grow', () => {
   assert.strictEqual(sanitize({ somethingNew: 7 }, cur).somethingNew, 7);
 });
@@ -114,7 +130,20 @@ test('saving anything but the target keeps the first-run prompt', () => {
   cfg.save({ target: { bundle: 'com.apple.Safari', windowId: null, label: 'Safari' } });
   assert.strictEqual(cfg.targetChosen(), true);
   const onDisk = JSON.parse(fs.readFileSync(cfg.CONFIG_PATH, 'utf8'));
-  assert.deepStrictEqual(Object.keys(onDisk).sort(), ['anki', 'target']);
+  assert.deepStrictEqual(Object.keys(onDisk).sort(), ['anki', 'recentTargets', 'target']);
+});
+
+test('apps read from are remembered for the menu, newest first, each app once', () => {
+  cfg.save({ target: { bundle: 'com.amazon.Lassen', windowId: null, label: 'Kindle' } });
+  cfg.save({ target: { bundle: 'com.apple.Safari', windowId: 7, label: 'Safari — 小説' } });
+  const recent = cfg.load().recentTargets;
+  assert.deepStrictEqual(recent.map((app) => app.label), ['Safari', 'Kindle'],
+                         'a pinned window is remembered as its app');
+  assert.strictEqual(recent[0].windowId, null);
+  for (let i = 0; i < 8; i++) {
+    cfg.save({ target: { bundle: `app.${i}`, windowId: null, label: `App ${i}` } });
+  }
+  assert.strictEqual(cfg.load().recentTargets.length, 5);
 });
 
 test('a config that does not parse is kept when the next save replaces it', () => {

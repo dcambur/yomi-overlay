@@ -156,20 +156,35 @@ footer .grow { flex: 1 1 auto; }
   white-space: nowrap;
 }
 
-.win .meta {
-  color: var(--text-muted);
-  font-size: 11px;
-}
-
 .win .grow {
   flex: 1 1 auto;
   min-width: 0;
 }
 
-/* One window of a multi-window app, indented under it. */
-.subwin {
-  margin-left: 24px;
-  padding: 5px 9px;
+/* The app's own icon, or a drawn window for Active window. */
+.win .icon {
+  display: grid;
+  flex: 0 0 28px;
+  place-items: center;
+  height: 28px;
+  color: var(--text-soft);
+}
+
+.win .icon img,
+.win .icon svg {
+  width: 28px;
+  height: 28px;
+}
+
+.win .icon .letter {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  background: var(--line);
+  color: var(--text-soft);
+  font-weight: 600;
 }
 
 .dot {
@@ -201,6 +216,20 @@ footer .grow { flex: 1 1 auto; }
 
 /* Installed but unchecked: still listed, not consulted. */
 .dict.off { opacity: .45; }
+
+/* Rows without a checkbox or arrows keep their columns, so every name lines up. */
+/* Installed rows line their names up past the box and arrows; others start at the edge. */
+.dict > input[type=checkbox],
+.dict > .slot-box { flex: 0 0 16px; margin: 0; }
+.dict > .move,
+.dict > .slot-move { flex: 0 0 22px; }
+
+.dict-import {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0 4px;
+}
 
 .dict .move {
   display: flex;
@@ -285,6 +314,14 @@ footer .grow { flex: 1 1 auto; }
   flex: 1 1 auto;
   min-width: 0;
 }
+
+/* A row whose control is taller than one line: the label stays at the top. */
+.row.top { align-items: flex-start; }
+.row.top > span:first-child { padding-top: 6px; }
+
+/* While the card marks are off, nothing adds notes. */
+#anki-notes.off { opacity: .45; }
+.row .tree .deck { padding-top: 4px; padding-bottom: 4px; }
 
 /* One surface for the deck tree, so indentation reads clearly. */
 .tree {
@@ -383,10 +420,12 @@ footer .grow { flex: 1 1 auto; }
 
 /* --- controls -------------------------------------------------------------- */
 
-/* A labelled setting: name on the left, control after it. */
+/* A labelled setting: name on the left, control after it. One height for every
+   row, whether it holds a checkbox, a text field or a button. */
 .row {
   display: flex;
   align-items: center;
+  min-height: 40px;
   gap: 10px;
   margin-bottom: 6px;
   padding: 7px 9px;

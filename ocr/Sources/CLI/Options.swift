@@ -70,6 +70,8 @@ func parseArgs() -> Options {
                 if target.bundleIDs == defaultBundleIDs { target.bundleIDs = [] }
                 target.appNames.insert(n)
             }
+        case "--front":
+            target.followsFront = true
         case "--window":
             if let w = it.next(), let id = UInt32(w) { target.windowID = CGWindowID(id) }
         case "--interval":
@@ -104,6 +106,7 @@ func parseArgs() -> Options {
                   --app NAME      target an app that has no bundle id, by name (repeatable)
                   --window ID     target one specific window id; with --bundle or
                                   --app, any window of that app once it is closed
+                  --front         target whichever window is in front
                   --vertical, -v  vertical (tategaki) reading order
                   --watch, -w     re-capture continuously
                   --interval N    seconds between captures in watch mode (default 1.5)

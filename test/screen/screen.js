@@ -12,6 +12,8 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '..', '..');
 const { APP_DIR, BIN_DIR, OCR_BIN } = require(path.join(ROOT, 'app', 'paths.js'));
 const { build } = require(path.join(ROOT, 'app', 'main', 'index-builder.js'));
+// The capture helper alone: bin/yomi-dict starts with the same path.
+const CAPTURE_HELPER = `${OCR_BIN}( |$)`;
 const FIXTURES = path.join(ROOT, 'test', 'fixtures');
 const mk = require(path.join(FIXTURES, 'make-dictionary.js'));
 const { ankiDouble } = require(path.join(FIXTURES, 'anki-double.js'));
@@ -327,6 +329,25 @@ async function pickerScenario() {
   });
 }
 
+// Active window: the rig plays another app. This process is the helper's parent,
+// as the app is, so the stage windows are its own and are never the one read.
+async function frontScenario(A) {
+  await test('Active window reads the window in front, and never its own', async () => {
+    await raise(A);
+    const rig = track(spawn(path.join(HELPERS, RIG_NAME),
+                            [String(D.x + 300), String(D.y + 150)]));
+    try {
+      const shown = await waitFor('the rig window', () =>
+        listAll().find((w) => w.app === RIG_NAME && w.onScreen));
+      const { payload } = await capture(['--front']);
+      check(payload, 'nothing captured with the rig in front');
+      const [seen, rigAt] = [payload.window, shown].map((rect) => JSON.stringify(rect));
+      // The list measures the window without its shadow; capture with it.
+      check(near(payload.window, shown, 8), `captured ${seen}, the rig is at ${rigAt}`);
+    } finally { rig.kill(); }
+  });
+}
+
 // A pinned window is saved as a window id, good only while it is open. The rig
 // plays the app: started again, its window has a new id.
 async function pinnedScenario(A) {
@@ -382,7 +403,7 @@ async function appScenario(A, B) {
     fs.mkdirSync(path.join(dir, 'dicts'));
     mk.termDictionary(path.join(dir, 'dicts', 'stage.zip'),
                       { title: 'Stage', shape: 'jmdict', words: WORDS });
-    build(path.join(dir, 'dicts'), path.join(dir, 'index.db'));
+    build(path.join(dir, 'dicts'), path.join(dir, 'lookup'));
     fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({
       target: { bundle: ELECTRON_BUNDLE, app: null, windowId: A.id, label: 'stage' },
       interval: 0.3,
@@ -520,7 +541,7 @@ async function appScenario(A, B) {
 
     await test('quitting takes both capture children with it', async () => {
       // By binary: Electron's own helper processes are children too.
-      const kids = execFileSync('pgrep', ['-P', String(child.pid), '-f', OCR_BIN],
+      const kids = execFileSync('pgrep', ['-P', String(child.pid), '-f', CAPTURE_HELPER],
                                 { encoding: 'utf8' }).split('\n').filter(Boolean).map(Number);
       check(kids.length === 2, `${kids.length} capture children before quitting, want 2`);
       const exited = new Promise((r) => child.once('exit', r));
@@ -576,7 +597,7 @@ async function killedAppScenario(A) {
       // After the first read the watch loop writes every 0.3 s, so how long it
       // takes to go is a heartbeat, not a recognition.
       await waitFor('the first read', () => /\[ocr\] emitted/.test(app.log()), 15000);
-      kids = execFileSync('pgrep', ['-P', String(app.child.pid), '-lf', OCR_BIN],
+      kids = execFileSync('pgrep', ['-P', String(app.child.pid), '-lf', CAPTURE_HELPER],
                           { encoding: 'utf8' }).split('\n').filter(Boolean)
         .map((l) => ({ pid: Number(l.split(' ')[0]),
                        role: l.includes('--events') ? 'events' : 'watch' }));
@@ -642,6 +663,7 @@ runLane(async (_D, A) => {
   await captureScenarios(A, B);
   await verticalScenario();
   await pickerScenario();
+  await frontScenario(A);
   await pinnedScenario(A);
   await appScenario(A, B);
   await displayAddedScenario(A);

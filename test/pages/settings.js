@@ -24,6 +24,9 @@ let windowListCalls = 0;
 // What anki:install does: resolves when the test says so, with what it says.
 let installGate = null;
 let installs = 0;
+const strokesInfo = { installed: false, mb: 12, credit: 'KanjiVG, CC BY-SA 3.0',
+                      label: 'Kanji stroke order' };
+let strokesAsked = 0;
 
 const results = [];
 async function test(name, fn) {
@@ -54,12 +57,11 @@ const INSTALLED = [
   { file: 'jitendex-yomitan.zip', label: 'Jitendex', name: 'Jitendex',
     title: 'Jitendex', kind: 'term', size: 38e6 },
 ];
+// One per app, as listApps gives them.
 const WINDOWS = [
-  { id: 1, bundle: 'com.apple.Safari', app: 'Safari', title: 'A page',
-    width: 1200, height: 800, onScreen: true },
+  { bundle: 'com.apple.Safari', app: 'Safari', title: 'A page', icon: '', onScreen: true },
   // An app with no bundle id, as --list-all reports a CrossOver .exe.
-  { id: 2, bundle: '', app: 'Game.exe', title: 'rig window',
-    width: 900, height: 682, onScreen: true },
+  { bundle: null, app: 'Game.exe', title: 'rig window', icon: '', onScreen: true },
 ];
 
 async function run() {
@@ -101,10 +103,10 @@ async function run() {
   });
 
   await test('the script ran and rendered what the bridge returned', async () => {
-    assert.strictEqual(await js("document.querySelectorAll('#dictlist .dict').length"), 2,
-                       'one row per dictionary');
-    assert.strictEqual(await js("document.querySelectorAll('#winlist .win').length"), 2,
-                       'one row per window');
+    assert.strictEqual(await js("document.querySelectorAll('#dictlist .dict').length"), 3,
+                       'one row per dictionary, and one for stroke order');
+    assert.strictEqual(await js("document.querySelectorAll('#winlist .win').length"), 3,
+                       'Active window, then one row per app');
     assert.strictEqual(await js("document.getElementById('modifier').value"), 'shift',
                        'the trigger tab reflects the config');
   });
@@ -120,6 +122,17 @@ async function run() {
     assert.deepStrictEqual(saved.target,
                            { bundle: null, app: 'Game.exe', windowId: null, label: 'Game.exe' },
                            'yomi is pointed at the name, since there is no id');
+  });
+
+  await test('Active window is offered first, and saved as following the front', async () => {
+    await js("document.querySelector('#winlist .win').click()");
+    await settle();
+    await js("document.getElementById('save').click()");
+    await settle();
+    assert.deepStrictEqual(saved.target, { front: true, bundle: null, app: null,
+                                           windowId: null, label: 'Active window' });
+    assert.strictEqual(await js("document.querySelectorAll('#winlist .win.sel').length"), 1,
+                       'one row picked');
   });
 
   await test('switching tabs shows the panel it names', async () => {
@@ -193,8 +206,6 @@ async function run() {
                            'subdecks start folded away');
     assert.strictEqual(await js(`${deck('Novels')}.querySelector('.sub').textContent`),
                        '1 subdeck', 'a closed parent says what it hides');
-    assert.ok(await js("document.getElementById('anki-dot').classList.contains('live')"),
-              'open with Lapis is the green dot');
     assert.strictEqual(await js("document.getElementById('anki-state').textContent"), 'Ready');
   });
 
@@ -238,9 +249,8 @@ async function run() {
     ankiBridgeDown = false;
     assert.strictEqual(await js("document.getElementById('anki-state').textContent"),
                        'Not answering');
-    assert.match(await js("document.getElementById('anki-detail').textContent"),
-                 /No handler registered/);
-    assert.ok(await js("document.getElementById('anki-dot').classList.contains('idle')"));
+    assert.match(await js("document.getElementById('anki-state').title"),
+                 /No handler registered/, 'the reason is on hover');
     assert.strictEqual(await js("document.querySelectorAll('#decklist .deck').length"), 1,
                        'the chosen deck is still listed, alone');
   });
@@ -333,6 +343,23 @@ async function run() {
     assert.match(apply, /not saved.*disk full/, `the footer says: ${apply}`);
   });
 
+  await test('stroke order is offered with its size and credit, and downloads', async () => {
+    await js("document.querySelector('[data-tab=\"dicts\"]').click()");
+    const row = () => js("[...document.querySelectorAll('#dictlist .dict')]"
+      + ".find((row) => row.textContent.includes('Kanji stroke order')).textContent");
+    assert.match(await row(), /12 MB · KanjiVG, CC BY-SA 3\.0\s*Download/);
+    await js("[...document.querySelectorAll('#dictlist .dict')]"
+      + ".find((row) => row.textContent.includes('Kanji stroke order'))"
+      + ".querySelector('button').click()");
+    await settle(150);
+    assert.strictEqual(strokesAsked, 1);
+    assert.match(await row(), /Remove$/, 'the row did not show it as installed');
+    const controls = await js("[...document.querySelectorAll('#dictlist .dict')]"
+      + ".find((row) => row.textContent.includes('Kanji stroke order'))"
+      + ".querySelectorAll('input[type=checkbox], .move button').length");
+    assert.strictEqual(controls, 3, 'installed, it has a tick box and arrows like the others');
+  });
+
   await test('the window list is polled only while its tab is shown', async () => {
     await js("document.querySelector('[data-tab=\"anki\"]').click()");
     const before = windowListCalls;
@@ -375,6 +402,13 @@ module.exports = async () => {
   ipcMain.handle('anki:install', () => { installs++; return installGate; });
   ipcMain.handle('dict:catalogue', () => CATALOGUE);
   ipcMain.handle('dict:installed', () => INSTALLED);
+  ipcMain.handle('strokes:status', () => strokesInfo);
+  ipcMain.handle('strokes:download', () => {
+    // As config.js does: on disk, it joins the saved list at the end.
+    strokesAsked++; strokesInfo.installed = true;
+    CONFIG.dictionaries.push({ name: strokesInfo.label, enabled: true });
+    return { ok: true };
+  });
   ipcMain.on('cfg:close', () => {});
 
   win = new BrowserWindow({

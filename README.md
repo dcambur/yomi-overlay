@@ -26,10 +26,13 @@ There is no automatic updater. To update, download the new DMG and replace the a
 
 Open the window you picked, hold Shift and point. The popup stays open when you let go of the key, so you can scroll it, and closes when the mouse moves away.
 
+You can pick an app, or **Active window**, which reads whichever window is in front, in any app. Switch apps and it follows. The app's own windows are never read.
+
 The app has no Dock icon. Look for 読 in the menu bar:
 
+- The top line says what it is doing, and anything missing (a window, a dictionary, Screen Recording) is listed under it with a link to fix it.
+- **Read from** switches between the apps you have read from, in one click. **Choose another window…** opens the full list in Settings.
 - **Settings…** (⌘⌥S) changes the window, the dictionaries and their order, the key, and Anki. You can also turn the key off and look words up by resting the mouse on them.
-- **Setup…** opens the first-run window again.
 - **Restart capture** is the first thing to try if the popup stops appearing.
 
 ## Dictionaries
@@ -48,7 +51,7 @@ Anki has to be open, with the AnkiConnect add-on and the [Lapis](https://github.
 
 - **No popup.** Check that the 読 menu shows the right window and that Screen Recording is on. The window also has to be on the Space you're looking at.
 - **"Starting capture…" stays for a while.** macOS prepares its text recognition on the first run and after updates. It can take a minute.
-- **Anything else.** [Open an issue](https://github.com/dcambur/yomi-overlay/issues) and attach `/tmp/yomi-overlay.log`. It names the app you were reading, but not the text.
+- **Anything else.** [Open an issue](https://github.com/dcambur/yomi-overlay/issues) and attach `~/Library/Logs/Yomi Overlay/yomi-overlay.log`. It names the app you were reading, but not the text.
 
 Known gaps: a word split across two lines can't be looked up whole, the highlight can sit slightly off the letters, and Anki cards have no audio.
 
@@ -69,4 +72,4 @@ The installed app loads its code from your checkout, so after a change you only 
 
 ## License
 
-MIT, see [LICENSE](LICENSE). The conjugation rules come from [jp-verb-deconjugator](https://github.com/mistval/jp-verb-deconjugator) by mistval, also MIT ([what was changed](app/vendor/jp-verbs/PROVENANCE.md)). The dictionaries have their own licenses and aren't part of this repository.
+GPL-3.0, see [LICENSE](LICENSE). Dictionary import and lookup come from [hoshidicts](https://github.com/Manhhao/hoshidicts) by Manhhao, also GPL-3.0; it and the libraries it bundles are listed in [THIRD-PARTY.md](THIRD-PARTY.md). The dictionaries have their own licenses and aren't part of this repository. Stroke order, an optional download, comes from [KanjiVG](https://kanjivg.tagaini.net) by Ulrich Apel, under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/).

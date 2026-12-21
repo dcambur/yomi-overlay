@@ -4,15 +4,15 @@
 // --- state ------------------------------------------------------------------
 
 let config = null;
-let windows = [];
-// {bundle, app, windowId, label}. `app` stands in for apps with no bundle id
-// (a CrossOver .exe).
+let apps = [];
+// {bundle, app, windowId, label}, or {front: true} for the window in front.
+// `app` stands in for apps with no bundle id (a CrossOver .exe).
 let selected = null;
-const expanded = new Set(); // apps opened to pin one of their windows
 let lastWinJson = '';     // to skip no-op redraws
 
 let lastCatalogue = [];
 let lastInstalled = [];
+let strokesInfo = null;
 // An import has no row yet, so each gets its own job key; a shared key would
 // refuse the second import as already running.
 const IMPORT = 'import:';
@@ -62,6 +62,8 @@ function showTab(name) {
   }
   // Only the target needs applying: it restarts capture. Other tabs save live.
   $('save').classList.toggle('hidden', name !== 'window');
+  // It counts apps and names the target: news only on that tab.
+  $('status').classList.toggle('hidden', name !== 'window');
   // Ask Anki when the tab is shown, not on a timer.
   if (name === 'anki') refreshAnki();
 }
@@ -73,81 +75,43 @@ for (const tab of document.querySelectorAll('.tab')) {
 // --- target window ----------------------------------------------------------
 
 async function refreshWindows(auto) {
-  if (!auto) $('status').textContent = 'scanning windows…';
-  const ws = await window.settings.listWindows();
+  if (!auto) $('status').textContent = 'looking for apps…';
+  const found = await window.settings.listWindows();
   // Re-render only on change, so auto-refresh doesn't flicker or eat a click.
-  const j = JSON.stringify(ws);
-  if (auto && j === lastWinJson) return;
-  lastWinJson = j;
-  windows = ws;
+  const json = JSON.stringify(found);
+  if (auto && json === lastWinJson) return;
+  lastWinJson = json;
+  apps = found;
   renderWindows();
-  if (!auto) {
-    $('status').textContent = windows.length + (windows.length === 1 ? ' window' : ' windows');
-  }
+  if (!auto) $('status').textContent = apps.length + (apps.length === 1 ? ' app' : ' apps');
 }
 
-/** An app's identity: bundle id, or its name when it has none (as --list-all). */
-const identity = (w) =>
-  (w.bundle ? { bundle: w.bundle, app: null } : { bundle: null, app: w.app });
-const keyOf = (t) => t.bundle || t.app;
+/** What makes two targets the same; a pinned window counts as its app. */
+const keyOf = (target) => (target.front ? ':front' : target.bundle || target.app);
 
-function byApp(list) {
-  const groups = new Map();
-  for (const w of list) {
-    const key = keyOf(w);
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(w);
-  }
-  return groups;
-}
+const FRONT = { front: true, bundle: null, app: null, windowId: null, label: 'Active window' };
+const FRONT_ICON = '<svg viewBox="0 0 28 28" fill="none" stroke="currentColor"'
+  + ' stroke-width="1.6"><rect x="3" y="5" width="22" height="17" rx="3"/>'
+  + '<path d="M3 10h22"/><circle cx="6.5" cy="7.5" r=".6" fill="currentColor"/></svg>';
 
-/** One app: any of its windows, with the option to expand and pin one. */
-function appRow(key, ws) {
-  // Amber, not grey, for windows on another Space: their visibility is unknown.
-  const anyLive = ws.some((w) => w.onScreen);
-  const biggest = ws.reduce((a, b) => (a.width * a.height >= b.width * b.height ? a : b));
-  const sub = ws.length === 1
-    ? (ws[0].title || '(untitled)')
-    : ws.length + ' windows — click to ' + (expanded.has(key) ? 'collapse' : 'expand');
-
+/** One thing to read from: an app, or whichever window is in front. */
+function targetRow(target, { icon, sub, live }) {
   const el = document.createElement('div');
   el.className = 'win';
-  if (keyOf(selected) === key && !selected.windowId) el.classList.add('sel');
+  if (keyOf(selected) === keyOf(target)) el.classList.add('sel');
   el.innerHTML =
-    `<span class="dot ${anyLive ? 'live' : 'away'}" title="${anyLive
-      ? 'visible on this Space' : 'running — on another Space or hidden'}"></span>`
+    `<span class="icon">${icon}</span>`
     + '<span class="grow">'
-    + `<div class="app">${esc(ws[0].app)}</div>`
+    + `<div class="app">${esc(target.label)}</div>`
     + `<div class="title">${esc(sub)}</div>`
     + '</span>'
-    + `<span class="meta">${biggest.width}×${biggest.height}</span>`;
-
+    // Amber, not grey, for apps on another Space: their visibility is unknown.
+    + (live === null ? '' : `<span class="dot ${live ? 'live' : 'away'}" title="${live
+      ? 'visible on this Space' : 'running — on another Space or hidden'}"></span>`);
   el.onclick = () => {
-    selected = { ...identity(ws[0]), windowId: null, label: ws[0].app };
-    if (ws.length > 1) {
-      if (expanded.has(key)) expanded.delete(key);
-      else expanded.add(key);
-    }
+    selected = { ...target };
     renderWindows();
-    $('status').textContent = 'target: ' + ws[0].app + ' (any window)';
-  };
-  return el;
-}
-
-function windowRow(w, appName) {
-  const el = document.createElement('div');
-  el.className = 'win subwin';
-  if (selected.windowId === w.id) el.classList.add('sel');
-  el.innerHTML =
-    `<span class="dot ${w.onScreen ? 'live' : 'away'}"></span>`
-    + `<span class="grow"><div class="title">${esc(w.title || '(untitled)')}</div></span>`
-    + `<span class="meta">${w.width}×${w.height}</span>`;
-  el.onclick = (ev) => {
-    ev.stopPropagation();
-    const label = appName + ' — ' + (w.title || 'window');
-    selected = { ...identity(w), windowId: w.id, label };
-    renderWindows();
-    $('status').textContent = 'target: ' + selected.label + ' (pinned window)';
+    $('status').textContent = 'target: ' + target.label;
   };
   return el;
 }
@@ -155,15 +119,18 @@ function windowRow(w, appName) {
 function renderWindows() {
   const host = $('winlist');
   host.innerHTML = '';
-  for (const [key, ws] of byApp(windows)) {
-    // A pinned window keeps its app expanded so the pin stays visible.
-    if (selected.windowId && ws.some((w) => w.id === selected.windowId)) {
-      expanded.add(key);
-    }
-    host.appendChild(appRow(key, ws));
-    if (ws.length > 1 && expanded.has(key)) {
-      for (const w of ws) host.appendChild(windowRow(w, ws[0].app));
-    }
+  host.appendChild(targetRow(FRONT, {
+    icon: FRONT_ICON, sub: 'Whichever window is in front, in any app', live: null,
+  }));
+  for (const app of apps) {
+    const target = { bundle: app.bundle || null, app: app.bundle ? null : app.app,
+                     windowId: null, label: app.app };
+    // No icon (a bare .exe): its first letter on a tile, so the names stay in line.
+    const icon = app.icon ? `<img src="${esc(app.icon)}" alt="">`
+      : `<span class="letter">${esc(app.app.slice(0, 1).toUpperCase())}</span>`;
+    host.appendChild(targetRow(target, {
+      icon, sub: app.title || '(untitled)', live: !!app.onScreen,
+    }));
   }
 }
 
@@ -221,8 +188,9 @@ function saveDictionaryOrder() {
 }
 
 async function refreshDictionaries() {
-  [lastCatalogue, lastInstalled] = await Promise.all([
+  [lastCatalogue, lastInstalled, strokesInfo] = await Promise.all([
     window.settings.dictCatalogue(), window.settings.dictInstalled(),
+    window.settings.strokesStatus(),
   ]);
   config = await window.settings.getConfig();
   renderDictionaries();
@@ -326,21 +294,30 @@ function dictionaryDetail(entry, indexed) {
   return `${info.kind || 'unreadable'} · ${inMB(info.size)} MB${named}${orphan}`;
 }
 
+/** Empty box and arrow columns, so a row with neither lines up with those that have them. */
+function emptySlots() {
+  const box = document.createElement('span');
+  box.className = 'slot-box';
+  const move = document.createElement('span');
+  move.className = 'slot-move';
+  return [box, move];
+}
+
 function dictionaryRow(entry, shown) {
-  const { label, name, info, catalogueId } = entry;
+  const { label, name, onDisk, remove, download } = entry;
   const idx = config.dictionaries.findIndex((d) => d.name === label);
   const cfg = idx >= 0 ? config.dictionaries[idx] : null;
-  // In the index, not merely on disk.
-  const indexed = !!(info && cfg);
+  // In the saved list, not merely on disk.
+  const indexed = onDisk && !!cfg;
 
   const el = document.createElement('div');
   el.className = 'dict' + (cfg && !cfg.enabled ? ' off' : '')
-    + (info && !cfg ? ' orphan' : '');
+    + (onDisk && !cfg ? ' orphan' : '');
 
-  const cb = indexed ? enableBox(cfg) : document.createElement('span');
-  el.appendChild(cb);
-  el.appendChild(indexed ? priorityButtons(label, shown)
-                         : document.createElement('span'));
+  // Not downloaded: nothing to tick or move, so no room kept for it.
+  const cb = indexed ? enableBox(cfg) : null;
+  if (indexed) el.append(cb, priorityButtons(label, shown));
+  else if (onDisk) el.append(...emptySlots());
 
   // The checkbox is outside the label, so link them by id.
   const mid = document.createElement('label');
@@ -363,29 +340,42 @@ function dictionaryRow(entry, shown) {
   }
   const act = document.createElement('button');
   act.disabled = !!job;
-  if (info) {
-    act.textContent = 'Remove';
-    act.onclick = () => dictAction(label, () => window.settings.dictRemove(info.file));
-  } else {
-    act.textContent = 'Download';
-    act.onclick = () => dictAction(label, () => window.settings.dictDownload(catalogueId));
-  }
+  act.textContent = onDisk ? 'Remove' : 'Download';
+  act.onclick = () => dictAction(label, onDisk ? remove : download);
   el.appendChild(act);
   return el;
 }
 
+/** Stroke order as a row like a dictionary's; null until its status is known. */
+function strokesEntry() {
+  if (!strokesInfo) return null;
+  const { installed, mb, credit, label } = strokesInfo;
+  return {
+    label, name: 'Kanji stroke order', onDisk: installed,
+    detail: `${installed ? 'stroke order' : 'Shown on the kanji card'} · ${mb} MB · ${credit}`,
+    remove: () => window.settings.strokesRemove(),
+    download: () => window.settings.strokesDownload(),
+  };
+}
+
+function heading(host, title) {
+  const head = document.createElement('p');
+  head.className = 'hint group-head';
+  head.textContent = title;
+  host.appendChild(head);
+}
+
 function group(host, title, rows, shown) {
   if (!rows.length) return;
-  const h = document.createElement('p');
-  h.className = 'hint group-head';
-  h.textContent = title;
-  host.appendChild(h);
+  heading(host, title);
   for (const r of rows) host.appendChild(dictionaryRow(r, shown));
 }
 
 function renderDictionaries() {
-  const host = $('dictlist');
-  host.innerHTML = '';
+  const mine = $('dict-installed');
+  const more = $('dict-more');
+  mine.innerHTML = '';
+  more.innerHTML = '';
   bars.clear();
 
   const byCatalogue = new Map(lastCatalogue.map((c) => [c.label, c]));
@@ -401,26 +391,33 @@ function renderDictionaries() {
       // Prefer the catalogue's friendlier name.
       name: (byCatalogue.get(d.label) || {}).name || d.name,
       info: d,
-    }))
-    .sort((a, b) => priority(a.label) - priority(b.label));
+      onDisk: true,
+      remove: () => window.settings.dictRemove(d.file),
+    }));
 
   const have = new Set(lastInstalled.map((d) => d.label));
   const available = lastCatalogue
     .filter((c) => !have.has(c.label))
-    .map((c) => ({ label: c.label, name: c.name, detail: c.detail, catalogueId: c.id }));
+    .map((c) => ({ label: c.label, name: c.name, detail: c.detail, onDisk: false,
+                   download: () => window.settings.dictDownload(c.id) }));
+
+  // Stroke order goes in whichever list it belongs to, as one more row.
+  const strokes = strokesEntry();
+  if (strokes) (strokes.onDisk ? installed : available).push(strokes);
+  installed.sort((a, b) => priority(a.label) - priority(b.label));
 
   // Installed rows in drawn (priority) order, for the arrows.
   const shown = installed.filter((r) => priority(r.label) < Number.MAX_SAFE_INTEGER)
     .map((r) => r.label);
 
-  group(host, 'Installed', installed, shown);
-  group(host, 'Free to download', available, shown);
-  if (!installed.length) {
-    const p = document.createElement('p');
-    p.className = 'hint';
-    p.textContent = 'No dictionary yet — download one above, or import a .zip you own.';
-    host.appendChild(p);
+  group(mine, 'Installed', installed, shown);
+  if (!installed.some((row) => row !== strokes)) {
+    const empty = document.createElement('p');
+    empty.className = 'hint';
+    empty.textContent = 'No dictionary yet — download one below, or import a .zip you own.';
+    mine.appendChild(empty);
   }
+  group(more, 'Free to download', available, shown);
 }
 
 // --- anki -------------------------------------------------------------------
@@ -443,36 +440,26 @@ function saveAnki() {
 function renderAnki() {
   const a = ankiConfig();
   $('anki-on').checked = !!a.enabled;
+  $('anki-notes').classList.toggle('off', !a.enabled);
   $('anki-tags').value = (a.tags || []).join(' ');
   $('anki-picture').checked = a.picture !== false;
   renderAnkiStatus();
   renderDecks();
 }
 
-/** Status dot: green ready, amber missing Lapis, grey not there. */
+/** One word of status. Any other failure's own message shows on hover. */
 function renderAnkiStatus() {
   const s = ankiStatus;
-  let cls = 'idle', state = 'not checked yet', detail = '';
-  if (s && s.running && s.model) {
-    cls = 'live';
-    state = 'Ready';
-    const n = (s.decks || []).length;
-    detail = `Lapis note type · ${n} ${n === 1 ? 'deck' : 'decks'}`;
-  } else if (s && s.running) {
-    cls = 'away';
-    state = 'No Lapis';
-    detail = 'install it below';
+  let state = 'not checked yet', reason = '';
+  if (s && s.running) {
+    state = s.model ? 'Ready' : 'No Lapis';
   } else if (s) {
-    // Other failures (timeout, 403) are shown as reported.
     const refused = /not running/.test(s.error || '');
-    state = refused ? 'Not running' : 'Not answering';
-    detail = refused
-      ? 'open Anki with AnkiConnect'
-      : (s.error || '');
+    state = refused ? 'Anki isn’t open' : 'Not answering';
+    reason = refused ? '' : (s.error || '');
   }
-  $('anki-dot').className = 'dot ' + cls;
   $('anki-state').textContent = state;
-  $('anki-detail').textContent = detail;
+  $('anki-state').title = reason;
 }
 
 // --- installing Lapis ---
@@ -510,7 +497,6 @@ async function installLapis() {
 
 async function refreshAnki() {
   $('anki-state').textContent = 'checking…';
-  $('anki-detail').textContent = '';
   // A rejection here is the bridge (e.g. an older main), not Anki.
   try {
     ankiStatus = await window.settings.ankiStatus();
@@ -630,6 +616,7 @@ function renderDecks() {
 
 $('anki-on').onchange = () => {
   ankiConfig().enabled = $('anki-on').checked;
+  $('anki-notes').classList.toggle('off', !$('anki-on').checked);
   saveAnki();
 };
 $('anki-picture').onchange = () => {
@@ -646,6 +633,11 @@ $('anki-refresh').onclick = () => refreshAnki();
 $('anki-install').onclick = () => installLapis();
 // The popup's Anki marks open this window on a given tab.
 window.settings.onShowTab((name) => { if (PANELS[name]) showTab(name); });
+window.settings.onTargetChanged(async () => {
+  config = await window.settings.getConfig();
+  selected = { ...(config.target || {}) };
+  renderWindows();
+});
 
 for (const id of ['mode', 'modifier', 'delay']) {
   $(id).onchange = () => { syncTriggerRows(); saveTrigger(); };

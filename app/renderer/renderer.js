@@ -251,6 +251,7 @@
     // Place by the hit line's orientation; vertical pages have horizontal titles.
     const lineVertical = line.vertical !== undefined ? !!line.vertical : pageVertical;
     popupView.render(res, el.getBoundingClientRect(), lineVertical);
+    strokesFor();
     pinned = true;
     lastHit = { li, ci };
     lastAnswer = res;
@@ -306,7 +307,7 @@
     popupView.setAnkiState(gi, 'adding');
     const r = await window.overlay.ankiAdd(note);
     if (seq !== ankiSeq) return;
-    if (r && r.ok) popupView.setAnkiState(gi, 'present', r.noteId);
+    if (r && r.ok) popupView.setAnkiState(gi, 'present', r.noteId, r.noPicture);
     else ankiFailed(gi, r);
   }
 
@@ -321,7 +322,39 @@
     else popupView.setAnkiState(gi, 'error', r ? r.error : 'Anki did not answer');
   }
 
+  // Kanji links: the card replaces the words; ‹ brings them back with fresh Anki marks.
+  async function openKanji(ch) {
+    const seq = lookupSeq;
+    const entries = await window.overlay.kanji(ch);
+    if (seq !== lookupSeq || !popupView.visible()) return;
+    ankiSeq++;              // marks from the word cards must not land on this one
+    popupView.showKanji(ch, entries || []);
+    strokesFor();
+  }
+
+  /** Fill the kanji card's stroke strip, if it has one and stroke data is installed. */
+  async function strokesFor() {
+    const box = document.querySelector('#popup .kstrokes');
+    if (!box || box.childNodes.length) return;
+    const seq = lookupSeq;
+    const data = await window.overlay.strokes(box.dataset.k);
+    if (seq !== lookupSeq || !box.isConnected || !data || !data.paths.length) return;
+    popupView.drawStrokes(box, data);
+  }
+
   document.getElementById('popup').addEventListener('click', (e) => {
+    const kanjiLink = e.target.closest('button.kj');
+    if (kanjiLink) {
+      e.stopPropagation();
+      openKanji(kanjiLink.dataset.k);
+      return;
+    }
+    if (e.target.closest('button.kj-back')) {
+      e.stopPropagation();
+      popupView.back();
+      if (lastAnswer) ankiMarks(lastAnswer);
+      return;
+    }
     const b = e.target.closest('button.anki');
     if (!b) return;
     e.stopPropagation();

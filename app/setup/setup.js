@@ -24,6 +24,7 @@
   const ui = {
     asked: false,                // Screen Recording was asked for
     base: true, extra: false,    // what is ticked
+    picked: false,               // they changed a tick themselves
     note: '',                    // why an import did not work
     target: null,                // the app picked
     ankiBusy: '', ankiError: '', ankiGo: false, ankiUntil: 0, ankiFirst: false,
@@ -36,7 +37,9 @@
 
   const have = (label) => main.dictionaries.includes(label);
   const extras = () => main.catalogue.filter((c) => c.id !== 'jitendex');
-  const haveExtras = () => extras().every((c) => have(c.label));
+  // Stroke order comes with Extras. Missing from the state, it is not asked for.
+  const strokesMissing = () => !!main.strokes && !main.strokes.installed;
+  const haveExtras = () => extras().every((c) => have(c.label)) && !strokesMissing();
   const haveAny = () => main.dictionaries.length > 0;
   const own = () =>
     main.dictionaries.filter((d) => !main.catalogue.some((c) => c.label === d));
@@ -64,7 +67,14 @@
     ? { title: `${names.length} dictionaries`, sub: names.join(', ') }
     : { title: names[0] || 'Your dictionary', sub: '' });
   const ankiReady = () => !!anki && anki.answers && anki.model;
-  const sameApp = (a, b) => !!a && !!b && (a.bundle ? a.bundle === b.bundle : a.app === b.app);
+  const sameApp = (a, b) => {
+    if (!a || !b) return false;
+    if (a.front || b.front) return !!a.front === !!b.front;
+    return a.bundle ? a.bundle === b.bundle : a.app === b.app;
+  };
+  const FRONT = {
+    front: true, bundle: null, app: null, windowId: null, label: 'Active window',
+  };
 
   // --- pieces ---------------------------------------------------------------------
 
@@ -133,8 +143,9 @@
       const mine = own();
       const base = { id: 'base', title: 'Jitendex', sub: 'Japanese to English',
                      mb: size(main.catalogue.slice(0, 1)) };
-      const more = { id: 'extra', title: 'Extras', sub: 'Names, kanji and word frequency',
-                     mb: size(extras()) };
+      const more = { id: 'extra', title: 'Extras',
+                     sub: 'Names, kanji, stroke order and word frequency',
+                     mb: size(extras()) + (strokesMissing() ? main.strokes.mb : 0) };
       const get = wanted();
       const mb = [base, more].reduce((sum, d) => sum + (get.includes(d.id) ? d.mb : 0), 0);
       const started = [JOB.base, JOB.extra, 'import'].some((name) => busy(job(name)));
@@ -167,9 +178,13 @@
         + `<span class="txt"><b>${esc(a.app)}</b>`
         + `${a.title && a.title !== a.app ? `<small>${esc(a.title)}</small>` : ''}`
         + '</span></button></li>';
-      const list = !apps ? '' : apps.length
-        ? `<ul class="rows picks">${apps.map(item).join('')}</ul>`
-        : '<div class="empty">Open the app you read in</div>';
+      const front = '<li><button type="button" class="pick row" data-app="front"'
+        + ` aria-pressed="${sameApp(FRONT, ui.target)}"><span class="front-icon"></span>`
+        + '<span class="txt"><b>Active window</b>'
+        + '<small>Whichever window is in front, in any app</small></span></button></li>';
+      // With no app open, Active window still works; the hint says how to pick one.
+      const list = !apps ? '' : `<ul class="rows picks">${front}${apps.map(item).join('')}</ul>`
+        + (apps.length ? '' : '<div class="empty">Open the app you read in</div>');
       return { h: 'Choose a window', body: list,
                foot: BACK + GAP + (ui.target ? btn('next', 'Continue', { primary: true })
                  : btn('later', 'Skip')) };
@@ -428,8 +443,9 @@
       const from = at;
       if (at === 'window' && !sameApp(ui.target, main.target)) {
         const { bundle, app } = ui.target;
-        const target = { bundle: bundle || null, app: bundle ? null : app,
-                         windowId: null, label: app };
+        const target = ui.target.front
+          ? FRONT
+          : { bundle: bundle || null, app: bundle ? null : app, windowId: null, label: app };
         await api.saveTarget(target);
         main.target = target;
       }
@@ -483,21 +499,28 @@
   step.addEventListener('click', async (e) => {
     const act = e.target.closest('[data-act]'), pick = e.target.closest('[data-app]');
     if (act) await ACT[act.dataset.act]();
-    else if (pick) ui.target = apps[Number(pick.dataset.app)];
+    else if (pick) {
+      ui.target = pick.dataset.app === 'front' ? FRONT : apps[Number(pick.dataset.app)];
+    }
     else return;
     draw();
   });
   step.addEventListener('change', (e) => {
-    if (e.target.dataset.check) ui[e.target.dataset.check] = e.target.checked;
-    else if ('deck' in e.target.dataset) ui.deck = e.target.value;
+    if (e.target.dataset.check) {
+      ui[e.target.dataset.check] = e.target.checked;
+      ui.picked = true;
+    } else if ('deck' in e.target.dataset) {
+      ui.deck = e.target.value;
+    }
     draw();
   });
 
   api.onProgress(async (p) => {
     if (!main) return;
-    // After an import, Jitendex is no longer pre-ticked.
+    // Their own is enough to go on with, unless they chose the ticks themselves.
     const fresh = (job(p.job) || {}).phase !== p.phase;
-    if (p.job === 'import' && p.phase === 'indexing' && fresh) ui.base = false;
+    const imported = p.job === 'import' && p.phase === 'indexing' && fresh;
+    if (imported && !ui.picked) ui.base = false;
     main.jobs[p.job] = p;
     if (p.phase === 'done') main = await api.state();
     draw();

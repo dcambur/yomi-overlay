@@ -14,9 +14,12 @@ struct Target {
     var bundleIDs: Set<String> = defaultBundleIDs
     var appNames: Set<String> = []
     var windowID: CGWindowID? = nil
+    /// Read whatever window is in front, of any app but this one's parent.
+    var followsFront = false
 
     /// The windows this target means, out of every window there is.
     func windows(in all: [SCWindow]) -> [SCWindow] {
+        if followsFront { return all.filter { !isOurs($0) } }
         guard let wid = windowID else { return all.filter(owns) }
         // `--window` on its own names no app: that window or nothing.
         let namesApp = bundleIDs != defaultBundleIDs || !appNames.isEmpty
@@ -32,6 +35,24 @@ struct Target {
 }
 
 var target = Target()
+
+/// Our own windows (the popup, Settings) belong to the app that started us.
+func isOurs(_ w: SCWindow) -> Bool {
+    w.owningApplication?.processID == getppid()
+}
+
+/// The app owning the frontmost ordinary window that is not ours, by process id.
+func frontmostPid(in infos: [[String: Any]]) -> pid_t? {
+    let parent = getppid()
+    for info in infos {
+        guard (info[kCGWindowLayer as String] as? Int) == 0, !isTransparent(info),
+            let pid = info[kCGWindowOwnerPID as String] as? Int, pid_t(pid) != parent,
+            let r = windowRect(info), r.width > 200, r.height > 200
+        else { continue }
+        return pid_t(pid)
+    }
+    return nil
+}
 
 /// SCShareableContent with a deadline; discovery can stall just like capture.
 func shareableContent(timeout: Double = sckDeadline) async throws -> SCShareableContent {
@@ -145,7 +166,12 @@ func chooseWindow() async throws -> TargetWindow? {
     }
 
     let content = try await sharedContent(matching: onScreenSignature(infos))
-    let windows = target.windows(in: content.windows)
+    // Following the front window narrows to the app that owns it.
+    let frontPid = target.followsFront ? frontmostPid(in: infos) : nil
+    if target.followsFront, frontPid == nil { return nil }
+    let windows = target.windows(in: content.windows).filter {
+        frontPid == nil || $0.owningApplication?.processID == frontPid
+    }
     guard !windows.isEmpty else { return nil }
 
     // Windows on other Spaces get parked mostly off-screen, and capture ignores

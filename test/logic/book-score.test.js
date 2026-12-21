@@ -31,7 +31,7 @@ test('a glyph counts as placed only on its own character', () => {
   assert.strictEqual(score.placement(truth, [{ ...line('少年の頭'), ruby: true }]).placed, 0);
 });
 
-test('words are what a reader points at, not particles', () => {
+test('words are what a reader points at, not particles', async () => {
   const dict = { 少年: 2, 頭: 1, アキラ: 3 };
   const lookup = (g) => {
     for (let n = Math.min(g.length, 4); n > 0; n--) {
@@ -40,9 +40,10 @@ test('words are what a reader points at, not particles', () => {
     }
     return g[0] === 'の' ? { surface: 'の', matchLength: 1 } : null;
   };
-  const w = score.words(line('少年の頭'), lookup);
+  const w = await score.words(line('少年の頭'), lookup);
   assert.deepStrictEqual(w.map((x) => x.term), ['少年', '頭']);
-  assert.deepStrictEqual(score.words(line('アキラの'), lookup).map((x) => x.term), ['アキラ']);
+  const katakana = await score.words(line('アキラの'), lookup);
+  assert.deepStrictEqual(katakana.map((x) => x.term), ['アキラ']);
 });
 
 test('the same entry reached through a variant is the same word', () => {

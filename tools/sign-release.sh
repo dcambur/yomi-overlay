@@ -3,7 +3,7 @@
 #
 #   tools/sign-release.sh "/tmp/release/.../Yomi Overlay.app" "<identity>"
 #
-# Not `codesign --deep`: it skips programs in unusual places (bin/yomi, ShipIt, some dylibs).
+# Not `codesign --deep`: it skips programs in unusual places (bin/, ShipIt, some dylibs).
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

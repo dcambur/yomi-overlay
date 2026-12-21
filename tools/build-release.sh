@@ -16,6 +16,7 @@ ELECTRON_VERSION="$(node -p "require('$APP_DIR/package.json').devDependencies.el
 
 echo "==> Building the Swift capture helper"
 "$HERE/../ocr/build.sh" >/dev/null
+"$HERE/../dict/build.sh" >/dev/null
 
 echo "==> Packaging the loader shell (Electron $ELECTRON_VERSION)"
 rm -rf "$OUT"
@@ -39,9 +40,24 @@ for part in main.js paths.js main renderer settings setup preload assets vendor 
 done
 rm -rf "$RES/app/shell"
 
-echo "==> Copying the helper"
+echo "==> Copying the helpers"
 mkdir -p "$RES/bin"
 cp "$OCR_BIN" "$RES/bin/yomi"
+cp "$DICT_BIN" "$RES/bin/yomi-dict"
+
+echo "==> Copying the licenses"
+HOSHIDICTS="$PROJECT_ROOT/dict/vendor/hoshidicts"
+mkdir -p "$RES/licenses"
+cp "$PROJECT_ROOT/LICENSE" "$PROJECT_ROOT/THIRD-PARTY.md" "$RES/licenses/"
+cp "$OUT/$APP_NAME-darwin-arm64/LICENSE" "$RES/licenses/electron.txt"
+for library in "$HOSHIDICTS" "$HOSHIDICTS"/external/*/; do
+  for text in "$library"/LICENSE "$library"/LICENSE.md "$library"/COPYING; do
+    if [ -f "$text" ]; then
+      cp "$text" "$RES/licenses/$(basename "$library").txt"
+      break
+    fi
+  done
+done
 
 # Chromium's UI strings are unused here (~46 MB). Use the real Versions/A path, since `find`
 # does not follow the top-level symlink, and do it before signing.

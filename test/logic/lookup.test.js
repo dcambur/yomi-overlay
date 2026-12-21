@@ -45,9 +45,9 @@ before(() => {
     dictionaries: [{ name: 'Words', enabled: true },
                    { name: 'KANJIDIC', enabled: true }],
   }));
-  const db = path.join(HOME, 'index.db');
-  build(dicts, db);
-  assert.ok(open(db), 'the fixture index did not open');
+  const store = path.join(HOME, 'lookup');
+  build(dicts, store);
+  assert.ok(open(store), 'the fixture store did not open');
 });
 
 after(() => {
@@ -55,23 +55,23 @@ after(() => {
   fs.rmSync(HOME, { recursive: true, force: true });
 });
 
-test('deinflects a conjugated verb to its dictionary form', () => {
-  const r = lookup(glyphs('見つけた'));
+test('deinflects a conjugated verb to its dictionary form', async () => {
+  const r = await lookup(glyphs('見つけた'));
   assert.ok(r, 'no result for 見つけた');
   assert.strictEqual(r.base, '見つける');
   assert.strictEqual(r.surface, '見つけた');
 });
 
-test('matchLength is counted in GLYPHS, so it indexes spans directly', () => {
-  const r = lookup(glyphs('見つけた本'));
+test('matchLength is counted in GLYPHS, so it indexes spans directly', async () => {
+  const r = await lookup(glyphs('見つけた本'));
   assert.ok(r);
   // 見つけた is four glyphs; a UTF-16 offset could not be used to slice spans.
   assert.strictEqual(r.matchLength, 4);
   assert.strictEqual(r.surface.length, r.matchLength);
 });
 
-test('longest match wins, and shorter prefixes still appear as groups', () => {
-  const r = lookup(glyphs('日本語'));
+test('longest match wins, and shorter prefixes still appear as groups', async () => {
+  const r = await lookup(glyphs('日本語'));
   assert.ok(r);
   assert.ok(r.groups.length > 1, 'expected more than one headword group');
   // Yomitan's chain: source length desc first.
@@ -84,8 +84,8 @@ test('longest match wins, and shorter prefixes still appear as groups', () => {
   assert.strictEqual(r.groups[0].surface, '日本語', 'the longer word first');
 });
 
-test('every group carries at least one entry with a dictionary name', () => {
-  const r = lookup(glyphs('言葉'));
+test('every group carries at least one entry with a dictionary name', async () => {
+  const r = await lookup(glyphs('言葉'));
   assert.ok(r);
   for (const g of r.groups) {
     assert.ok(g.entries.length > 0, `${g.surface} has no entries`);
@@ -96,9 +96,9 @@ test('every group carries at least one entry with a dictionary name', () => {
   }
 });
 
-test('falls back to the single kanji when no word matches', () => {
+test('falls back to the single kanji when no word matches', async () => {
   // In the kanji dictionary, and deliberately not a headword in the term one.
-  const r = lookup(glyphs('憑'));
+  const r = await lookup(glyphs('憑'));
   assert.ok(r, 'no kanji fallback');
   assert.strictEqual(r.matchLength, 1);
   assert.strictEqual(r.entries[0].dict, 'KANJIDIC');
@@ -106,54 +106,55 @@ test('falls back to the single kanji when no word matches', () => {
             'kanji entries must keep 音/訓 separate for the popup');
 });
 
-test('a word beats the kanji fallback', () => {
+test('a word beats the kanji fallback', async () => {
   // 人 is in both fixtures. The fallback is a last resort, not a competitor.
-  const r = lookup(glyphs('人'));
+  const r = await lookup(glyphs('人'));
   assert.ok(r);
   assert.strictEqual(r.groups[0].entries[0].dict, 'Words');
 });
 
-test('the commonest reading leads, whatever order the bank is in', () => {
-  const r = lookup(glyphs('神'));
+test('the commonest reading leads, whatever order the bank is in', async () => {
+  const r = await lookup(glyphs('神'));
   assert.ok(r);
-  const readings = r.groups[0].entries.map((e) => e.reading);
+  // One card per reading, as in Yomitan.
+  const readings = r.groups.map((g) => g.entries[0].reading);
   assert.strictEqual(readings[0], 'かみ',
                      `score decides, not bank order (${readings.join(', ')})`);
   assert.ok(readings.includes('しん'), 'the rarer reading is still offered');
 });
 
-test('NFKC-normalises the query, so OCR codepoint twins still hit', () => {
+test('NFKC-normalises the query, so OCR codepoint twins still hit', async () => {
   // The CJK-radical variant of 人 renders identically to the normal form but is
   // a different codepoint; OCR emits both.
-  const plain = lookup(glyphs('人'));
-  const twin = lookup(['⼈']);            // KANGXI RADICAL MAN
+  const plain = await lookup(glyphs('人'));
+  const twin = await lookup(['⼈']);            // KANGXI RADICAL MAN
   assert.ok(plain, 'no result for 人');
   assert.ok(twin, 'NFKC normalisation is not being applied to the query');
   assert.strictEqual(twin.surface, plain.surface);
 });
 
-test('accepts a plain string as well as a glyph array', () => {
-  const a = lookup(glyphs('言葉'));
-  const b = lookup('言葉');
+test('accepts a plain string as well as a glyph array', async () => {
+  const a = await lookup(glyphs('言葉'));
+  const b = await lookup('言葉');
   assert.strictEqual(b.surface, a.surface);
   assert.strictEqual(b.matchLength, a.matchLength);
 });
 
-test('returns null rather than throwing on empty input', () => {
-  assert.strictEqual(lookup([]), null);
-  assert.strictEqual(lookup(''), null);
+test('returns null rather than throwing on empty input', async () => {
+  assert.strictEqual(await lookup([]), null);
+  assert.strictEqual(await lookup(''), null);
 });
 
-test('respects maxLen, so the caller can bound the scan', () => {
-  const long = lookup(glyphs('日本語'), 2);
+test('respects maxLen, so the caller can bound the scan', async () => {
+  const long = await lookup(glyphs('日本語'), 2);
   assert.ok(long, 'the bounded scan still found the shorter word');
   assert.ok(long.matchLength <= 2, 'maxLen was ignored');
 });
 
-test('the route from the page form to the dictionary form is kept', () => {
+test('the route from the page form to the dictionary form is kept', async () => {
   // The deinflection steps are what a learner wants to see, and only the
   // transformer knows them.
-  const r = lookup(glyphs('見つけた'));
+  const r = await lookup(glyphs('見つけた'));
   assert.ok(r);
   const g = r.groups[0];
   assert.strictEqual(g.base, '見つける');
@@ -163,33 +164,33 @@ test('the route from the page form to the dictionary form is kept', () => {
             'each step is a name, not an object');
 });
 
-test('a word already in its dictionary form has no route', () => {
-  const r = lookup(glyphs('言葉'));
+test('a word already in its dictionary form has no route', async () => {
+  const r = await lookup(glyphs('言葉'));
   assert.deepStrictEqual(r.groups[0].route, [], 'nothing to explain');
   assert.strictEqual(r.groups[0].base, null);
 });
 
-test('行く, whose past and te-form no other verb shares, is found from them', () => {
+test('行く, whose past and te-form no other verb shares, is found from them', async () => {
   for (const form of ['行った', '行って', '行っていた', 'いった']) {
-    assert.ok(lookup(glyphs(form)).groups.some((g) => g.base === '行く'), form);
+    assert.ok((await lookup(glyphs(form))).groups.some((g) => g.base === '行く'), form);
   }
-  assert.strictEqual(lookup(glyphs('連れて行った')).base, '連れて行く');
-  assert.ok(!lookup(glyphs('行わない')).groups.some((g) => g.base === '行く'),
+  assert.strictEqual((await lookup(glyphs('連れて行った'))).base, '連れて行く');
+  assert.ok(!(await lookup(glyphs('行わない'))).groups.some((g) => g.base === '行く'),
             '行わない is only ever 行う');
 });
 
-test('deinflects an i-adjective, not just a verb', () => {
+test('deinflects an i-adjective, not just a verb', async () => {
   // Adjectives conjugate too: 高くなかった is as common as 見つけた.
   for (const form of ['高くない', '高かった', '高くなかった', '高ければ']) {
-    const r = lookup(glyphs(form));
+    const r = await lookup(glyphs(form));
     assert.ok(r, `no result for ${form}`);
     assert.strictEqual(r.base, '高い', `${form} did not reach 高い`);
   }
 });
 
-test('follows a chain of transformations, not just one step', () => {
+test('follows a chain of transformations, not just one step', async () => {
   // 信じる -> 信じられる -> 信じられて -> 信じられている: needs a recursive table.
-  const r = lookup(glyphs('信じられている'));
+  const r = await lookup(glyphs('信じられている'));
   assert.ok(r, 'no result for 信じられている');
   assert.strictEqual(r.base, '信じる');
   assert.ok(r.groups[0].route.length >= 2,

@@ -6,7 +6,7 @@ const { open: openDict } = require('./main/lookup.js');
 const { SupervisedChild } = require('./main/supervised-child.js');
 const { createHeldPress } = require('./main/held-press.js');
 const { logf } = require('./main/log.js');
-const { openSettings } = require('./main/settings-window.js');
+const { openSettings, sendSettings } = require('./main/settings-window.js');
 const {
   openSetup, sendSetup, setupNeeded, setupOpen,
 } = require('./main/setup-window.js');
@@ -45,8 +45,8 @@ if (!app.requestSingleInstanceLock()) {
   return;
 }
 // A second launch or Dock click opens setup if unfinished, Settings otherwise.
-const openMain = () => (setupOpen() || setupNeeded() || !cfg.targetChosen()
-  ? openSetup() : openSettings());
+const openMain = () => (setupOpen() || setupNeeded()
+  ? openSetup() : openSettings(cfg.targetChosen() ? undefined : 'window'));
 app.on('second-instance', openMain);
 // The watcher emits something every pass, so total silence means it wedged.
 const OCR_WATCHDOG_MS = 120000;
@@ -156,7 +156,7 @@ const eventsChild = new SupervisedChild({
 // Started without a target, macOS would ask for Screen Recording over setup.
 const startCapture = () => { if (cfg.targetChosen()) ocrChild.restart(); };
 
-ipc.register({ overlayWindow, ocrChild, eventsChild, tray, anki });
+const dictionaryJobs = ipc.register({ overlayWindow, ocrChild, eventsChild, tray, anki });
 
 app.on('will-quit', () => logf('will-quit'));
 app.on('before-quit', () => logf('before-quit'));
@@ -168,13 +168,21 @@ app.whenReady().then(() => {
   // only while a window is open.
   if (app.dock) app.dock.hide();
   app.on('activate', openMain);
+  if (dictionaries.needsRebuild()) dictionaryJobs.rebuildAll();
   // Fresh installs ship without a dictionary; everything but lookups still works.
   if (!openDict()) {
     console.error('no dictionary yet — add one from the menu bar: 読 → Settings → Dictionaries');
   }
   tray.build({
     onSettings: openSettings,
-    onSetup: openSetup,
+    onTarget: (target) => {
+      cfg.save({ target });
+      tray.refresh();
+      // As a target saved in Settings: drop the old page's glyphs, then capture anew.
+      overlayWindow.reset();
+      ocrChild.restart();
+      sendSettings('settings:target');
+    },
     onRestartCapture: () => {
       overlayWindow.revive();
       startCapture();

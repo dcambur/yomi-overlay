@@ -4,9 +4,10 @@
 const { ipcMain } = require('electron');
 const { logf } = require('./log.js');
 const cfg = require('./config.js');
-const { lookup, MAX_CARDS } = require('./lookup.js');
-const { listWindows } = require('./window-list.js');
+const { lookup, kanji, MAX_CARDS } = require('./lookup.js');
+const { listApps } = require('./window-list.js');
 const dictionaries = require('./dictionaries.js');
+const strokes = require('./strokes.js');
 const { createQueue } = require('./job-queue.js');
 const media = require('./media.js');
 const lookupModule = require('./lookup.js');
@@ -27,6 +28,7 @@ function reject(channel, why) {
 }
 
 const isStr = (v, max) => typeof v === 'string' && v.length <= max;
+const isChar = (value) => isStr(value, 4) && Array.from(value).length === 1;
 
 /** The glyph array the renderer sends, or a plain string. */
 function validGlyphs(v) {
@@ -59,20 +61,37 @@ function validNote(n) {
 }
 
 function register({ overlayWindow, ocrChild, eventsChild, tray, anki }) {
+  // A failed lookup is logged and shows as no result.
   ipcMain.handle('lookup', (_e, text, hint) => {
     if (!validGlyphs(text)) return reject('lookup', 'text is not a glyph array');
     if (hint != null && !isStr(hint, MAX_TEXT)) return reject('lookup', 'bad hint');
-    try { return lookup(text, 12, hint ?? null); } catch { return null; }
+    return lookup(text, 12, hint ?? null).catch((e) => {
+      logf('[lookup] ' + e.message);
+      return null;
+    });
+  });
+
+  ipcMain.handle('kanji', (_e, ch) => {
+    if (!isChar(ch)) return reject('kanji', 'not a character');
+    return kanji(ch).catch((e) => {
+      logf('[kanji] ' + e.message);
+      return [];
+    });
+  });
+  ipcMain.handle('strokes', (_e, ch) => {
+    if (!isChar(ch)) return reject('strokes', 'not a character');
+    if (!cfg.strokesShown()) return null;
+    try { return strokes.strokes(ch); } catch { return null; }
   });
 
   ipcMain.on('set-interactive', (_e, want) => overlayWindow.setInteractive(!!want));
 
   ipcMain.handle('cfg:get', () => {
-    // Re-read: the index can be rebuilt outside this process.
+    // Re-read: the store can be rebuilt outside this process.
     cfg.refreshDictionaries();
     return cfg.load();
   });
-  ipcMain.handle('cfg:windows', () => listWindows());
+  ipcMain.handle('cfg:windows', () => listApps());
 
   ipcMain.handle('cfg:save', (_e, next) => {
     if (!next || typeof next !== 'object' || Array.isArray(next)) {
@@ -162,7 +181,7 @@ function register({ overlayWindow, ocrChild, eventsChild, tray, anki }) {
   // --- dictionaries ---------------------------------------------------
   const { dialog } = require('electron');
 
-  // Serialized, since every job writes one index. Progress is kept for a window
+  // Serialized, since every job writes the one lookup store. Progress is kept for a window
   // opened mid-job.
   const jobs = new Map();
   const enqueue = createQueue((p) => {
@@ -176,7 +195,7 @@ function register({ overlayWindow, ocrChild, eventsChild, tray, anki }) {
     const result = await dictionaries.rebuildAsync((p) => {
       report({ phase: 'indexing', name: p.name, done: p.done, total: p.total });
     });
-    // Drop open handles to the old index and archives.
+    // Drop the old store's open dictionaries and archives.
     lookupModule.close();
     cfg.refreshDictionaries();
     media.forget();
@@ -206,33 +225,66 @@ function register({ overlayWindow, ocrChild, eventsChild, tray, anki }) {
   });
 
   /** Several catalogue entries as one job: one progress bar, one index build. */
-  const fetchDictionaries = (job, ids) => enqueue(job, async (report) => {
-    const mb = (id) => dictionaries.CATALOGUE.find((c) => c.id === id).mb;
-    const total = ids.reduce((sum, id) => sum + mb(id), 0);
-    let before = 0, added = false, failure = null;
-    report({ phase: 'downloading', got: 0, total });
-    try {
-      // Trying again keeps what a download that failed half-way had finished.
-      const have = new Set(dictionaries.catalogue().filter((c) => c.installed)
-        .map((c) => c.id));
-      for (const id of ids) {
-        const progress = (p) => report({
-          phase: 'downloading', total,
-          got: before + mb(id) * (p.total ? p.got / p.total : 0),
-        });
-        if (!have.has(id)) { await dictionaries.download(id, progress); added = true; }
-        before += mb(id);
-      }
-    } catch (e) { failure = e; }
-    // Index whatever did arrive, as an import does.
-    try {
-      if (added || !failure) await rebuildAndReopen(job, report);
-    } catch (e) { failure = failure || e; }
-    if (!failure) return;
-    logf(`[dict] ${job} failed: ${failure.message}`);
-    report({ phase: 'error', message: failure.message });
-  });
+  // Setup's Extras also brings stroke order, which is a file of its own, not a dictionary.
+  const fetchDictionaries = (job, ids, { withStrokes = false } = {}) =>
+    enqueue(job, async (report) => {
+      const mb = (id) => dictionaries.CATALOGUE.find((c) => c.id === id).mb;
+      const strokesWanted = withStrokes && !strokes.available();
+      const total = ids.reduce((sum, id) => sum + mb(id), 0) + (strokesWanted ? strokes.MB : 0);
+      let before = 0, added = false, failure = null;
+      report({ phase: 'downloading', got: 0, total });
+      try {
+        // Trying again keeps what a download that failed half-way had finished.
+        const have = new Set(dictionaries.catalogue().filter((c) => c.installed)
+          .map((c) => c.id));
+        for (const id of ids) {
+          const progress = (p) => report({
+            phase: 'downloading', total,
+            got: before + mb(id) * (p.total ? p.got / p.total : 0),
+          });
+          if (!have.has(id)) { await dictionaries.download(id, progress); added = true; }
+          before += mb(id);
+        }
+        if (strokesWanted) {
+          await strokes.download((p) => report({
+            phase: 'downloading', total,
+            got: before + strokes.MB * (p.total ? p.got / p.total : 0),
+          }));
+        }
+      } catch (e) { failure = e; }
+      // Index whatever did arrive, as an import does.
+      try {
+        if (added || !failure) await rebuildAndReopen(job, report);
+      } catch (e) { failure = failure || e; }
+      if (!failure) return;
+      logf(`[dict] ${job} failed: ${failure.message}`);
+      report({ phase: 'error', message: failure.message });
+    });
   registerSetup({ anki, jobs, fetchDictionaries });
+
+  // Stroke order is listed like a dictionary but has no index: only its own file changes.
+  const STROKES_JOB = strokes.LABEL;
+  ipcMain.handle('strokes:status', () => ({
+    installed: strokes.available(), mb: strokes.MB, credit: strokes.CREDIT,
+    label: strokes.LABEL,
+  }));
+  ipcMain.handle('strokes:download', () => enqueue(STROKES_JOB, async (report) => {
+    try {
+      const onProgress = (progress) => report({ phase: 'downloading', ...progress });
+      const count = await strokes.download(onProgress);
+      cfg.refreshDictionaries();
+      report({ phase: 'done', labels: [STROKES_JOB] });
+      return { ok: true, count };
+    } catch (e) {
+      logf('[strokes] download failed: ' + e.message);
+      report({ phase: 'error', message: e.message });
+      return { ok: false, error: e.message };
+    }
+  }));
+  ipcMain.handle('strokes:remove', () => {
+    try { strokes.remove(); cfg.refreshDictionaries(); return { ok: true }; }
+    catch (e) { return { ok: false, error: e.message }; }
+  });
 
   ipcMain.handle('dict:import', async (_e, job) => {
     const picked = await dialog.showOpenDialog({
@@ -272,29 +324,14 @@ function register({ overlayWindow, ocrChild, eventsChild, tray, anki }) {
     if (!entry) return { ok: false, error: `no such dictionary: ${file}` };
     const label = dictionaries.labelOf(file, entry.kind, entry.name);
     return enqueue(label, async (report) => {
-      try { dictionaries.remove(file); }
-      catch (e) { return { ok: false, error: e.message }; }
-
-      // Pruning takes ~2.6s against ~80s for a rebuild; old indexes without
-      // dict columns fall back to the rebuild.
-      let result;
+      let labels;
       try {
-        result = await dictionaries.pruneAsync(label, report);
+        dictionaries.remove(file);
+        ({ labels } = dictionaries.prune(file));
       } catch (e) {
-        logf('[dict] prune failed, rebuilding: ' + e.message);
-        result = { pruned: false };
+        logf('[dict] remove failed: ' + e.message);
+        return { ok: false, error: e.message };
       }
-      if (!result.pruned) {
-        try {
-          await rebuildAndReopen(file, report);
-        } catch (e) {
-          logf('[dict] rebuild after remove failed: ' + e.message);
-          report({ phase: 'error', message: e.message });
-          return { ok: false, error: e.message };
-        }
-        return { ok: true, rebuilt: true };
-      }
-      const { labels } = result;       // the worker wrote the manifest
       lookupModule.close();
       cfg.refreshDictionaries();
       media.forget();
@@ -304,6 +341,15 @@ function register({ overlayWindow, ocrChild, eventsChild, tray, anki }) {
   });
 
   ipcMain.on('cfg:close', () => closeSettings());
+
+  // For startup: rebuild from the archives already here, shown like any other job.
+  const REBUILD_JOB = 'Dictionaries';
+  const rebuildAll = () => enqueue(REBUILD_JOB, (report) =>
+    rebuildAndReopen(REBUILD_JOB, report).catch((e) => {
+      logf('[dict] rebuild failed: ' + e.message);
+      report({ phase: 'error', message: e.message });
+    }));
+  return { rebuildAll };
 }
 
 module.exports = { register, validNote };

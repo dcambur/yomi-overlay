@@ -1,4 +1,4 @@
-// Dictionary jobs run one at a time, in order: each writes index.db, and two at
+// Dictionary jobs run one at a time, in order: each writes the lookup store, and two at
 // once would race. Tests the queue ipc.js uses, with no Electron window.
 
 const test = require('node:test');

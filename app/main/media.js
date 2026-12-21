@@ -22,26 +22,26 @@ function archiveFor(label, dictionaries) {
   if (hit) return hit;
   const entry = dictionaries.installed().find((d) => d.label === label);
   if (!entry) return null;
-  let z;
+  let archive;
   try {
-    z = zip.open(path.join(dictionaries.DICTS_DIR, entry.file));
+    archive = zip.open(path.join(dictionaries.DICTS_DIR, entry.file));
   } catch (e) {
     logf(`[media] cannot open ${entry.file}: ${e.message}`);
     return null;
   }
-  open.set(label, z);
+  open.set(label, archive);
   while (open.size > MAX_OPEN) {
     const oldest = open.keys().next().value;
     try { open.get(oldest).close(); } catch { /* already closed */ }
     open.delete(oldest);
   }
-  return z;
+  return archive;
 }
 
 /** Drop every open archive. Called whenever the installed set changes. */
 function forget() {
-  for (const z of open.values()) {
-    try { z.close(); } catch { /* already closed */ }
+  for (const archive of open.values()) {
+    try { archive.close(); } catch { /* already closed */ }
   }
   open.clear();
 }
@@ -55,11 +55,11 @@ function serve(url, dictionaries) {
   const name = parts.join('/');
   if (!label || !name) return new Response('bad media path', { status: 400 });
 
-  const z = archiveFor(label, dictionaries);
-  if (!z) return new Response('no such dictionary', { status: 404 });
+  const archive = archiveFor(label, dictionaries);
+  if (!archive) return new Response('no such dictionary', { status: 404 });
   let bytes;
   try {
-    bytes = z.read(name);
+    bytes = archive.read(name);
   } catch {
     // Missing entry or unsupported compression.
     return new Response('no such image', { status: 404 });
