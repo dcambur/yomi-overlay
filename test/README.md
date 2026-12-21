@@ -96,10 +96,10 @@ skipped, and "all green" meant "all absent". Add a case by generating the
 dictionary that shows it (`make-dictionary.js`), never by adding a file to
 `data/`.
 
-`fixtures/legacy-index.js` is the exception that proves it: `lookup.js` must
-keep reading indexes built by `tools/build-index.py`, so that test builds one by
-calling the old builder's own loaders. It needs `python3`, and says so when it
-skips.
+The lookup tests run against the real `bin/yomi-dict` (build it with
+`dict/build.sh`). Generated term entries get a word class from their ending
+(`wordClass` in `make-dictionary.js`), because the lookup drops conjugated
+matches whose word class does not fit.
 
 A failing supervision test used to leave its stub child alive and the lane
 with it, for good; every stub is now stopped after each test, and

@@ -61,15 +61,22 @@ function validNote(n) {
 }
 
 function register({ overlayWindow, ocrChild, eventsChild, tray, anki }) {
+  // A failed lookup is logged and shows as no result.
   ipcMain.handle('lookup', (_e, text, hint) => {
     if (!validGlyphs(text)) return reject('lookup', 'text is not a glyph array');
     if (hint != null && !isStr(hint, MAX_TEXT)) return reject('lookup', 'bad hint');
-    try { return lookup(text, 12, hint ?? null); } catch { return null; }
+    return lookup(text, 12, hint ?? null).catch((e) => {
+      logf('[lookup] ' + e.message);
+      return null;
+    });
   });
 
   ipcMain.handle('kanji', (_e, ch) => {
     if (!isChar(ch)) return reject('kanji', 'not a character');
-    try { return kanji(ch); } catch { return []; }
+    return kanji(ch).catch((e) => {
+      logf('[kanji] ' + e.message);
+      return [];
+    });
   });
   ipcMain.handle('strokes', (_e, ch) => {
     if (!isChar(ch)) return reject('strokes', 'not a character');
@@ -80,7 +87,7 @@ function register({ overlayWindow, ocrChild, eventsChild, tray, anki }) {
   ipcMain.on('set-interactive', (_e, want) => overlayWindow.setInteractive(!!want));
 
   ipcMain.handle('cfg:get', () => {
-    // Re-read: the index can be rebuilt outside this process.
+    // Re-read: the store can be rebuilt outside this process.
     cfg.refreshDictionaries();
     return cfg.load();
   });
@@ -174,7 +181,7 @@ function register({ overlayWindow, ocrChild, eventsChild, tray, anki }) {
   // --- dictionaries ---------------------------------------------------
   const { dialog } = require('electron');
 
-  // Serialized, since every job writes one index. Progress is kept for a window
+  // Serialized, since every job writes the one lookup store. Progress is kept for a window
   // opened mid-job.
   const jobs = new Map();
   const enqueue = createQueue((p) => {
@@ -188,7 +195,7 @@ function register({ overlayWindow, ocrChild, eventsChild, tray, anki }) {
     const result = await dictionaries.rebuildAsync((p) => {
       report({ phase: 'indexing', name: p.name, done: p.done, total: p.total });
     });
-    // Drop open handles to the old index and archives.
+    // Drop the old store's open dictionaries and archives.
     lookupModule.close();
     cfg.refreshDictionaries();
     media.forget();
@@ -317,29 +324,14 @@ function register({ overlayWindow, ocrChild, eventsChild, tray, anki }) {
     if (!entry) return { ok: false, error: `no such dictionary: ${file}` };
     const label = dictionaries.labelOf(file, entry.kind, entry.name);
     return enqueue(label, async (report) => {
-      try { dictionaries.remove(file); }
-      catch (e) { return { ok: false, error: e.message }; }
-
-      // Pruning takes ~2.6s against ~80s for a rebuild; old indexes without
-      // dict columns fall back to the rebuild.
-      let result;
+      let labels;
       try {
-        result = await dictionaries.pruneAsync(label, report);
+        dictionaries.remove(file);
+        ({ labels } = dictionaries.prune(file));
       } catch (e) {
-        logf('[dict] prune failed, rebuilding: ' + e.message);
-        result = { pruned: false };
+        logf('[dict] remove failed: ' + e.message);
+        return { ok: false, error: e.message };
       }
-      if (!result.pruned) {
-        try {
-          await rebuildAndReopen(file, report);
-        } catch (e) {
-          logf('[dict] rebuild after remove failed: ' + e.message);
-          report({ phase: 'error', message: e.message });
-          return { ok: false, error: e.message };
-        }
-        return { ok: true, rebuilt: true };
-      }
-      const { labels } = result;       // the worker wrote the manifest
       lookupModule.close();
       cfg.refreshDictionaries();
       media.forget();
@@ -349,6 +341,15 @@ function register({ overlayWindow, ocrChild, eventsChild, tray, anki }) {
   });
 
   ipcMain.on('cfg:close', () => closeSettings());
+
+  // For startup: rebuild from the archives already here, shown like any other job.
+  const REBUILD_JOB = 'Dictionaries';
+  const rebuildAll = () => enqueue(REBUILD_JOB, (report) =>
+    rebuildAndReopen(REBUILD_JOB, report).catch((e) => {
+      logf('[dict] rebuild failed: ' + e.message);
+      report({ phase: 'error', message: e.message });
+    }));
+  return { rebuildAll };
 }
 
 module.exports = { register, validNote };

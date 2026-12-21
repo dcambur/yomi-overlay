@@ -18,13 +18,14 @@ mk.termDictionary(path.join(SRC, SAMPLE), { title: 'Sample', entries: 12 });
 // does not redirect it, so aim it explicitly before the module loads.
 process.env.YOMI_USER_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'yomi-user-'));
 const dictionaries = require(path.join(ROOT, 'app/main/dictionaries.js'));
+const store = require(path.join(ROOT, 'app/main/dict-store.js'));
 
 // Refuse to run if anything destructive would land in the checkout.
 const SCRATCH = process.env.YOMI_USER_DIR;
 assert.ok(dictionaries.DICTS_DIR.startsWith(SCRATCH),
           `refusing to run: dictionaries dir is ${dictionaries.DICTS_DIR}`);
-assert.ok(!dictionaries.INDEX_PATH.startsWith(ROOT),
-          `refusing to run: index path is inside the checkout (${dictionaries.INDEX_PATH})`);
+assert.ok(store.STORE_DIR.startsWith(SCRATCH),
+          `refusing to run: the lookup store is ${store.STORE_DIR}`);
 
 
 test('dictionary catalogue', () => {
@@ -115,17 +116,21 @@ test('importing', async (t) => {
     assert.strictEqual(dictionaries.installed().length, 0);
   });
 
-  await t.test('rebuilding with nothing installed clears the index', () => {
-    const r = dictionaries.rebuild();
+  await t.test('rebuilding with nothing installed clears the store', async () => {
+    const r = await dictionaries.rebuildAsync();
     assert.deepStrictEqual(r.labels, []);
-    assert.ok(!fs.existsSync(dictionaries.INDEX_PATH), 'no index left behind');
+    assert.ok(!fs.existsSync(store.STORE_DIR), 'no store left behind');
   });
 
-  await t.test('rebuilding indexes what was imported', () => {
+  await t.test('rebuilding builds what was imported, and removing takes it out', async () => {
     dictionaries.importFile(path.join(SRC, SAMPLE));
-    const r = dictionaries.rebuild();
+    const r = await dictionaries.rebuildAsync();
     assert.ok(r.labels.includes('Sample'), 'labelled by the builder');
-    assert.ok(r.rows > 0 && r.keys > 0, 'has content');
-    assert.ok(fs.existsSync(dictionaries.INDEX_PATH), 'index written');
+    assert.ok(r.counts[SAMPLE] > 0, 'has content');
+    assert.deepStrictEqual(store.readManifest().map((entry) => entry.label), ['Sample']);
+
+    dictionaries.remove(SAMPLE);
+    assert.deepStrictEqual(dictionaries.prune(SAMPLE).labels, []);
+    assert.ok(!fs.existsSync(store.STORE_DIR), 'the last one out removes the store');
   });
 });

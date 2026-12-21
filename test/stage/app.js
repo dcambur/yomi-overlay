@@ -168,7 +168,7 @@ function stageDictionary(dir) {
   fs.mkdirSync(path.join(dir, 'dicts'));
   mk.termDictionary(path.join(dir, 'dicts', 'stage.zip'),
                     { title: 'Stage', shape: 'jmdict', words: STAGE_WORDS });
-  build(path.join(dir, 'dicts'), path.join(dir, 'index.db'));
+  build(path.join(dir, 'dicts'), path.join(dir, 'lookup'));
 }
 
 /** The app over `target` on the stage, with a dictionary of the stage page's words. */

@@ -30,12 +30,8 @@ const PRELOAD_DIR = path.join(APP_DIR, 'preload');
 /** Tray icons and other bundled image assets. */
 const ASSETS_DIR = path.join(APP_DIR, 'assets');
 
-/** Generated + user data: index.db, dictionaries.json, config.json, dicts/. */
+/** Generated + user data: lookup/, dictionaries.json, config.json, dicts/. */
 const DATA_DIR = path.join(PROJECT_ROOT, 'data');
-
-// Read-only material the app ships with. In a release it is inside the signed
-// bundle, so nothing may write there.
-const ASSET_DIR = BUNDLED ? path.join(process.resourcesPath, 'data') : DATA_DIR;
 
 // Everything the app writes. YOMI_USER_DIR lets tests aim it elsewhere: in a
 // checkout it is the real data/ directory.
@@ -58,9 +54,11 @@ const BIN_DIR = BUNDLED
 
 /** The capture helper. */
 const OCR_BIN = path.join(BIN_DIR, 'yomi');
+/** Dictionary import and lookup (hoshidicts). The index worker is handed the path. */
+const DICT_BIN = process.env.YOMI_DICT_BIN || path.join(BIN_DIR, 'yomi-dict');
 
 module.exports = {
   PROJECT_ROOT, APP_DIR, RENDERER_DIR, SETTINGS_DIR, SETUP_DIR,
-  PRELOAD_DIR, ASSETS_DIR, DATA_DIR, ASSET_DIR, USER_DIR, LOG_FILE,
-  BIN_DIR, OCR_BIN, BUNDLED,
+  PRELOAD_DIR, ASSETS_DIR, DATA_DIR, USER_DIR, LOG_FILE,
+  BIN_DIR, OCR_BIN, DICT_BIN, BUNDLED,
 };

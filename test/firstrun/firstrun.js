@@ -42,8 +42,10 @@ function freshCopy({ helper = true } = {}) {
   const link = (...p) => fs.symlinkSync(path.join(ROOT, ...p), path.join(root, ...p));
   link('app', 'node_modules');
   link('node_modules');
+  // And what its native build leaves: the submodule is not in ls-files.
+  fs.mkdirSync(path.join(root, 'bin'));
+  link('bin', 'yomi-dict');
   if (helper) {
-    fs.mkdirSync(path.join(root, 'bin'));
     fs.copyFileSync(path.join(__dirname, 'fake-yomi.sh'), path.join(root, 'bin', 'yomi'));
     fs.chmodSync(path.join(root, 'bin', 'yomi'), 0o755);
   }

@@ -79,10 +79,10 @@ else
 fi
 
 # --- 4. Lookup index ----------------------------------------------------------
-if [ -f "$DATA_DIR/index.db" ] && [ -f "$DATA_DIR/dictionaries.json" ]; then
-  step "index.db present — skipping build (re-run tools/build-index.sh after adding dictionaries)"
+if [ -f "$DATA_DIR/lookup/manifest.json" ]; then
+  step "Lookup store present — skipping build (re-run tools/build-index.sh after adding dictionaries)"
 else
-  step "Building the lookup index (takes a few minutes)"
+  step "Building the lookup store"
   "$TOOLS_DIR/build-index.sh"
 fi
 

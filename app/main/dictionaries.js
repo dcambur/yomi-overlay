@@ -1,18 +1,14 @@
-// Downloads the free dictionaries, imports the user's own, and builds the index.
+// Downloads the free dictionaries, imports the user's own, and builds the lookup store.
 // Release URLs are resolved at download time: upstream rebuilds often.
 
 const fs = require('fs');
 const path = require('path');
 const { fork } = require('child_process');
-const { USER_DIR } = require('../paths.js');
-const { DatabaseSync } = require('node:sqlite');
-const { hasTable } = require('./db-util.js');
-const {
-  build, classify, freqLabel, upgradeKanji: upgradeKanjiAt, KNOWN_LABELS,
-} = require('./index-builder.js');
+const { DICT_BIN, USER_DIR } = require('../paths.js');
+const { classify, freqLabel, KNOWN_LABELS } = require('./index-builder.js');
+const store = require('./dict-store.js');
 
 const DICTS_DIR = path.join(USER_DIR, 'dicts');
-const INDEX_PATH = path.join(USER_DIR, 'index.db');
 
 // `file` is also the key index-builder.js uses for labels and order; don't rename.
 // `mb` is the download size, shown before it starts.
@@ -103,7 +99,7 @@ async function resolveURL(entry) {
   return asset.browser_download_url;
 }
 
-/** Dictionaries present on this machine, with what the index made of them. */
+/** Dictionaries present on this machine, and what each is called. */
 function installed() {
   if (!fs.existsSync(DICTS_DIR)) return [];
   return fs.readdirSync(DICTS_DIR)
@@ -115,7 +111,7 @@ function installed() {
       const cat = CATALOGUE.find((c) => c.label === label);
       return {
         file,
-        // The index's name for it: priority list, manifest and pruning all key on this.
+        // Its label: the priority list and the manifest key on this.
         label,
         name: cat ? cat.name : label,
         // The archive's own title: identifies the same dictionary under any filename.
@@ -228,7 +224,7 @@ function importFile(src) {
   return { file, kind: info.kind, title: info.title, replaced };
 }
 
-/** Forget a dictionary. The index still holds it until it is pruned. */
+/** Forget a dictionary's archive. Its folder in the store goes with prune(). */
 function remove(file) {
   // basename, so a crafted name cannot reach outside the dictionaries folder.
   const target = path.join(DICTS_DIR, path.basename(file));
@@ -236,7 +232,7 @@ function remove(file) {
   fs.rmSync(target);
 }
 
-/** What the index calls a dictionary, derived the same way the build did. */
+/** What the store calls a dictionary, derived the same way the build did. */
 function labelOf(file, kind, title) {
   if (kind === 'freq' || kind === 'pitch') return freqLabel(file);
   return KNOWN_LABELS[file] || title || file.replace(/\.zip$/i, '');
@@ -250,100 +246,27 @@ function namesOf(sources) {
   });
 }
 
-/** Can this index have one dictionary deleted out of it, or must it be rebuilt? */
-function prunable(db) {
-  const cols = (t) => db.prepare(`PRAGMA table_info(${t})`).all().map((c) => c.name);
-  return cols('kanji').includes('dict') && cols('pitch').includes('dict')
-    && cols('terms').includes('dict');
+// Removing is deleting the archive's folder in the store: no rebuild, no worker.
+function prune(file) {
+  const labels = store.removeFile(file);
+  store.writeLabels(labels);
+  if (!labels.length) fs.rmSync(store.STORE_DIR, { recursive: true, force: true });
+  return { labels };
 }
 
-// Delete one dictionary's rows instead of rebuilding (seconds vs ~80 s).
-// An index without dict columns can't be pruned; the caller rebuilds instead.
-function prune(label, onProgress = () => {}) {
-  if (!fs.existsSync(INDEX_PATH)) return { pruned: false, reason: 'no index' };
-  // The lookup connection may hold a lock briefly; waiting beats an ~80 s rebuild.
-  const db = new DatabaseSync(INDEX_PATH, { timeout: 5000 });
-  try {
-    if (!prunable(db)) return { pruned: false, reason: 'index predates per-dictionary rows' };
-    onProgress({ phase: 'pruning', step: 'entries', done: 0, total: 3 });
-    db.exec('BEGIN');
-    db.prepare('DELETE FROM terms WHERE dict = ?').run(label);
-    db.prepare('DELETE FROM kanji WHERE dict = ?').run(label);
-    if (hasTable(db, 'kanji_tags')) {
-      db.prepare('DELETE FROM kanji_tags WHERE dict = ?').run(label);
-    }
-    db.prepare('DELETE FROM pitch WHERE dict = ?').run(label);
-    db.prepare('DELETE FROM freq  WHERE source = ?').run(label);
-    db.exec('COMMIT');
-
-    onProgress({ phase: 'pruning', step: 'glossaries', done: 1, total: 3 });
-    db.exec('BEGIN');
-    db.exec('DELETE FROM glosses WHERE NOT EXISTS'
-            + ' (SELECT 1 FROM terms WHERE terms.gloss = glosses.id)');
-    db.exec('COMMIT');
-
-    onProgress({ phase: 'pruning', step: 'reclaiming space', done: 2, total: 3 });
-    const left = db.prepare('SELECT COUNT(*) AS n FROM terms').get().n;
-    const any = left
-      + db.prepare('SELECT COUNT(*) AS n FROM kanji').get().n
-      + db.prepare('SELECT COUNT(*) AS n FROM pitch').get().n
-      + db.prepare('SELECT COUNT(*) AS n FROM freq').get().n;
-    // Deleting rows does not shrink the file.
-    if (any) db.exec('VACUUM');
-    db.close();
-    if (!any) fs.rmSync(INDEX_PATH, { force: true });
-    // Written here in the worker: its terms scan would block the main process ~250 ms.
-    return { pruned: true, rows: left, emptied: !any, labels: writeManifest() };
-  } finally {
-    try { db.close(); } catch { /* closed above on the success path */ }
-  }
+/** Nothing installed: no store, and a labels file that says so. */
+function emptyStore() {
+  fs.rmSync(store.STORE_DIR, { recursive: true, force: true });
+  store.writeLabels([]);
+  return { labels: [], counts: {}, skipped: [] };
 }
 
-/** The manifest, rewritten from what is still installed and still indexed. */
-function writeManifest() {
-  const labels = [];
-  if (fs.existsSync(INDEX_PATH)) {
-    const db = new DatabaseSync(INDEX_PATH, { readOnly: true });
-    try {
-      // Build order is the popup's sense priority, and rowid preserves it.
-      for (const r of db.prepare(
-        'SELECT dict, MIN(rowid) AS first FROM terms GROUP BY dict ORDER BY first').all()) {
-        if (r.dict) labels.push(r.dict);
-      }
-      for (const sql of ['SELECT DISTINCT dict FROM kanji',
-                         'SELECT DISTINCT dict FROM pitch',
-                         'SELECT DISTINCT source AS dict FROM freq']) {
-        for (const r of db.prepare(sql).all()) {
-          if (r.dict && !labels.includes(r.dict)) labels.push(r.dict);
-        }
-      }
-    } finally { db.close(); }
-  }
-  fs.mkdirSync(path.dirname(INDEX_PATH), { recursive: true });
-  fs.writeFileSync(path.join(path.dirname(INDEX_PATH), 'dictionaries.json'),
-                   JSON.stringify(labels, null, 2) + '\n');
-  return labels;
-}
-
-/** Nothing installed: no index, and a manifest that says so. */
-function emptyIndex() {
-  fs.rmSync(INDEX_PATH, { force: true });
-  // build() normally writes the manifest; with nothing to build, write it here.
-  writeManifest();
-  return { labels: [], rows: 0, keys: 0, glosses: 0, counts: {}, skipped: [] };
-}
-
-function rebuild(onProgress = () => {}) {
-  if (!installed().length) return emptyIndex();
-  return build(DICTS_DIR, INDEX_PATH, onProgress);
-}
-
-// Run a build or prune in a child process so the overlay stays responsive.
+// Imports run in a child process so the overlay stays responsive.
 // ELECTRON_RUN_AS_NODE reuses the app binary as Node.
 function inWorker(message, onProgress) {
   return new Promise((resolve, reject) => {
     const child = fork(require.resolve('./index-build-worker.js'), [], {
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', YOMI_DICT_BIN: DICT_BIN },
       stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
     });
     let settled = false;
@@ -362,23 +285,20 @@ function inWorker(message, onProgress) {
 }
 
 function rebuildAsync(onProgress = () => {}) {
-  if (!installed().length) return Promise.resolve(emptyIndex());
-  return inWorker({ type: 'build', dictsDir: DICTS_DIR, outPath: INDEX_PATH },
+  if (!installed().length) return Promise.resolve(emptyStore());
+  return inWorker({ type: 'build', dictsDir: DICTS_DIR, storeDir: store.STORE_DIR },
                   onProgress);
 }
 
-function pruneAsync(label, onProgress = () => {}) {
-  return inWorker({ type: 'prune', label }, onProgress);
-}
-
-/** Bring an older index's kanji tables up to date; true if it did. */
-function upgradeKanji() {
-  return upgradeKanjiAt(DICTS_DIR, INDEX_PATH);
+// Archives with nothing built from them: a first start after an update from the
+// SQLite index, or a build that was cut off. The old index file goes as well.
+function needsRebuild() {
+  fs.rmSync(path.join(USER_DIR, 'index.db'), { force: true });
+  return installed().length > 0 && !store.built();
 }
 
 module.exports = {
   importFiles, namesOf,
-  CATALOGUE, catalogue, installed, download, importFile, remove, rebuild,
-  rebuildAsync, pruneAsync, prune, upgradeKanji, labelOf, writeManifest, dropDuplicates,
-  DICTS_DIR, INDEX_PATH,
+  CATALOGUE, catalogue, installed, download, importFile, remove,
+  rebuildAsync, prune, needsRebuild, labelOf, dropDuplicates, DICTS_DIR,
 };

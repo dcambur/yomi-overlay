@@ -14,7 +14,4 @@ TOOLS_DIR = PROJECT_ROOT / "tools"
 BIN_DIR = PROJECT_ROOT / "bin"
 
 DICTS = DATA_DIR / "dicts"
-INDEX_DB = DATA_DIR / "index.db"
-MANIFEST = DATA_DIR / "dictionaries.json"
-CONFIG = DATA_DIR / "config.json"
 OCR_BIN = BIN_DIR / "yomi"

@@ -52,11 +52,11 @@ function placement(truthLines, read) {
  * greedy longest match from the line's start, the way a reader's eye moves.
  * `lookup(glyphs)` is the app's own lookup.
  */
-function words(line, lookup, maxLen = 12) {
+async function words(line, lookup, maxLen = 12) {
   const cs = line.chars.map((c) => c.c);
   const out = [];
   for (let i = 0; i < cs.length;) {
-    const r = /[\p{L}\p{N}]/u.test(cs[i]) ? lookup(cs.slice(i, i + maxLen)) : null;
+    const r = /[\p{L}\p{N}]/u.test(cs[i]) ? await lookup(cs.slice(i, i + maxLen)) : null;
     if (r && !r.kanji) {
       // What a reader points at: a word with a kanji in it, or a katakana word.
       // A lone kana is a particle or the tail of a word the column broke.
